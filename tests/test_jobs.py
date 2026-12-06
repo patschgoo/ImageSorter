@@ -46,7 +46,18 @@ def test_kinds_filter(tmp_path, resolver, conn):
     assert status(conn, "transcript") == ["pending"]
 
 
-def test_failures_retry_then_fail(tmp_path, resolver, conn):
+def test_failures_wait_before_retry(tmp_path, resolver, conn):
+    bad = Stage("bad", 1, boom, batch_size=10)
+    jobs.set_stages([bad])
+    library(tmp_path, resolver, conn, n=1)
+    stats = jobs.run_stage(conn, bad)
+    assert stats.failed == 2  # each item tried once, not three times in a row
+    assert jobs.run_stage(conn, bad).failed == 0  # still waiting
+    assert status(conn, "bad") == ["pending", "pending"]
+
+
+def test_failures_retry_then_fail(tmp_path, resolver, conn, monkeypatch):
+    monkeypatch.setattr(jobs, "RETRY_DELAY", 0)
     bad = Stage("bad", 1, boom, batch_size=10)
     jobs.set_stages([bad])
     library(tmp_path, resolver, conn, n=1)
@@ -65,7 +76,7 @@ def test_exception_in_stage_is_recorded(tmp_path, resolver, conn):
     s = Stage("crash", 1, crash)
     jobs.set_stages([s])
     library(tmp_path, resolver, conn, n=1)
-    stats = jobs.run_stage(conn, s, limit=2)
+    stats = jobs.run_stage(conn, s)
     assert stats.failed == 2
     err = conn.execute("SELECT error FROM stage_state LIMIT 1").fetchone()[0]
     assert "CUDA out of memory" in err

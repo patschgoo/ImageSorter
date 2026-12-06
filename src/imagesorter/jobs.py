@@ -17,6 +17,7 @@ from imagesorter.paths import join_rel
 
 MAX_ATTEMPTS = 3
 LEASE_SECONDS = 15 * 60
+RETRY_DELAY = 10 * 60   # a failed item waits this long before its next try
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,7 @@ def sync_versions(conn: sqlite3.Connection) -> dict[str, int]:
 def retry_failed(conn: sqlite3.Connection, stage: str | None = None) -> int:
     with transaction(conn):
         return conn.execute(
-            "UPDATE stage_state SET status='pending', attempts=0, error=NULL, updated_at=?"
+            "UPDATE stage_state SET status='pending', attempts=0, error=NULL, lease_until=NULL, updated_at=?"
             " WHERE status='failed' AND (? IS NULL OR stage=?)",
             (now(), stage, stage),
         ).rowcount
@@ -121,7 +122,7 @@ def claim(conn: sqlite3.Connection, stage: Stage, limit: int, lease_s: float = L
                      ORDER BY f.file_id LIMIT 1) AS loc
               FROM stage_state s JOIN media m USING (content_id)
              WHERE s.stage = ?
-               AND (s.status = 'pending' OR (s.status = 'running' AND s.lease_until < ?))
+               AND s.status IN ('pending', 'running') AND (s.lease_until IS NULL OR s.lease_until < ?)
                AND NOT EXISTS (SELECT 1 FROM stage_state r
                                 WHERE r.content_id = s.content_id AND r.stage IN ({req})
                                   AND r.status <> 'done')
@@ -143,9 +144,12 @@ def claim(conn: sqlite3.Connection, stage: Stage, limit: int, lease_s: float = L
     return items
 
 
-def complete(conn: sqlite3.Connection, stage: Stage, results: dict[str, str | None]) -> tuple[int, int]:
-    """Record results. Failed items are retried up to MAX_ATTEMPTS times. Returns (done, failed)."""
+def complete(
+    conn: sqlite3.Connection, stage: Stage, results: dict[str, str | None], retry_delay: float | None = None
+) -> tuple[int, int]:
+    """Record results. Failed items are retried later, up to MAX_ATTEMPTS times. Returns (done, failed)."""
     t = now()
+    delay = RETRY_DELAY if retry_delay is None else retry_delay
     done = failed = 0
     with transaction(conn):
         for cid, error in results.items():
@@ -159,8 +163,8 @@ def complete(conn: sqlite3.Connection, stage: Stage, results: dict[str, str | No
             else:
                 conn.execute(
                     "UPDATE stage_state SET status=CASE WHEN attempts>=? THEN 'failed' ELSE 'pending' END,"
-                    " error=?, lease_until=NULL, updated_at=? WHERE content_id=? AND stage=?",
-                    (MAX_ATTEMPTS, error[:2000], t, cid, stage.name),
+                    " error=?, lease_until=?, updated_at=? WHERE content_id=? AND stage=?",
+                    (MAX_ATTEMPTS, error[:2000], t + delay, t, cid, stage.name),
                 )
                 failed += 1
     return done, failed

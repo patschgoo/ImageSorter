@@ -1,0 +1,262 @@
+"""Previews, the background indexer and the local server behind the app window."""
+
+import json
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+from PIL import Image
+
+from imagesorter import jobs
+from imagesorter.indexer import Indexer
+from imagesorter.scanner import add_root, scan_all
+from imagesorter.server import AppServer
+from imagesorter.stages import thumbs
+from imagesorter.stages.thumbs import thumb_path
+
+from conftest import HAS_FFMPEG, ffmpeg
+
+
+def make_photo(path, size=(800, 600), color=(200, 80, 40), exif_orientation=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img = Image.new("RGB", size, color)
+    if exif_orientation:
+        exif = Image.Exif()
+        exif[0x0112] = exif_orientation
+        img.save(path, exif=exif)
+    else:
+        img.save(path)
+    return path
+
+
+# --- previews ----------------------------------------------------------------
+
+def test_thumbs_for_photos(tmp_path, resolver, conn):
+    jobs.set_stages([thumbs.STAGE])
+    lib = tmp_path / "lib"
+    make_photo(lib / "a.jpg")
+    make_photo(lib / "rotated.jpg", exif_orientation=6)
+    make_photo(lib / "b.png", (300, 300), (10, 200, 10))
+    (lib / "broken.jpg").write_bytes(b"not really a jpeg")
+    resolver.plug("vol", lib)
+    add_root(conn, resolver, str(lib))
+    scan_all(conn, resolver)
+
+    stats = jobs.run_stage(conn, thumbs.STAGE)
+    assert stats.done == 3 and stats.failed == 1
+    data_dir = tmp_path / "data"
+    sizes = {}
+    for name, in conn.execute("SELECT name FROM files"):
+        cid = conn.execute("SELECT content_id FROM files WHERE name=?", (name,)).fetchone()[0]
+        p = thumb_path(data_dir, cid)
+        if p.exists():
+            sizes[name] = Image.open(p).size
+    assert sizes["a.jpg"] == (400, 300)
+    assert sizes["rotated.jpg"] == (300, 400)  # turned upright
+    assert sizes["b.png"] == (300, 300)  # never enlarged
+    err = conn.execute("SELECT error FROM stage_state WHERE status!='done'").fetchone()[0]
+    assert err.startswith("UnidentifiedImageError")  # a readable reason is stored
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="needs ffmpeg")
+def test_thumbs_for_videos(tmp_path, resolver, conn):
+    jobs.set_stages([thumbs.STAGE])
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    ffmpeg("-f", "lavfi", "-i", "testsrc=size=320x240:rate=10", "-t", "2", "-c:v", "mpeg4", str(lib / "clip.mp4"))
+    resolver.plug("vol", lib)
+    add_root(conn, resolver, str(lib))
+    scan_all(conn, resolver)
+    assert jobs.run_stage(conn, thumbs.STAGE).done == 1
+    cid = conn.execute("SELECT content_id FROM media").fetchone()[0]
+    assert Image.open(thumb_path(tmp_path / "data", cid)).size == (320, 240)
+
+
+# --- background indexer ------------------------------------------------------
+
+def wait_idle(indexer, timeout=30):
+    end = time.time() + timeout
+    while time.time() < end:
+        if not indexer.is_running():
+            return indexer.snapshot()
+        time.sleep(0.05)
+    raise AssertionError("indexer did not finish")
+
+
+def test_indexer_runs_scan_and_steps(tmp_path, resolver, conn):
+    seen = []
+    jobs.set_stages([jobs.Stage("s", 1, lambda c, items: seen.extend(items) or {i.content_id: None for i in items})])
+    lib = tmp_path / "lib"
+    make_photo(lib / "a.jpg")
+    make_photo(lib / "b.jpg", color=(1, 2, 3))
+    resolver.plug("vol", lib)
+    add_root(conn, resolver, str(lib))
+
+    ix = Indexer(tmp_path / "data" / "index.sqlite", lambda: resolver)
+    assert ix.start()
+    snap = wait_idle(ix)
+    assert len(seen) == 2
+    assert snap["summary"]["found"] == 2 and snap["summary"]["s"] == {"done": 2, "failed": 0}
+    assert snap["phase"] == "idle" and not snap["running"]
+
+
+def test_indexer_stop_keeps_finished_work(tmp_path, resolver, conn):
+    def slow(c, items):
+        time.sleep(0.05)
+        return {i.content_id: None for i in items}
+
+    stage = jobs.Stage("slow", 1, slow, batch_size=1)
+    jobs.set_stages([stage])
+    lib = tmp_path / "lib"
+    for i in range(40):
+        make_photo(lib / f"{i}.jpg", (8, 8), (i, i, i))
+    resolver.plug("vol", lib)
+    add_root(conn, resolver, str(lib))
+    ix = Indexer(tmp_path / "data" / "index.sqlite", lambda: resolver)
+    ix.start()
+    while ix.snapshot()["done"] < 3:
+        time.sleep(0.01)
+    ix.stop()
+    snap = wait_idle(ix)
+    assert snap["summary"].get("stopped")
+    done = conn.execute("SELECT COUNT(*) FROM stage_state WHERE status='done'").fetchone()[0]
+    pending = conn.execute("SELECT COUNT(*) FROM stage_state WHERE status='pending'").fetchone()[0]
+    assert 3 <= done < 40 and done + pending == 40
+
+
+def test_indexer_reports_missing_tool(tmp_path, resolver, conn):
+    def check(c):
+        raise RuntimeError("ExifTool was not found.\nmore help")
+
+    jobs.set_stages([jobs.Stage("needs_tool", 1, lambda c, i: {}, check=check)])
+    lib = tmp_path / "lib"
+    make_photo(lib / "a.jpg")
+    resolver.plug("vol", lib)
+    add_root(conn, resolver, str(lib))
+    ix = Indexer(tmp_path / "data" / "index.sqlite", lambda: resolver)
+    ix.start()
+    snap = wait_idle(ix)
+    assert snap["skipped_steps"] == [{"step": "needs_tool", "reason": "ExifTool was not found."}]
+
+
+# --- local server --------------------------------------------------------------
+
+@pytest.fixture
+def server(tmp_path, resolver):
+    jobs.set_stages([thumbs.STAGE])
+    lib = tmp_path / "phone"
+    make_photo(lib / "DCIM" / "Camera" / "IMG_20240501_123045.jpg")
+    make_photo(lib / "WhatsApp" / "Media" / "WhatsApp Images" / "IMG-20230102-WA0001.jpg", color=(9, 9, 9))
+    resolver.plug("vol", lib)
+    srv = AppServer(tmp_path / "data", resolver_factory=lambda: resolver)
+    srv.start()
+    srv.lib = lib
+    yield srv
+    srv.stop()
+
+
+def call(srv, method, path, body=None, token=True, host=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-Token"] = srv.token
+    if host:
+        headers["Host"] = host
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{srv.port}{path}", method=method, headers=headers,
+        data=json.dumps(body).encode() if body is not None else None,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if r.headers.get_content_type() == "application/json" else raw), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}"), e.headers
+
+
+def test_server_requires_token_and_local_host(server):
+    assert call(server, "GET", "/api/state", token=False)[0] == 403
+    assert call(server, "GET", "/api/state", host="evil.example:80")[0] == 403
+    status, page, _ = call(server, "GET", "/", token=False)
+    assert status == 200 and b"ImageSorter" in page
+    assert call(server, "GET", "/ui/../server.py", token=False)[0] == 404
+
+
+def test_server_add_folder_index_and_browse(server):
+    status, data, _ = call(server, "POST", "/api/roots", {"path": str(server.lib)})
+    assert status == 200 and data["created"]
+    wait_idle(server.indexer)
+
+    status, data, _ = call(server, "GET", "/api/media?limit=10")
+    assert data["total"] == 2
+    assert [i["source"] for i in data["items"]] == [None, None] or len(data["items"]) == 2
+    first = data["items"][0]
+    assert first["thumb"] and first["online"]
+
+    status, data, _ = call(server, "GET", "/api/facets")
+    assert sum(s["count"] for s in data["sources"]) == 2
+
+    status, data, _ = call(server, "GET", "/api/media?q=WA0001")
+    assert data["total"] == 1
+
+    status, raw, headers = call(server, "GET", f"/thumb/{first['id']}")
+    assert status == 200 and headers["Content-Type"] == "image/webp" and raw[:4] == b"RIFF"
+
+    status, detail, _ = call(server, "GET", f"/api/media/{first['id']}")
+    assert detail["preview"]["type"] == "image" and detail["files"][0]["online"]
+
+    status, data, _ = call(server, "GET", "/api/roots")
+    assert data["roots"][0]["files"] == 2 and data["roots"][0]["online"]
+
+
+def test_server_range_requests(server):
+    call(server, "POST", "/api/roots", {"path": str(server.lib)})
+    wait_idle(server.indexer)
+    item = call(server, "GET", "/api/media?limit=1")[1]["items"][0]
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{server.port}/file/{item['id']}",
+        headers={"X-Token": server.token, "Range": "bytes=0-9"},
+    )
+    with urllib.request.urlopen(req) as r:
+        assert r.status == 206 and len(r.read()) == 10
+        assert r.headers["Content-Range"].startswith("bytes 0-9/")
+
+
+def test_server_rejects_bad_folder(server):
+    status, data, _ = call(server, "POST", "/api/roots", {"path": str(server.lib / "nope")})
+    assert status == 400 and "does not exist" in data["error"]
+
+
+def test_server_settings(server):
+    assert call(server, "POST", "/api/settings", {"key": "honor_nomedia", "value": False})[0] == 200
+    assert call(server, "GET", "/api/settings")[1]["honor_nomedia"] is False
+    assert call(server, "POST", "/api/settings", {"key": "bogus", "value": 1})[0] == 400
+    assert call(server, "POST", "/api/settings", {"key": "exiftool", "value": "/no/such/exiftool"})[0] == 400
+
+
+def test_offline_drive_still_listed(server, resolver):
+    call(server, "POST", "/api/roots", {"path": str(server.lib)})
+    wait_idle(server.indexer)
+    resolver.unplug("vol")
+    server.refresh_volumes_soon(force=True)
+    data = call(server, "GET", "/api/media")[1]
+    assert data["total"] == 2 and not any(i["online"] for i in data["items"])
+    detail = call(server, "GET", f"/api/media/{data['items'][0]['id']}")[1]
+    assert detail["preview"]["type"] == "offline"
+    assert call(server, "GET", f"/file/{data['items'][0]['id']}")[0] == 409
+
+
+# --- self-check (what the Windows build runs on the packaged exe) -------------
+
+def test_self_check(tmp_path):
+    from imagesorter import selfcheck
+
+    jobs.set_stages(None)  # the real steps: dates/places and previews
+    srv = AppServer(tmp_path / "data")
+    srv.start()
+    try:
+        report = selfcheck.run(srv, tmp_path / "data")
+    finally:
+        srv.stop()
+    assert report.ok, report.steps
+    assert any(s["step"] == "library" and s["result"] == "ok" for s in report.steps)

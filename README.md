@@ -14,7 +14,13 @@ WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
 
 ## Status
 
-**Milestone 1 (skeleton) is built**, as a command-line tool:
+**There is a Windows app**: `ImageSorter.exe` opens its own window. Add your folders; it indexes
+them in the background, makes previews, and shows everything as a timeline you can filter by
+photo or video, year and source (camera, WhatsApp, Telegram, screenshots...). ExifTool and FFmpeg
+are included, so there is nothing else to install. How to get it:
+[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
+
+Under it, **milestone 1 (skeleton)**:
 
 - Scanner that recognises drives by volume GUID, not drive letter, so unplugged USB drives stay
   in the index and a drive that comes back as F: instead of E: is still the same drive
@@ -24,12 +30,18 @@ WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
 - Dates and sources from file names for WhatsApp, Telegram, Signal, Messenger, screenshots and
   phone cameras
 
-Next: milestone 2, visual search (frame sampling, SigLIP 2, tags, OCR, hybrid search, first UI).
+Next: milestone 2, visual search (frame sampling, SigLIP 2, tags, OCR, hybrid search) inside the
+app.
+
+Development:
 
 ```powershell
-uv run imagesorter add-root "D:\Photos"
-uv run imagesorter run
-uv run imagesorter status
+uv run imagesorter-app            # the app, from source
+uv run imagesorter --help         # the command-line tool
+uv run pytest                     # tests (run on Windows and Linux in GitHub Actions)
+powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1   # build ImageSorter.exe
 ```
 
-Development: `uv run pytest` (tests run on Windows and Linux in GitHub Actions).
+Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-test
+(`ImageSorter.exe --check`: indexes a sample photo and video and opens the window) and offers the
+app as a download.

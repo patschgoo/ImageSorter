@@ -1,0 +1,211 @@
+"""ImageSorter desktop app: a window around the local server.
+
+On Windows the window uses Edge WebView2 (built into Windows 11) through
+pywebview. Elsewhere, or with --browser, the default browser is used.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+import tempfile
+import time
+import webbrowser
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from imagesorter import __version__
+from imagesorter.paths import IS_WINDOWS, default_data_dir
+
+log = logging.getLogger("imagesorter")
+
+TITLE = "ImageSorter"
+
+
+def _setup_logging(data_dir: Path) -> None:
+    (data_dir / "logs").mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(data_dir / "logs" / "app.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(handler)
+
+
+def _message_box(text: str) -> None:
+    if IS_WINDOWS:
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, TITLE, 0x40)  # MB_ICONINFORMATION
+    else:
+        print(text, file=sys.stderr)
+
+
+class SingleInstance:
+    """Keep one app per index: two indexers on one database would fight."""
+
+    def __init__(self, data_dir: Path):
+        self.path = data_dir / "app.lock"
+        self.handle = None
+
+    def acquire(self) -> bool:
+        self.handle = open(self.path, "a+b")  # noqa: SIM115 - held for the app's lifetime
+        try:
+            if IS_WINDOWS:
+                import msvcrt
+
+                self.handle.seek(0)
+                msvcrt.locking(self.handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.handle.close()
+            self.handle = None
+            return False
+        return True
+
+
+class JsApi:
+    """Functions the page can call through window.pywebview.api (native dialogs)."""
+
+    def __init__(self) -> None:
+        self._window = None
+
+    def _dialog(self, kind: str, **kw):
+        import webview
+
+        enum = getattr(webview, "FileDialog", None)
+        if kind == "folder":
+            dialog = enum.FOLDER if enum else webview.FOLDER_DIALOG
+        else:
+            dialog = enum.OPEN if enum else webview.OPEN_DIALOG
+        result = self._window.create_file_dialog(dialog, **kw)
+        if not result:
+            return None
+        return result[0] if isinstance(result, (list, tuple)) else result
+
+    def pick_folder(self):
+        return self._dialog("folder")
+
+    def pick_exiftool(self):
+        return self._dialog("file", file_types=("Programs (*.exe)", "All files (*.*)"))
+
+
+WINDOW_PROBE = """JSON.stringify({
+  card: ((document.querySelector('#index-card') || {}).textContent || '').trim().slice(0, 120),
+  api: !!(window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder),
+  errors: window.__errors || [],
+  agent: navigator.userAgent,
+})"""
+
+
+def _check_window(server, report) -> None:
+    """Open the real window, wait for the page to run and talk to the app, close it."""
+    import webview
+
+    seen: dict = {}
+
+    def probe(window) -> None:
+        try:
+            end = time.time() + 60
+            while time.time() < end:
+                try:
+                    seen.update(json.loads(window.evaluate_js(WINDOW_PROBE) or "{}"))
+                except Exception as e:  # noqa: BLE001 - page not ready yet
+                    seen["error"] = repr(e)
+                if seen.get("card") and seen.get("api"):
+                    break
+                time.sleep(0.5)
+        finally:
+            window.destroy()
+
+    api = JsApi()
+    window = webview.create_window(f"{TITLE} self-check", server.url, js_api=api, width=1100, height=720)
+    api._window = window
+    webview.start(probe, window, private_mode=True)
+    ok = bool(seen.get("card")) and bool(seen.get("api")) and not seen.get("errors")
+    report.add("window", ok, json.dumps(seen)[:600])
+
+
+def _window_available() -> bool:
+    try:
+        import webview  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="ImageSorter", description="ImageSorter desktop app")
+    p.add_argument("--data-dir", type=Path, default=None)
+    p.add_argument("--browser", action="store_true", help="open in the default browser instead of a window")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--check", action="store_true",
+                   help="self-test: index a sample folder, open the window briefly, write check.json, exit")
+    p.add_argument("--no-index", action="store_true", help="do not start indexing on launch")
+    args = p.parse_args(argv)
+    if sys.stdout is None:  # windowed exe or pythonw: no console to print to
+        sys.stdout = sys.stderr = open(os.devnull, "w")  # noqa: SIM115
+
+    if args.check and args.data_dir is None:  # never touch the real library
+        args.data_dir = Path(tempfile.mkdtemp(prefix="imagesorter-check-"))
+    data_dir = (args.data_dir or default_data_dir()).resolve()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    _setup_logging(data_dir)
+    log.info("ImageSorter %s starting, data in %s", __version__, data_dir)
+
+    lock = SingleInstance(data_dir)
+    if not lock.acquire():
+        _message_box("ImageSorter is already running.")
+        return 0
+
+    from imagesorter.server import AppServer
+
+    server = AppServer(data_dir, port=args.port)
+    server.start()
+    try:
+        if args.check:
+            from imagesorter import selfcheck
+
+            report = selfcheck.run(server, data_dir)
+            if not args.browser and _window_available():
+                _check_window(server, report)
+            report.save(data_dir / "check.json")
+            print(json.dumps({"ok": report.ok, "steps": report.steps}, indent=2))
+            return 0 if report.ok else 1
+
+        if not args.no_index:
+            with server.db() as conn:
+                if conn.execute("SELECT COUNT(*) FROM roots").fetchone()[0]:
+                    server.indexer.start()  # quick check for new files on every start
+
+        if not args.browser and _window_available():
+            import webview
+
+            api = JsApi()
+            window = webview.create_window(
+                TITLE, server.url, js_api=api, width=1360, height=860, min_size=(960, 620),
+                background_color="#0E1013", text_select=False,
+            )
+            api._window = window
+            webview.start(private_mode=False, storage_path=str(data_dir / "webview"))
+        else:
+            webbrowser.open(server.url)
+            print(f"ImageSorter is running at {server.url}\nPress Ctrl+C to quit.")
+            try:
+                while True:
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                pass
+        return 0
+    finally:
+        log.info("shutting down")
+        server.stop()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

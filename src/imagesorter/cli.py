@@ -12,6 +12,7 @@ from imagesorter import __version__, jobs
 from imagesorter.content_id import content_id
 from imagesorter.db import connect, get_setting, set_setting, transaction
 from imagesorter.filenames import classify, parse_name
+from imagesorter.indexer import scan_options
 from imagesorter.paths import default_data_dir, rel_key
 from imagesorter.scanner import ScanOptions, ScanStats, add_root, remove_root, scan_all, scan_root
 from imagesorter.volumes import default_resolver, describe, refresh_volumes
@@ -20,17 +21,12 @@ SETTINGS = {
     "exiftool": "Full path to exiftool.exe if it is not on PATH",
     "honor_nomedia": "Skip Android folders that contain a .nomedia file (yes/no, default yes)",
     "skip_cloud_only": "Skip OneDrive/Dropbox files that are not downloaded (yes/no, default yes)",
+    "ffmpeg": "Full path to ffmpeg.exe (optional; a built-in copy is used otherwise)",
 }
 
 
 def _plural(n: int, word: str) -> str:
     return f"{n:,} {word}" + ("" if n == 1 else "s")
-
-
-def _yes(value: str | None, default: bool) -> bool:
-    if value is None:
-        return default
-    return value.strip().lower() in ("1", "yes", "y", "true", "on")
 
 
 class App:
@@ -41,12 +37,7 @@ class App:
         self.resolver = default_resolver()
 
     def scan_options(self, allow_empty: bool = False) -> ScanOptions:
-        return ScanOptions(
-            honor_nomedia=_yes(get_setting(self.conn, "honor_nomedia"), True),
-            skip_cloud_only=_yes(get_setting(self.conn, "skip_cloud_only"), True),
-            allow_empty=allow_empty,
-            exclude=(str(self.data_dir),),
-        )
+        return scan_options(self.conn, self.data_dir, allow_empty)
 
 
 def _print_scan(stats: ScanStats) -> None:

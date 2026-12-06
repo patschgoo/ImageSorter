@@ -1,0 +1,24 @@
+ImageSorter includes the following third-party software.
+
+ExifTool (folder "exiftool")
+  Copyright Phil Harvey. https://exiftool.org/
+  Free software; you can redistribute it and/or modify it under the same
+  terms as Perl itself (the Artistic License or the GNU GPL).
+  The Windows build includes a Perl runtime in exiftool\exiftool_files.
+
+FFmpeg (folder "ffmpeg")
+  https://ffmpeg.org/  The build comes from the imageio-ffmpeg package
+  (https://github.com/imageio/imageio-ffmpeg). ffmpeg\BUILD.txt shows its
+  configuration: a build made with --enable-gpl --enable-version3 is licensed
+  under the GNU GPL version 3. ImageSorter only runs it as a separate program.
+  Source code: https://ffmpeg.org/download.html
+
+Python (python3*.dll and the standard library)   PSF License
+Pillow                                           MIT-CMU License; it includes libjpeg-turbo, libwebp,
+                                                 libtiff, zlib and other libraries under their own licenses
+pi-heif, with libheif and libde265               BSD-3-Clause; libheif and libde265 are LGPL-3.0
+imageio-ffmpeg (Python part)                     BSD-2-Clause
+pywebview                                        BSD-3-Clause
+pythonnet and clr-loader                         MIT License
+Microsoft Edge WebView2 SDK files (webview\lib)  Microsoft license that permits redistribution
+PyInstaller bootloader                           GPL-2.0 with an exception that allows any license for the app

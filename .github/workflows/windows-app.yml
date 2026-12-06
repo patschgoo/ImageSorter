@@ -1,0 +1,35 @@
+name: windows-app
+
+# Builds ImageSorter.exe, runs its self-test on a real Windows machine and
+# offers the app as a download ("ImageSorter-windows-x64" under Artifacts).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Build ImageSorter.exe
+        run: ./packaging/build_windows.ps1
+      - name: Self-test the packaged app (indexes a sample folder, opens the window)
+        timeout-minutes: 6
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP "check"
+          $p = Start-Process -FilePath "dist\ImageSorter\ImageSorter.exe" -ArgumentList @("--check", "--data-dir", $data) -Wait -PassThru
+          Get-Content (Join-Path $data "check.json") -ErrorAction SilentlyContinue
+          Write-Host "--- app.log ---"
+          Get-Content (Join-Path $data "logs\app.log") -Tail 80 -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "Self-test failed (exit code $($p.ExitCode))" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ImageSorter-windows-x64
+          path: dist/ImageSorter/
+          if-no-files-found: error
+          retention-days: 30

@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS files (
     UNIQUE (volume_id, rel_key)
 );
 CREATE INDEX IF NOT EXISTS files_content ON files(content_id);
+CREATE INDEX IF NOT EXISTS media_taken ON media(taken_sort);
 
 CREATE TABLE IF NOT EXISTS stage_state (
     content_id  TEXT NOT NULL REFERENCES media(content_id),
@@ -96,11 +97,14 @@ CREATE INDEX IF NOT EXISTS stage_todo ON stage_state(stage, status);
 """
 
 
-def connect(path: str | Path) -> sqlite3.Connection:
-    """Open (and create or upgrade) the index database."""
+def connect(path: str | Path, *, threads: bool = False) -> sqlite3.Connection:
+    """Open (and create or upgrade) the index database.
+
+    threads=True allows handing the connection between threads (one at a time).
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=30, isolation_level=None)
+    conn = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=not threads)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
@@ -136,6 +140,12 @@ class transaction:
 
     def __exit__(self, exc_type, exc, tb) -> None:
         self.conn.execute("ROLLBACK" if exc_type else "COMMIT")
+
+
+def data_dir_of(conn: sqlite3.Connection) -> Path:
+    """The folder that holds this index (thumbnails and caches live next to it)."""
+    row = conn.execute("PRAGMA database_list").fetchone()
+    return Path(row[2]).parent
 
 
 def now() -> float:

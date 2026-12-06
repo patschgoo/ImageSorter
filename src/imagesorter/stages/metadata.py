@@ -13,12 +13,12 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import sqlite3
 import subprocess
 import tempfile
 from datetime import datetime, timedelta
 
+from imagesorter import tools
 from imagesorter.db import get_setting, transaction
 from imagesorter.filenames import FilenameInfo, classify, parse_name, utc_to_local_guess
 from imagesorter.jobs import Stage, WorkItem
@@ -39,17 +39,10 @@ INSTALL_HINT = (
 
 def find_exiftool(conn: sqlite3.Connection | None = None) -> str:
     configured = get_setting(conn, "exiftool") if conn is not None else None
-    candidates = [configured] if configured else []
-    candidates.append(shutil.which("exiftool"))
-    if IS_WINDOWS:
-        for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
-            if base:
-                candidates += [os.path.join(base, "Programs", "ExifTool", "ExifTool.exe"),
-                               os.path.join(base, "ExifTool", "ExifTool.exe")]
-    for c in candidates:
-        if c and os.path.isfile(c):
-            return c
-    raise ToolMissing(INSTALL_HINT)
+    found = tools.find_exiftool(configured)
+    if not found:
+        raise ToolMissing(INSTALL_HINT)
+    return found
 
 
 def check(conn: sqlite3.Connection) -> None:

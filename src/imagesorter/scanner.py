@@ -351,7 +351,8 @@ def add_root(conn: sqlite3.Connection, resolver: VolumeResolver, path: str) -> t
     """Add a folder to watch. Returns (root_id, created)."""
     from imagesorter.volumes import register_volume
 
-    abs_path = os.path.abspath(path)
+    # On Windows, realpath also fixes the letter case ("d:\\photos" -> "D:\\Photos").
+    abs_path = os.path.realpath(path) if IS_WINDOWS else os.path.abspath(path)
     if not os.path.isdir(long_path(abs_path)):
         raise FileNotFoundError(f"not a folder: {path}")
     info, rel = resolver.volume_of(abs_path)

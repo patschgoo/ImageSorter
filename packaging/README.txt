@@ -1,0 +1,21 @@
+ImageSorter
+===========
+
+Start:   double-click ImageSorter.exe
+         (keep the whole folder together: the exe needs the files next to it)
+
+First time: click "Add a folder" and pick where your photos and videos are
+(phone backups, WhatsApp/Telegram folders, external drives). ImageSorter
+finds new files on every start and makes the previews in the background.
+
+Your files are never changed, moved or uploaded. Everything stays on this PC.
+The index and previews are kept in %LOCALAPPDATA%\ImageSorter
+(delete that folder to start over).
+
+If Windows shows "Windows protected your PC": click "More info", then
+"Run anyway". This appears because the app is not signed yet.
+
+Needs Windows 10 or 11 with Microsoft Edge WebView2 (part of Windows 11;
+on Windows 10 it comes with Microsoft Edge). Included helper programs:
+ExifTool (folder "exiftool") and FFmpeg (folder "ffmpeg").
+See THIRD-PARTY-NOTICES.txt.

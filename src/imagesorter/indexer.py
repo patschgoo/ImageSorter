@@ -1,0 +1,168 @@
+"""Runs scanning and the indexing steps in a background thread for the app.
+
+The app window polls `Indexer.snapshot()` to show progress. `stop()` ends at
+the next safe point; finished work is kept and the rest continues next time.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from imagesorter import jobs
+from imagesorter.db import connect, get_setting
+from imagesorter.scanner import ScanOptions, ScanStats, scan_all
+from imagesorter.volumes import VolumeResolver, refresh_volumes
+
+log = logging.getLogger(__name__)
+
+PHASE_LABELS = {
+    "idle": "Up to date",
+    "scan": "Looking for new files",
+    "metadata": "Reading dates and places",
+    "thumbs": "Making previews",
+}
+
+
+class Stopped(BaseException):
+    """Raised inside a progress callback to end a run early (like Ctrl+C)."""
+
+
+def _yes(value: str | None, default: bool) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in ("1", "yes", "y", "true", "on")
+
+
+def scan_options(conn, data_dir: Path, allow_empty: bool = False) -> ScanOptions:
+    return ScanOptions(
+        honor_nomedia=_yes(get_setting(conn, "honor_nomedia"), True),
+        skip_cloud_only=_yes(get_setting(conn, "skip_cloud_only"), True),
+        allow_empty=allow_empty,
+        exclude=(str(data_dir),),
+    )
+
+
+def reachable_pending(conn, stage: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM stage_state s WHERE s.stage=? AND s.status IN ('pending','running')"
+        " AND (s.lease_until IS NULL OR s.lease_until < ?) AND EXISTS"
+        " (SELECT 1 FROM files f JOIN volumes v USING (volume_id)"
+        "  WHERE f.content_id=s.content_id AND f.status='present' AND v.is_online=1)",
+        (stage, time.time()),
+    ).fetchone()[0]
+
+
+class Indexer:
+    def __init__(self, db_path: Path, resolver_factory: Callable[[], VolumeResolver]):
+        self.db_path = Path(db_path)
+        self.resolver_factory = resolver_factory
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._again = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._state = {
+            "running": False, "phase": "idle", "label": PHASE_LABELS["idle"],
+            "done": 0, "total": 0, "found": 0, "failed": 0,
+            "started_at": None, "finished_at": None, "summary": None,
+            "problems": [], "skipped_steps": [], "generation": 0,
+        }
+
+    # -- public API ----------------------------------------------------------
+    def snapshot(self) -> dict:
+        with self._lock:
+            return dict(self._state, problems=list(self._state["problems"]))
+
+    def start(self) -> bool:
+        """Start a run. If one is running, another run follows it (new folder added)."""
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                self._again.set()
+                return False
+            self._stop.clear()
+            self._again.clear()
+            self._thread = threading.Thread(target=self._loop, name="indexer", daemon=True)
+            self._state.update(running=True, started_at=time.time(), problems=[], skipped_steps=[])
+            self._thread.start()
+            return True
+
+    def stop(self, wait: float = 0) -> None:
+        self._again.clear()
+        self._stop.set()
+        if wait and self._thread:
+            self._thread.join(wait)
+
+    def is_running(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
+    # -- worker ----------------------------------------------------------------
+    def _set(self, **kw) -> None:
+        with self._lock:
+            if "phase" in kw:
+                kw.setdefault("label", PHASE_LABELS.get(kw["phase"], kw["phase"]))
+            self._state.update(kw)
+            self._state["generation"] += 1
+
+    def _loop(self) -> None:
+        try:
+            while True:
+                self._run_once()
+                if self._stop.is_set() or not self._again.is_set():
+                    break
+                self._again.clear()
+        finally:
+            self._set(running=False, phase="idle", done=0, total=0, finished_at=time.time())
+
+    def _run_once(self) -> None:
+        conn = connect(self.db_path)
+        problems: list[str] = []
+        summary: dict = {}
+        try:
+            resolver = self.resolver_factory()
+            refresh_volumes(conn, resolver)
+            self._set(phase="scan", done=0, total=0, found=0, failed=0)
+
+            def scan_progress(stats: ScanStats, rel: str) -> None:
+                self._set(found=stats.seen, done=stats.added + stats.changed)
+                if self._stop.is_set():
+                    raise Stopped
+
+            stats = scan_all(conn, resolver, options=scan_options(conn, self.db_path.parent), progress=scan_progress)
+            problems += stats.errors[:50] + stats.notes
+            summary.update(found=stats.seen, added=stats.added, missing=stats.missing, offline=stats.roots_offline)
+
+            jobs.sync_versions(conn)
+            skipped = []
+            for stage in jobs.stages().values():
+                if self._stop.is_set():
+                    raise Stopped
+                if stage.check:
+                    try:
+                        stage.check(conn)
+                    except Exception as e:  # noqa: BLE001 - shown in the app
+                        skipped.append({"step": stage.name, "reason": str(e).splitlines()[0]})
+                        continue
+                total = reachable_pending(conn, stage.name)
+                self._set(phase=stage.name, done=0, failed=0, total=total)
+                if not total:
+                    continue
+
+                def progress(st, rs) -> None:
+                    self._set(done=rs.done + rs.failed, failed=rs.failed)
+                    if self._stop.is_set():
+                        raise Stopped
+
+                rs = jobs.run_stage(conn, stage, progress=progress)
+                summary[stage.name] = {"done": rs.done, "failed": rs.failed}
+            self._set(skipped_steps=skipped)
+        except Stopped:
+            summary["stopped"] = True
+        except Exception as e:  # noqa: BLE001 - keep the app alive, show the problem
+            log.exception("indexing failed")
+            problems.append(f"Indexing stopped because of an error: {e}")
+        finally:
+            conn.close()
+            self._set(summary=summary, problems=problems)

@@ -374,7 +374,8 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | Milestone | Scope | Done when |
 |---|---|---|
 | 0. Optional quick win | Immich in Docker Desktop with CUDA, external read-only library | Photo search and faces work this week |
-| 1. Skeleton (**built**, CLI) | Volume-aware scanner, content IDs, ExifTool metadata, file-name dates and sources for messaging apps, SQLite, job queue. Tray app moves to milestone 2 | A ~10 GB sample folder indexed, resumable, survives a USB drive changing letter |
+| 1. Skeleton (**built**, CLI) | Volume-aware scanner, content IDs, ExifTool metadata, file-name dates and sources for messaging apps, SQLite, job queue | A ~10 GB sample folder indexed, resumable, survives a USB drive changing letter |
+| 1.5 Desktop app (**built**) | `ImageSorter.exe`: own window (Edge WebView2 via pywebview), add folders, background indexing with progress, previews (WebP thumbnails; HEIC, RAW and video frames), timeline with filters, viewer. ExifTool and FFmpeg included. Built and self-tested on Windows in GitHub Actions | A non-technical user can install, add a folder and browse by date and source |
 | 2. Visual search | Two-pass sampling, SigLIP 2, RAM++, OCR, sqlite-vec, hybrid search API, minimal web UI | "Running in the forest" returns the right seconds |
 | 3. Audio | Whisper, PANNs/BEATs, CLAP; speech and sound search | "My boot is full of water" finds the clip |
 | 4. Understanding | Qwen3.5-9B clip summaries (JSON), model-swapping scheduler | Long, specific queries work; VRAM never overflows |
@@ -389,8 +390,9 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 - FFmpeg full build with NVDEC, ExifTool
 - llama.cpp (CUDA release build)
 - SQLite (FTS5 + sqlite-vec)
-- FastAPI and the MCP Python SDK
-- React or Svelte in Tauri
+- The app today: a small local web server (Python standard library) with a plain HTML/CSS/JS
+  page shown in a pywebview window, packaged with PyInstaller. FastAPI and the MCP Python SDK
+  come with search; a move to Tauri stays possible because the page only talks to a local API
 
 ---
 
@@ -403,6 +405,13 @@ all common phone formats and messaging-app files are handled (1.1, 6.11).
 - **Frames to Claude:** OK to send small frames, or text-only plus the local model?
 - **Licence for ImageSorter itself,** if you share it (for example MIT or Apache-2.0 for an open
   project). Nothing is chosen yet.
+- **Before publishing the Windows app** (beyond your own GitHub downloads): the bundled FFmpeg
+  comes from imageio-ffmpeg and is a GPL v3 build (`--enable-gpl --enable-version3`; the exact
+  configuration is in `ffmpeg\BUILD.txt` of the app folder). Shipping it as a separate program is
+  fine, but the GPL text and a source offer must come with it, or an LGPL build should replace it.
+  HEIC decoding uses pi-heif (libheif + libde265, LGPL) and deliberately not pillow-heif, which adds
+  the GPL x265 encoder. ExifTool is under the Perl licence. `packaging/THIRD-PARTY-NOTICES.txt`
+  lists everything; code signing would remove the SmartScreen warning.
 
 ---
 
