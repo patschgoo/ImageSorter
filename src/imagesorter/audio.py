@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from collections.abc import Iterator
 
 import numpy as np
@@ -33,8 +34,8 @@ def _no_audio(stderr: bytes) -> bool:
 
 def read(path: str, ffmpeg: str, rate: int, max_seconds: float | None = MAX_SECONDS) -> np.ndarray:
     """The whole sound track as float32 in [-1, 1]. Raises NoAudio when there is none."""
-    proc = subprocess.run(_cmd(path, ffmpeg, rate, max_seconds), capture_output=True, timeout=3600,
-                          check=False, creationflags=CREATE_NO_WINDOW)
+    proc = subprocess.run(_cmd(path, ffmpeg, rate, max_seconds), stdin=subprocess.DEVNULL, capture_output=True,
+                          timeout=3600, check=False, creationflags=CREATE_NO_WINDOW)
     if proc.returncode != 0 and not proc.stdout:
         if _no_audio(proc.stderr):
             raise NoAudio
@@ -48,8 +49,10 @@ def blocks(path: str, ffmpeg: str, rate: int, seconds: float,
 
     Raises NoAudio (on the first piece) when there is no sound track.
     """
-    proc = subprocess.Popen(_cmd(path, ffmpeg, rate, max_seconds), stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW)
+    # FFmpeg's messages go to a file, not a pipe: a full pipe nobody reads would stop FFmpeg.
+    errors = tempfile.TemporaryFile()
+    proc = subprocess.Popen(_cmd(path, ffmpeg, rate, max_seconds), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=errors, creationflags=CREATE_NO_WINDOW)
     size = int(rate * seconds) * 2
     got_any = False
     try:
@@ -61,7 +64,8 @@ def blocks(path: str, ffmpeg: str, rate: int, seconds: float,
             yield np.frombuffer(data[:len(data) // 2 * 2], dtype=np.int16).astype(np.float32) / 32768.0
         proc.wait(timeout=60)
         if not got_any:
-            err = proc.stderr.read()
+            errors.seek(0)
+            err = errors.read()
             if _no_audio(err):
                 raise NoAudio
             if proc.returncode != 0:
@@ -70,7 +74,7 @@ def blocks(path: str, ffmpeg: str, rate: int, seconds: float,
         if proc.poll() is None:
             proc.kill()
         proc.stdout.close()
-        proc.stderr.close()
+        errors.close()
 
 
 def loudness_db(samples: np.ndarray) -> float:

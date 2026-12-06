@@ -11,6 +11,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       # The smart search, face, speech (Whisper small) and sound models, for the tests that run the real models;
       # kept in the Actions cache.

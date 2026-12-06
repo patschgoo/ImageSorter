@@ -15,6 +15,7 @@ import os
 import wave
 from pathlib import Path
 
+import imageio_ffmpeg
 import numpy as np
 import pytest
 
@@ -32,6 +33,8 @@ from imagesorter.stages import speech as speech_stage
 from conftest import HAS_FFMPEG, ffmpeg
 
 DATA = Path(__file__).parent / "data" / "audio"
+# The FFmpeg the app ships (imageio-ffmpeg), not a package manager's wrapper around one.
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 SAMPLE_SPEECH = Path(speech_stage.__file__).parent.parent / "data" / "sample_speech.ogg"   # shipped for the self-check
 needs_ffmpeg = pytest.mark.skipif(not HAS_FFMPEG, reason="needs ffmpeg")
 
@@ -116,15 +119,15 @@ def test_reading_sound_from_videos(tmp_path):
     wav = write_wav(tmp_path / "s.wav", np.concatenate([np.zeros(rate, np.float32), beeps(3, rate)]), rate)
     with_sound = video_with_sound(tmp_path / "with.mp4", wav)
     silent = video_with_sound(tmp_path / "without.mp4", None)
-    a = audio.read(str(with_sound), "ffmpeg", rate)
+    a = audio.read(str(with_sound), FFMPEG, rate)
     assert abs(len(a) / rate - 4) < 0.2 and a.dtype == np.float32
     assert audio.loudness_db(a[: rate // 2]) < audio.SILENT_DB < audio.loudness_db(a[rate:])
-    pieces = list(audio.blocks(str(with_sound), "ffmpeg", rate, 1.5))
+    pieces = list(audio.blocks(str(with_sound), FFMPEG, rate, 1.5))
     assert [len(p) for p in pieces[:2]] == [int(1.5 * rate)] * 2 and abs(sum(map(len, pieces)) - len(a)) < rate // 10
     with pytest.raises(audio.NoAudio):
-        audio.read(str(silent), "ffmpeg", rate)
+        audio.read(str(silent), FFMPEG, rate)
     with pytest.raises(audio.NoAudio):
-        list(audio.blocks(str(silent), "ffmpeg", rate, 10))
+        list(audio.blocks(str(silent), FFMPEG, rate, 10))
 
 
 # --- searching what is said -----------------------------------------------------------------
@@ -336,12 +339,12 @@ def _real_library(tmp_path, resolver, conn):
     rede.mp4: German. still.mp4: no sound at all."""
     lib = tmp_path / "lib"
     rate = 48000
-    en = audio.read(str(SAMPLE_SPEECH), "ffmpeg", rate)
+    en = audio.read(str(SAMPLE_SPEECH), FFMPEG, rate)
     talk = np.zeros(rate * 32, np.float32)
     talk[2 * rate:2 * rate + len(en)] = en
     talk[20 * rate:] = beeps(12, rate)
     video_with_sound(lib / "talk.mp4", write_wav(tmp_path / "talk.wav", talk, rate), seconds=32)
-    de = audio.read(str(DATA / "de_mls.ogg"), "ffmpeg", rate)
+    de = audio.read(str(DATA / "de_mls.ogg"), FFMPEG, rate)
     video_with_sound(lib / "rede.mp4", write_wav(tmp_path / "rede.wav", de, rate), seconds=18)
     video_with_sound(lib / "still.mp4", None)
     resolver.plug("vol", lib)
@@ -350,6 +353,7 @@ def _real_library(tmp_path, resolver, conn):
     set_setting(conn, "audio", "yes")
     set_setting(conn, "speech_model", ai_speech.SMALL.id)
     set_setting(conn, "search_gpu", "no")
+    set_setting(conn, "ffmpeg", FFMPEG)
     stages = [dataclasses.replace(s.STAGE, requires=()) for s in (speech_stage, sounds_stage)]
     jobs.set_stages(stages)
     jobs.sync_versions(conn)
