@@ -279,5 +279,5 @@ def test_self_check(tmp_path):
         report = selfcheck.run(srv, tmp_path / "data")
     finally:
         srv.stop()
-    assert report.ok, report.steps
+    assert report.ok, [s for s in report.steps if s["result"] == "FAILED"]
     assert any(s["step"] == "library" and s["result"] == "ok" for s in report.steps)
