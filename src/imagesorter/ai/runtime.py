@@ -106,6 +106,8 @@ def _session(path: Path, gpu: bool, force_gpu: bool = False):
                                              disabled_optimizers=DISABLED_OPTIMIZERS)
                     if DML in s.get_providers():
                         return s, "gpu"
+                    last_gpu_error = f"{options}: the model loads, but DirectML found no usable graphics device"
+                    break
                 except Exception as e:  # noqa: BLE001 - try the next way, then the CPU
                     last_gpu_error = f"{options}, level {level}: {e}"
                     log.warning("DirectML with %s (optimization %s) failed: %s", options, level, e)
