@@ -1,29 +1,45 @@
-# ImageSorter: an AI media indexer for Windows + NAS
+# ImageSorter: an AI media indexer for Windows
 
-Research notes and a recommended design for building a semantic photo and video indexer, like the
-Mac-based pipeline in the reference video, on **Windows (with an NVIDIA GPU) plus a NAS**, with an
-**Android phone** as companion.
+Research notes and a recommended design for a semantic photo and video indexer, like the Mac-based
+pipeline in the reference video, built for **one Windows PC**. An **Android phone** is the
+companion, and a **NAS is an optional future step**.
 
-Status: research and design only (December 2026). Model choices and every throughput figure here
-are estimates. Measure them on a 1% sample of the library before committing.
+Status: research and design only (December 2026). VRAM figures and every throughput number are
+estimates. Measure them on a 1% sample of the library first.
+
+---
+
+## 0. Target machine
+
+| Part | Value | What it means for the design |
+|---|---|---|
+| GPU | **NVIDIA RTX 3060 Ti, 8 GB** (Ampere) | Every model fits, but **one at a time**. The clip model must be ~4B (or 9B with fewer frames). CUDA, so the easy path for every tool |
+| RAM | **32 GB DDR4** | Plenty for the database, caches and llama.cpp CPU offload in a pinch |
+| Storage | Local and USB drives (no NAS yet) | Index on the SSD. Files on HDDs and USB drives that may be unplugged or change drive letter |
+| Phone | Android | Backup, GPS log and search client. It does no indexing |
+
+**Video decoder on the 3060 Ti (NVDEC, Ampere):**
+- Decodes H.264 8-bit 4:2:0, HEVC 4:2:0 8/10-bit, VP9 and AV1. That covers phones, GoPro, DJI and
+  most consumer cameras.
+- **Not decoded on the card:** 10-bit 4:2:2 files (newer Sony, Canon or Panasonic "4:2:2 10-bit"
+  modes), H.264 10-bit and ProRes. These fall back to CPU decoding at low output resolution: slower,
+  but fine.
 
 ---
 
 ## 1. Short answer
 
-**Yes, all of it can be done on Windows/NAS.** In some areas a Windows PC with an NVIDIA GPU is
-*better* suited than a Mac.
+**Yes. The whole pipeline runs on a Windows PC with a 3060 Ti.**
 
-- **Apple Vision does not run outside Apple platforms.** It is a macOS/iOS framework tied to the
-  Neural Engine. Every job it did in that pipeline (classification tags, OCR, saliency, face
-  detection) has an open model that runs on CUDA, and usually a better one.
-- **SigLIP 2, Qwen3-VL/Qwen3.5 and Whisper** are cross-platform already. They run on Windows
-  through PyTorch, ONNX Runtime or llama.cpp.
-- The NAS should **store and serve**, not compute. Its CPU is far too weak to analyse 13 TB of video
-  frame by frame. It works well as the always-on home for the index and a light search API, though.
-- **Recommended setup (Option D below):** the Windows PC runs the heavy pipeline in nightly batches.
-  The NAS keeps the originals, the database and a small search service, so the phone and Claude can
-  search 24/7 while the PC sleeps.
+- **Apple Vision** is macOS/iOS-only. Each job it did has an open model that runs on CUDA (section 3).
+- **SigLIP 2, Qwen3-VL/Qwen3.5 and Whisper** already run on Windows.
+- **8 GB of VRAM is the one real constraint.** The design handles it by:
+  - running **one model on the GPU at a time**: each stage clears its queue, then hands over the card;
+  - using **Qwen3.5-4B** as the default clip model, with 9B as an optional slower quality pass;
+  - sending **8–10 frames** per clip instead of 16.
+- **Recommended:** a custom pipeline on the PC (Option B, section 4). The index lives on the SSD, and
+  a small local search service feeds the Windows app, the phone (over Tailscale) and Claude (over
+  MCP). A NAS can take over storage and the search service later without a redesign.
 
 ---
 
@@ -34,206 +50,216 @@ are estimates. Measure them on a 1% sample of the library before committing.
 | 1 | Adaptive frame sampling (dense on action, ~1 frame/10 s on static shots) | Probably AVFoundation, but the idea is portable |
 | 2 | Per-frame tags from **Apple Vision** | **Yes** |
 | 3 | Audio analysis (likely Apple SoundAnalysis + Speech) | **Yes** |
-| 4 | **SigLIP 2** frame embeddings (~1000-d), text-to-image search | No |
+| 4 | **SigLIP 2** frame embeddings, text-to-image search | No |
 | 5 | Merge per-frame info per video | No |
 | 6 | Collage of frames into **Qwen3-VL** for "what happens" | No |
 | 7 | Face detection + clustering, re-read full-res frame when quality is poor | Partly (Vision face detection) |
-| 8 | Location inference: camera files borrow GPS from phone files of the same day | No |
+| 8 | Location inference: camera files borrow GPS from same-day phone files | No |
 | 9 | MCP server so Claude can search, look at frames and pin moments | No |
 
 ---
 
-## 3. Replacement map (Windows / Linux / NAS)
+## 3. Replacement map for Windows
 
-| Stage | Recommended | Alternatives | Notes |
+| Stage | Recommended | Approx. VRAM | Alternatives / notes |
 |---|---|---|---|
-| Decode + sampling | **FFmpeg with NVDEC** (`-hwaccel cuda`, `scale_cuda` to ~384–512 px), two passes (see 6.1) | PyAV, Decord, OpenCV | Decode at low res on the GPU, so the CPU is not the bottleneck |
-| Shot cuts | **TransNetV2** (PyTorch/ONNX port) | PySceneDetect `AdaptiveDetector`, FFmpeg `scene` filter | Always keep one frame per shot |
-| Tags (replaces Apple Vision) | **RAM++** (Recognize Anything, ~4.5k tags, open-set) | Florence-2 `<OD>`/`<DENSE_REGION_CAPTION>`, zero-shot tags from SigLIP 2 against a vocabulary | SigLIP 2 zero-shot tags cost nothing extra: the vectors already exist |
-| Text in frame (OCR) | **Florence-2** `<OCR>` (MIT) | PaddleOCR / RapidOCR (ONNX) | Signs, screens, menus, documents |
-| Speech | **faster-whisper large-v3-turbo** (CTranslate2, CUDA) with word timestamps | whisper.cpp (Vulkan for AMD/Intel) | Timed transcript, language detection |
-| Sound events | **PANNs CNN14** or **BEATs** (AudioSet, 527 classes) | EfficientAT | Labels like rain, laughter, engine, dog |
-| Sound search | **CLAP** (LAION-CLAP or newer variants) audio vectors | n/a | Makes "waves crashing" a text→audio search |
-| Image↔text vectors | **SigLIP 2 so400m-patch14-384** (1152-d), fp16 on CUDA | SigLIP 2 base (768-d) for speed; ONNX exports run on DirectML/OpenVINO | Same model as the video. Fixed-resolution variants export to ONNX; NaFlex does not |
-| Clip-level vectors (new) | **Qwen3-VL-Embedding-2B** (2048-d, Apache-2.0, native video input) | n/a | Optional second index for "what happens in this clip" queries |
-| Clip understanding | **Qwen3.5-9B** (Q4 GGUF + mmproj) or **Qwen3-VL-8B** in **llama.cpp** `llama-server` | Gemma 4 12B; Qwen3.5-27B / 35B-A3B on 24 GB+; vLLM in WSL2 for batching | Send frames as **separate images**, not a collage. Ask for strict JSON |
-| Re-ranking (new) | **Qwen3-VL-Reranker** on the top ~50 results | n/a | Higher precision for long, specific queries |
-| Faces | **InsightFace** SCRFD + ArcFace (`buffalo_l`) via ONNX Runtime GPU; HDBSCAN clustering | **YuNet + SFace** (Apache-2.0), **AuraFace** (Apache-2.0 weights) | InsightFace *models* are non-commercial: fine for a personal library, swap if this is ever sold |
-| Metadata | **ExifTool** (`-api LargeFileSupport`, QuickTime GPS/`CreationDate`) | MediaInfo | Camera, lens, GPS, timezone tags |
-| Places | Phone GPS fixes plus an optional GPS track, with camera clock-offset correction; **offline reverse geocoding** (GeoNames / `reverse_geocoder`) | Self-hosted Nominatim | See 6.4 |
-| LLM runtime | **llama.cpp `llama-server`** (OpenAI-compatible, parallel slots) | Ollama, LM Studio; vLLM (Linux/WSL2) | Ollama has no native video input, so sample frames client-side anyway |
-| Database | **PostgreSQL 17 + pgvector** (HNSW, `halfvec`) + built-in full-text search | VectorChord (what Immich uses), LanceDB (embedded), Qdrant | One store for metadata, vectors, full text and geo |
-| API + MCP | **FastAPI** plus the **Python MCP SDK** (streamable HTTP) | n/a | The same functions back the UI, the phone and Claude |
-| UI | Web app (React/Svelte) served by the API; optional **Tauri** wrapper on Windows; PWA on Android | Electron | One UI everywhere |
+| Decode + sampling | **FFmpeg** full build with **NVDEC** (`-hwaccel cuda`, `scale_cuda` to 384–512 px), two passes (6.1) | <0.5 GB | CPU fallback for 4:2:2 10-bit / ProRes |
+| Shot cuts | **TransNetV2** (PyTorch/ONNX port) | <0.5 GB | PySceneDetect `AdaptiveDetector` |
+| Tags (replaces Apple Vision) | **RAM++** (~4.5k tags, open-set), fp16 | ~1.5–2 GB | Zero-shot tags from SigLIP 2 vectors against a vocabulary, at no extra cost |
+| Text in frame | **Florence-2-base** `<OCR>` (MIT), only on frames likely to hold text | ~1 GB | RapidOCR / PaddleOCR (ONNX) |
+| Speech | **faster-whisper large-v3-turbo**, `int8_float16`, VAD on, word timestamps | ~1.5 GB | whisper.cpp |
+| Sound labels | **PANNs CNN14** or **BEATs** (AudioSet, 527 classes) | <1 GB | EfficientAT |
+| Sound search | **CLAP** audio vectors (LAION-CLAP or newer) | ~1 GB | Makes "waves crashing" a text→audio search |
+| Image↔text vectors | **SigLIP 2 so400m-patch14-384** (1152-d), fp16 | ~2–3 GB with batching | SigLIP 2 base (768-d) if speed matters more |
+| Clip understanding | **Qwen3.5-4B** (Q5_K_M GGUF + mmproj) in **llama.cpp `llama-server`**, 8–10 frames as separate images, strict JSON out | ~4.5–5.5 GB | **Qwen3.5-9B** Q4_K_M with ≤8 frames and a quantized KV cache (~7–7.5 GB, tight) as a quality pass; Qwen3-VL-4B/8B |
+| Re-ranking (optional) | Qwen3-VL-Reranker-2B on the top ~30 results, only when the GPU is free | ~3 GB at 8-bit | Skip at first |
+| Faces | **InsightFace** SCRFD + ArcFace (`buffalo_l`) via ONNX Runtime GPU; HDBSCAN | ~1 GB | **YuNet + SFace** or **AuraFace** (Apache-2.0) if this is ever shared or sold. InsightFace *models* are non-commercial |
+| Metadata | **ExifTool** (Windows exe) | n/a | MediaInfo |
+| Places | Phone GPS fixes + optional GPS log, camera clock-offset fix, **offline reverse geocoding** (GeoNames, `reverse_geocoder`) | n/a | See 6.4 |
+| Local agent (optional) | **Qwen3.5-9B** text-only with tool calling, through llama.cpp | ~6 GB | For "Ask" without the cloud |
+| Database | **SQLite** (WAL) + **FTS5** for metadata and keywords; **LanceDB** for vectors (embedded, on disk) | n/a | No server to install. PostgreSQL + pgvector if it ever becomes multi-user on a NAS |
+| API + MCP | **FastAPI** + **Python MCP SDK** | n/a | One backend for app, phone and Claude |
+| App | Web UI (React or Svelte) in a **Tauri** window with a tray icon; the same UI as a PWA for the phone | n/a | Electron |
 
-**Windows-native AI APIs (Copilot+ PCs).** Windows now ships on-device Image Description and
-segmentation APIs. They need an NPU, an MSIX-packaged app and run one image at a time, so they are
-not a fit for a 13 TB batch job. The CUDA GPU path is far faster.
+**Not useful here:**
+- **Windows AI APIs** (Image Description etc.) require a Copilot+ NPU and an MSIX-packaged app, and
+  run one image at a time.
+- **Ollama** is easy, but it has no native video input and less control over parallel slots and VRAM
+  than `llama-server`. Fine for experiments.
 
-**AMD / Intel GPUs.** It works, with more friction: llama.cpp via Vulkan or HIP, ONNX Runtime via
-DirectML or MIGraphX (AMD) and OpenVINO (Intel Arc / iGPU), whisper.cpp via Vulkan. NVIDIA is the
-path of least resistance.
-
----
-
-## 4. Where to run it
-
-| Option | What | Pros | Cons | Verdict |
-|---|---|---|---|---|
-| **A** All on NAS | Immich or PhotoPrism in Docker | Least work, always on | Weeks of CPU time for 13 TB; videos get one picture each; no speech, sound or clip understanding | Photos only |
-| **B** Immich + PC GPU | Immich server on the NAS, `immich-machine-learning` on the Windows PC (Docker Desktop / WSL2, CUDA) as a remote ML URL | One evening of setup; fast CLIP search and face detection | Still no moment-level video search, audio or VLM; facial *recognition* clustering still runs on the server | Quick win now, in parallel with C/D |
-| **C** Custom, PC only | Whole pipeline + DB + UI on the PC; NAS is just an SMB share | Simplest custom build, full power | Search is down while the PC is off | First milestone |
-| **D** Custom, split (**recommended**) | PC = batch worker. NAS = Postgres + search API + web UI + MCP endpoint in Docker | Phone and Claude search 24/7; PC sleeps; NAS wakes it with Wake-on-LAN when new files land | Needs a NAS that runs Docker (Synology Plus / QNAP / UGREEN / Unraid / TrueNAS); a bit more plumbing | Target architecture |
-
-**Query-time cost on the NAS.** The NAS must turn the query text into a SigLIP 2 vector. The text
-tower runs on CPU via ONNX (int8 quantized) in tens to a few hundred milliseconds, which is fine
-for interactive search. VLM re-ranking and frame-based "ask" features need the PC. The NAS can
-wake it on demand, or the agent can fall back to text-only answers.
-
-Build C first with the database in Docker. Moving the database container to the NAS is then
-essentially the whole migration to D.
+### 8 GB plan: model swapping
+- **First full pass (backlog): stage-major.** Load model A, run it over a chunk of ~2,000 files,
+  unload, then load model B, and so on. Each model loads a few times instead of once per file.
+- **Nightly incremental runs:** the same, with small chunks.
+- **The search service never needs the big GPU models.** The SigLIP 2 *text* encoder runs on the CPU
+  through ONNX (tens to a few hundred ms per query), so search stays fast while the indexer uses
+  the card.
+- **Tip:** if the CPU has integrated graphics, plugging the monitor into the motherboard frees the
+  ~0.5–1 GB of VRAM the Windows desktop otherwise uses.
 
 ---
 
-## 5. Hardware and throughput (estimates)
+## 4. How to set it up
 
-| GPU VRAM | Fits | Clip model |
+| Option | What | Verdict |
 |---|---|---|
-| 8 GB (RTX 3060 Ti / 4060) | Everything, stage by stage | Qwen3.5-4B or Qwen3-VL-4B |
-| **12–16 GB** (3060 12 GB, 4070 Ti Super, 4080, 5070 Ti) | **Sweet spot**: vision models resident, VLM run as its own stage | **Qwen3.5-9B Q4** (~6–10 GB with context) |
-| 24–32 GB (3090, 4090, 5090) | Everything resident at once | Qwen3.5-27B or 35B-A3B Q4 for better captions |
-
-**How long might 13 TB take?** These are rough, to be measured:
-
-- 13 TB of footage is roughly 300–1,200 hours, depending on bitrate (4K camera vs phone 1080p).
-- Reading it over 10 GbE at 500–900 MB/s takes 4–8 hours. **I/O is not the bottleneck.**
-- At ~1 sampled frame every 2–3 s plus photos, expect 1–3 M frames. SigLIP 2, RAM++ and faces at
-  hundreds of frames/s add up to hours, not days.
-- **The VLM stage dominates.** At ~5–10 s per clip with 16 frames on a 16 GB card, 30–60k clips take
-  2–4 days. That is similar to the video's 3 days. Options to speed it up:
-  - Batch requests: run several llama-server slots, or use vLLM in WSL2.
-  - Use a smaller model for clips under ~10 s.
-  - Run the VLM per *shot* only for long clips.
+| **A** Ready-made app | **Immich** in Docker Desktop (WSL2 + CUDA), pointed at your folders as a read-only *external library* | Quick win for **photos** (search + faces) in an evening. Videos get one picture each; no speech, sound or clip understanding |
+| **B** Custom on Windows (**recommended**) | The full pipeline in this document, on the PC | **Build this.** Search works whenever the PC is on, from the phone too |
+| **C** Later, with a NAS | Move drives, the index folder and the search service to a NAS that runs Docker; the PC keeps the GPU work and may sleep | The design keeps this open: the index is a folder, the service is a container |
 
 ---
 
-## 6. Improvements over the original
+## 5. Throughput on a 3060 Ti (rough; measure first)
+
+| Work | Estimate |
+|---|---|
+| Reading files from an HDD (internal or USB 3) | 150–250 MB/s → **1–2 h per TB** |
+| Frames kept by adaptive sampling | ~1,200–1,800 per hour of footage |
+| Tags + vectors + faces (stage by stage) | ~90–190 frames/s per stage → **well under a minute of GPU time per hour of footage** |
+| Whisper turbo (with VAD) | ~25–40× real time → 1.5–2.5 min per hour of speech-heavy footage |
+| Clip model, Qwen3.5-4B, 8–10 frames | ~4–8 s per clip → **1–2 h per 1,000 clips** |
+| Clip model, Qwen3.5-9B quality pass | ~8–15 s per clip → 2–4 h per 1,000 clips |
+
+**Hypothetical example:** 5 TB with 20,000 clips and 150,000 photos is roughly 1.5–3 days for the
+first full pass, mostly disk reads and the clip model. After that, nightly runs take minutes.
+
+If the clip summaries are ever the limit, the one upgrade worth it is a **16–24 GB GPU**. It allows
+Qwen3.5-9B/27B with 16 frames and keeps several models resident.
+
+---
+
+## 6. Design details and ideas beyond the original
 
 ### 6.1 Cheaper, smarter sampling (two-pass)
-1. **Pass 1, keyframes only** (`-skip_frame nokey`, tiny resolution on the GPU). Compute a motion
-   score between keyframes from frame difference or downscaled optical flow, and find cuts with
-   TransNetV2.
-2. **Pass 2, dense decode only where it matters.** Take a frame every 0.5 s where motion is high,
-   one every 10 s on static shots, and always one per shot start.
+1. **Pass 1, keyframes only** (`-skip_frame nokey`, tiny output on the GPU). Measure motion between
+   keyframes and find cuts with TransNetV2.
+2. **Pass 2, dense decode only where it matters.** Take a frame every 0.5 s on action, one every
+   10 s on static shots, and one per shot start.
 
-This keeps the human-like behaviour from the video without fully decoding every file twice.
+Run both passes back-to-back per file, so pass 2 reads from Windows' file cache rather than the HDD
+(32 GB RAM helps). All-intra codecs have no "keyframe-only" shortcut: decode them at low resolution
+on the CPU.
 
 ### 6.2 Moments, not just videos
-Index **per frame and per shot**, and aggregate per video only for display. Search returns
-*timestamps*, and the UI shows a heat strip of matches along each clip, so a 40-minute vlog
-still jumps to the right second.
+Index per frame and per shot, and aggregate per video only for display. Results carry
+**timestamps**, and the UI shows where along each clip the matches are, so a long vlog still opens
+at the right second.
 
 ### 6.3 Hybrid search
-- Run vector search (SigLIP 2) and keyword search (Postgres FTS over tags, VLM captions,
-  transcripts, OCR text, place names, people) in parallel, then fuse them with
-  **Reciprocal Rank Fusion**.
-- Filters: date, person, place, device, media type, duration, and "has speech".
-- Optionally re-rank the top 50 with Qwen3-VL-Reranker.
-- Extra search modes: speech ("where I say *happy birthday*"), sound via CLAP ("fireworks"),
-  text in frame ("the restaurant menu").
+- Run SigLIP 2 vector search (LanceDB) and keyword search (SQLite FTS5 over tags, captions,
+  transcripts, OCR text, place names, people) side by side. Fuse them with **Reciprocal Rank
+  Fusion**, then filter by date, person, place, device, type and duration.
+- Extra search modes:
+  - speech ("where I say *happy birthday*")
+  - sound via CLAP ("fireworks")
+  - text in frame ("the restaurant menu")
+  - find similar (from any frame)
 
 ### 6.4 Better location inference
-Upgrade the "same day as a phone photo" rule:
 - **Nearest-in-time fix.** Use the phone fix closest in time, interpolating between two fixes, with
   confidence tiers: GPS in file / under 15 min / same day / unknown.
-- **Camera clock-offset detection.** Camera clocks are often on the wrong timezone or drift. Find
-  camera/phone pairs that show the *same scene* (high SigLIP similarity) within an hour of each
-  other. The median time difference gives the per-camera offset; apply it before matching.
-- **Optional GPS track from Android** (GPSLogger, OwnTracks, or a Google Timeline export) gives
+- **Camera clock-offset detection.** Find camera/phone shots of the *same scene* (high SigLIP
+  similarity) within an hour of each other. The median time difference is that camera's offset
+  (wrong time zone or drift). Apply it before matching.
+- **Optional GPS log on Android** (e.g. GPSLogger writing GPX into a synced folder) gives
   minute-level positions for the big camera.
 - **Offline reverse geocoding** makes "Lisbon" and "Portugal" searchable words, with no API calls.
 
-### 6.5 Stable identity, so sorting later is safe
-Identify files by a **content ID**: size plus xxHash of sampled chunks, with an optional full hash
-in the background. Renaming or moving a file, or finally sorting the dump folders, then never
-triggers re-indexing. The same ID finds exact and near duplicates (perceptual hash plus vector
-similarity), which helps clean up the "big dump" folders.
+### 6.5 Windows drive handling (important without a NAS)
+- **Identify volumes by volume GUID / serial, not drive letter.** USB drives change letters. Store
+  `(volume_id, relative_path)`.
+- **Unplugged drives stay searchable.** Frames, captions and vectors live on the SSD, so results
+  still show, marked "drive E: unplugged, plug in to play". Plugging the drive back in re-links the
+  files automatically.
+- **Content IDs** (size + xxHash of sampled chunks) mean a renamed or moved file, or one copied to
+  another drive, is recognised and not indexed twice. They also find exact and near duplicates,
+  which helps clean up the dump folders.
+- **Fast rescans:** `watchdog` (ReadDirectoryChangesW) for live folders, and an mtime/size scan for
+  the rest. The NTFS USN journal is an optional speed-up if the app runs elevated.
+- **Practicalities:**
+  - Long-path support (`\\?\`).
+  - A Windows Defender exclusion for the frame-cache folder (millions of small JPEGs).
+  - Keep the PC awake while indexing (`SetThreadExecutionState`).
+  - Pause when a game or editor grabs the GPU, checked through NVML.
 
 ### 6.6 Stage versioning and resumability
-Each stage writes `(content_id, stage, model, model_version, params_hash)`. Upgrading a model
-re-runs only that stage. Jobs are idempotent and resumable after a crash or a pause for gaming.
+Each stage records `(content_id, stage, model, version, params_hash)`. A model upgrade re-runs only
+that stage. Jobs are idempotent and resume after a crash, a reboot or a gaming pause.
 
 ### 6.7 Non-destructive organising
-- **Virtual albums and events**: cluster by time gaps plus location, named by the VLM, e.g.
-  "Isle of Skye hike, Sep 2017".
-- **Suggested folder plan** for the dump folders: a preview of moves, applied only on confirmation.
+- **Events and virtual albums:** cluster by time gaps plus place, named by the clip model.
+- **Suggested folder plan:** a preview of moves for the dump folders, applied only on confirmation.
 - **XMP sidecars** (optional) carry keywords and people into Lightroom, digiKam and Resolve.
 
-### 6.8 Editor hand-off
-Export a moment as a trimmed clip (FFmpeg stream copy or NVENC), or as a **DaVinci Resolve /
-Premiere XML** with in/out points.
+### 6.8 Hand-offs
+- Export a moment as a trimmed clip (stream copy or NVENC).
+- Send it to DaVinci Resolve / Premiere as XML with in/out points.
+- "Show in Explorer".
+- Later: a PowerToys Command Palette extension to search the library from anywhere in Windows.
 
 ### 6.9 Quality signals
-Store blur, exposure and an aesthetic score per frame (a small head on the SigLIP vector), so
-"best shots of X" and burst de-duplication work.
+Store blur, exposure and an aesthetic score per frame, so "best shots of X" and burst
+de-duplication work.
 
 ---
 
 ## 7. MCP and privacy
 
-**Tools** (Python MCP SDK, served by the search service):
+The MCP server is registered in Claude Desktop on Windows, as a stdio entry that talks to the
+local search service.
 
 | Tool | Returns | Sends pixels? |
 |---|---|---|
 | `search_media(query, filters)` | Moments: file, timestamps, caption, tags, place, people, scores | No |
 | `search_transcript(text, filters)` | Matching transcript lines with times | No |
-| `get_details(id)` | Metadata, VLM summary, shots, sounds, people, place + confidence | No |
-| `get_frames(id, around \| timestamps, count, max_px)` | Downscaled JPEG frames | **Yes, gated** |
-| `describe_moment(id, around)` | Text from the **local** VLM about those frames | No |
-| `find_similar(id \| frame)` | Visually similar moments | No |
-| `list_people()`, `day_timeline(date)` | People; what happened that day across devices | No |
+| `get_details(id)` | Metadata, clip summary, shots, sounds, people, place + confidence | No |
+| `get_frames(id, around \| timestamps, count, max_px)` | Downscaled JPEG frames (from the SSD cache, so they work for unplugged drives too) | **Yes, gated** |
+| `describe_moment(id, around)` | Text from the **local** clip model about those frames | No |
+| `find_similar(id \| frame)`, `list_people()`, `day_timeline(date)` | Similar moments; people; what happened that day across devices | No |
 | `pin_moment(id, t)` | Deep link that opens the clip at that second | No |
 | `create_album(...)` | Write op, asks for confirmation | No |
 
-**Privacy switches** (shown in the mockup):
-- Frames on/off: off means only text leaves the PC, and `describe_moment` uses the local VLM instead.
+**Privacy switches:**
+- Frames on/off: off means only text leaves the PC.
 - Maximum frame size.
 - Blur faces of people not named in the question.
 - Exclude albums marked Private.
-- A per-chat audit log of everything sent.
+- A per-chat log of everything sent.
 
-**Fully local "Ask" mode**: the same tools, driven by a local tool-calling model (Qwen3.5 / Gemma 4)
-through llama.cpp. It is slower and a little less sharp, but nothing leaves the house.
+**Local "Ask" mode:** the same tools driven by Qwen3.5-9B through llama.cpp. It is slower and a bit
+less sharp, but nothing leaves the PC.
 
 ---
 
-## 8. Android's role
+## 8. Android without a NAS
 
-The phone does not do indexing. It plays three roles:
-1. **Capture source.** Auto-upload to the NAS: Immich app, Syncthing, FolderSync or the NAS
-   vendor's app. New files make the NAS wake the PC.
-2. **Location source.** Phone photos carry GPS, and an optional background GPS track covers the
-   big camera.
-3. **Search client.** A PWA served by the NAS search service, reached away from home through
-   Tailscale/WireGuard, never port-forwarded.
+1. **Backup:** Syncthing on the phone and the PC sends new photos and videos to a folder like
+   `F:\Phone` on home Wi-Fi. The indexer watches that folder.
+2. **Location:** phone photos carry GPS, and an optional GPS log (GPX into the synced folder) covers
+   the big camera.
+3. **Search:** the app's UI as a PWA, served by the PC's search service. Away from home it goes
+   through **Tailscale**, never port forwarding. It works while the PC is on; Wake-on-LAN can wake
+   the PC from the home network.
 
 ---
 
 ## 9. Data model (sketch)
 
 ```
-files(content_id PK, path, size, mtime, kind, device, taken_at_utc, tz, duration_s,
-      gps, gps_source, gps_confidence, place_name, hash_full?, status)
+volumes(volume_id PK, label, last_seen, is_online)
+files(content_id PK, volume_id FK, rel_path, size, mtime, kind, device, codec,
+      taken_at_utc, tz, duration_s, gps, gps_source, gps_confidence, place_name, status)
 shots(id PK, content_id FK, t_start, t_end)
-frames(id PK, content_id FK, shot_id FK, t, thumb_path, blur, aesthetic,
-       siglip halfvec(1152), tags text[], ocr text)
-audio_segments(id PK, content_id FK, t_start, t_end, kind, label, text, clap halfvec(512))
-clip_summaries(content_id PK, model, summary, actions, setting, moments jsonb,
-               qwen_emb halfvec(2048)?)
-faces(id PK, frame_id FK, bbox, quality, emb vector(512), person_id FK?)
+frames(id PK, content_id FK, shot_id FK, t, cache_path, blur, aesthetic, tags, ocr)
+audio_segments(id PK, content_id FK, t_start, t_end, kind, label, text)
+clip_summaries(content_id PK, model, summary, actions, setting, moments_json)
+faces(id PK, frame_id FK, bbox, quality, person_id FK?)
 persons(id PK, name, cover_face_id)
-stage_runs(content_id, stage, model, model_version, params_hash, finished_at, error)
-search_tsv  -- generated tsvector over tags, captions, transcripts, OCR, place, people
+stage_runs(content_id, stage, model, version, params_hash, finished_at, error)
+search_fts  -- FTS5 over tags, captions, transcripts, OCR, place, people
+
+LanceDB tables: frame_vectors(frame_id, siglip[1152] fp16),
+                audio_vectors(segment_id, clap[512]), face_vectors(face_id, arcface[512])
 ```
 
 ---
@@ -242,35 +268,42 @@ search_tsv  -- generated tsvector over tags, captions, transcripts, OCR, place, 
 
 | Milestone | Scope | Done when |
 |---|---|---|
-| 0. Quick win | Option B: Immich on NAS + remote ML on the PC | Photo search and faces work this week |
-| 1. Skeleton | Scanner, content IDs, ExifTool metadata, Postgres in Docker, job queue | 1% sample indexed and resumable |
-| 2. Visual search | Two-pass sampling, SigLIP 2, RAM++, OCR, hybrid search API, minimal web UI | "Running in the forest" returns the right seconds |
+| 0. Optional quick win | Immich in Docker Desktop with CUDA, external read-only library | Photo search and faces work this week |
+| 1. Skeleton | Volume-aware scanner, content IDs, ExifTool, SQLite, job queue, tray app | 1% sample indexed, resumable, survives a USB drive changing letter |
+| 2. Visual search | Two-pass sampling, SigLIP 2, RAM++, OCR, LanceDB, hybrid search API, minimal web UI | "Running in the forest" returns the right seconds |
 | 3. Audio | Whisper, PANNs/BEATs, CLAP; speech and sound search | "My boot is full of water" finds the clip |
-| 4. Understanding | Qwen3.5/Qwen3-VL clip summaries (JSON), moment captions, re-ranker | Long, specific queries work |
+| 4. Understanding | Qwen3.5-4B clip summaries (JSON), model-swapping scheduler | Long, specific queries work; VRAM never overflows |
 | 5. People + places | Faces with full-res re-read; GPS matching with clock-offset fix; map | People and Places screens |
-| 6. MCP + Ask | MCP server with privacy switches, local agent mode | The boot example works from Claude Desktop |
-| 7. Split + phone | Move DB + search service to NAS, Wake-on-LAN, PWA, GPS track import | Phone search works with the PC asleep |
+| 6. MCP + Ask | MCP server with privacy switches; local agent mode | The boot example works from Claude Desktop |
+| 7. Phone | Syncthing folder, GPS log import, PWA over Tailscale | Search from the phone away from home |
+| Later | NAS: move drives, index folder and search service | PC can sleep; search works 24/7 |
 
-Stack: Python 3.12 with `uv`, PyTorch CUDA / ONNX Runtime GPU, FFmpeg (full build with NVDEC),
-ExifTool, llama.cpp, PostgreSQL + pgvector, FastAPI, MCP Python SDK, React or Svelte UI, Tauri.
+**Stack:**
+- Python 3.12 with `uv`
+- PyTorch (CUDA) and ONNX Runtime GPU
+- FFmpeg full build with NVDEC, ExifTool
+- llama.cpp (CUDA release build)
+- SQLite + LanceDB
+- FastAPI and the MCP Python SDK
+- React or Svelte in Tauri
 
 ---
 
-## 11. Open questions for the owner
+## 11. Open questions
 
-- **GPU model and VRAM?** This decides the clip-model size.
-- **NAS model? Does it run Docker?** This decides C vs D.
-- **Library mix?** Rough counts of videos vs photos, and RAW formats. RAW needs LibRaw / `rawpy`
-  previews.
-- **Need for frames to reach Claude**, or text-only plus a local VLM?
-- **Personal use only?** If it might ever be shared or sold, use the Apache-licensed face models.
+- **How big is the library?** Roughly how many TB, how many videos vs photos?
+- **Which drives?** Internal HDD/SSD and USB drives. Is any drive usually unplugged?
+- **Which cameras?** Any 10-bit 4:2:2 or ProRes files, which need CPU decoding? Any RAW photos,
+  which need LibRaw/`rawpy` previews?
+- **Which CPU?** Does it have integrated graphics (frees VRAM and helps decode fallback)?
+- **Frames to Claude:** OK to send small frames, or text-only plus the local model?
 
 ---
 
 ## 12. Mockups
 
-Clickable mockups covering Search, Clip detail, Ask (MCP/privacy), Places, People, Indexer,
-Architecture and the Android companion are in the design canvas
+Clickable mockups of Search, Clip detail, Ask (MCP/privacy), Places, People, Indexer, Architecture
+and the Android companion are in the design canvas
 "Media Indexer for Windows + NAS — Concepts & Mockups". Everything shown there is sample data.
 
 ---
@@ -283,10 +316,10 @@ Architecture and the Android companion are in the design canvas
 - Qwen3-VL in llama.cpp / GGUF: [Unsloth Qwen3-VL guide](https://unsloth.ai/docs/models/qwen3-vl-how-to-run-and-fine-tune);
   video via frames in Ollama: [eyeroll Ollama backend notes](https://mnvsk97.github.io/eyeroll/backends/ollama/)
 - Qwen3.5 family (0.8B–397B, native multimodal): [Unsloth Qwen3.5 GGUF collection](https://huggingface.co/collections/unsloth/qwen35),
+  [Qwen3.5-9B GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF),
   [NVIDIA NeMo Qwen3.5-VL coverage](https://docs.nvidia.com/nemo/automodel/model-coverage/vision-language-models/qwen/qwen3-5-vl)
 - Qwen3-VL-Embedding / Reranker: [Hugging Face 2B](https://huggingface.co/Qwen/Qwen3-VL-Embedding-2B),
-  [technical report](https://arxiv.org/abs/2601.04720),
-  [Alibaba Cloud blog](https://www.alibabacloud.com/blog/qwen3-vl-embedding-and-qwen3-vl-reranker-for-the-next-generation-of-multimodal-retrieval_602796)
+  [technical report](https://arxiv.org/abs/2601.04720)
 - SigLIP 2: [paper](https://arxiv.org/pdf/2502.14786), [ONNX export example](https://huggingface.co/occurra/siglip2-large-patch16-384),
   [NVIDIA notes on ONNX/TensorRT export](https://docs.nvidia.com/vss/latest/models/clip-object-embeddings.html)
 - RAM++: [recognize-anything](https://github.com/xinyu1205/recognize-anything); Florence-2 for local vision:
@@ -299,5 +332,4 @@ Architecture and the Android companion are in the design canvas
 - Shot detection: [TransNetV2 PyTorch](https://pypi.org/project/transnetv2-pytorch/)
 - Windows AI APIs (Copilot+ NPU requirement): [Microsoft Learn: Windows AI APIs](https://learn.microsoft.com/windows/ai/apis/)
 - Embedded vector DB trade-offs: [Actian comparison](https://www.actian.com/blog/developer/comparing-embedded-vector-databases/)
-- NAS ML limits: [Immich on NAS hardware notes](https://computingforgeeks.com/best-nas-for-immich-photos/)
 - Prior art for local video search: [Jumper review](https://www.provideocoalition.com/review-ai-driven-video-search-with-jumper/)
