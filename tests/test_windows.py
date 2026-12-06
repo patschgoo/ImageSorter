@@ -42,3 +42,22 @@ def test_long_path_prefix():
 
     assert long_path("C:\\x\\y.jpg") == "\\\\?\\C:\\x\\y.jpg"
     assert long_path("\\\\server\\share\\y.jpg") == "\\\\?\\UNC\\server\\share\\y.jpg"
+
+
+def test_windows_ocr_reads_text():
+    from imagesorter.selfcheck import text_picture
+    from imagesorter.stages import ocr
+
+    try:
+        ocr.check(None)
+    except ocr.OcrUnavailable as e:  # e.g. no text-recognition language installed
+        pytest.skip(str(e))
+    text = ocr.windows_ocr(text_picture("Rechnung 4711"))
+    assert "4711" in text and "rechnung" in text.lower()
+
+
+def test_graphics_card_names():
+    from imagesorter.ai import runtime
+
+    names = runtime.gpu_names()
+    assert isinstance(names, tuple)  # a CI machine may have only a basic display adapter

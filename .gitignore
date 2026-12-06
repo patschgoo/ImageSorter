@@ -5,3 +5,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# Search model downloaded by CI and tests (IMAGESORTER_MODELS)
+.models/

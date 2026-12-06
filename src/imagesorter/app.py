@@ -146,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--check", action="store_true",
                    help="self-test: index a sample folder, open the window briefly, write check.json, exit")
+    p.add_argument("--smart", action="store_true",
+                   help="with --check: also test smart search (downloads the model unless IMAGESORTER_MODELS has it)")
     p.add_argument("--no-index", action="store_true", help="do not start indexing on launch")
     args = p.parse_args(argv)
     if sys.stdout is None:  # windowed exe or pythonw: no console to print to
@@ -171,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.check:
             from imagesorter import selfcheck
 
-            report = selfcheck.run(server, data_dir)
+            report = selfcheck.run(server, data_dir, smart=args.smart)
             if not args.browser and _window_available():
                 _check_window(server, report)
             report.save(data_dir / "check.json")

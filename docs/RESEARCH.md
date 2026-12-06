@@ -4,9 +4,10 @@ Research notes and a recommended design for a semantic photo and video indexer, 
 pipeline in the reference video, built for **one Windows PC**. An **Android phone** is the
 companion, and a **NAS is an optional future step**.
 
-Status (December 2026): **milestone 1 is built** (scanner, index, job queue, metadata step; see
-[GETTING_STARTED.md](GETTING_STARTED.md)). Everything from milestone 2 on is still design. VRAM
-figures and every throughput number are estimates. Measure them on a ~10 GB sample folder first.
+Status (December 2026): **milestones 1, 1.5 and 2 are built**: scanner, index, job queue, metadata,
+the Windows app, and smart search with text in pictures (see [GETTING_STARTED.md](GETTING_STARTED.md)
+and section 10.1 for what milestone 2 uses and why). Everything from milestone 3 on is still design.
+VRAM figures and throughput numbers are estimates. Measure them on a ~10 GB sample folder first.
 
 **Built for anyone, not one PC.** The target machine below is the first one it must run well on.
 Section 1.1 covers what changes so the same app works on other hardware and can be shared.
@@ -376,9 +377,9 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | 0. Optional quick win | Immich in Docker Desktop with CUDA, external read-only library | Photo search and faces work this week |
 | 1. Skeleton (**built**, CLI) | Volume-aware scanner, content IDs, ExifTool metadata, file-name dates and sources for messaging apps, SQLite, job queue | A ~10 GB sample folder indexed, resumable, survives a USB drive changing letter |
 | 1.5 Desktop app (**built**) | `ImageSorter.exe`: own window (Edge WebView2 via pywebview), add folders, background indexing with progress, previews (WebP thumbnails; HEIC, RAW and video frames), timeline with filters, viewer. ExifTool and FFmpeg included. Built and self-tested on Windows in GitHub Actions | A non-technical user can install, add a folder and browse by date and source |
-| 2. Visual search | Two-pass sampling, SigLIP 2, RAM++, OCR, sqlite-vec, hybrid search API, minimal web UI | "Running in the forest" returns the right seconds |
+| 2. Smart search (**built**) | SigLIP 2 (ONNX Runtime, DirectML or CPU), video keyframes every 2 s, Windows OCR into FTS5, hybrid ranking, find similar, model download in the app (10.1). RAM++ tags and two-pass sampling moved to milestone 4 | "Running in the forest" returns the right seconds |
 | 3. Audio | Whisper, PANNs/BEATs, CLAP; speech and sound search | "My boot is full of water" finds the clip |
-| 4. Understanding | Qwen3.5-9B clip summaries (JSON), model-swapping scheduler | Long, specific queries work; VRAM never overflows |
+| 4. Understanding | Qwen3.5-9B clip summaries (JSON), RAM++ tags, two-pass sampling, model-swapping scheduler | Long, specific queries work; VRAM never overflows |
 | 5. People + places | Faces with full-res re-read; GPS matching with clock-offset fix; map | People and Places screens |
 | 6. MCP + Ask | MCP server with privacy switches; local agent mode | The boot example works from Claude Desktop |
 | 7. Phone | Syncthing folder, GPS log import, PWA over Tailscale | Search from the phone away from home |
@@ -386,13 +387,58 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 
 **Stack:**
 - Python 3.12 with `uv`
-- PyTorch (CUDA) and ONNX Runtime GPU
+- ONNX Runtime with DirectML (built, milestone 2); PyTorch (CUDA) only where a later model needs it
 - FFmpeg full build with NVDEC, ExifTool
 - llama.cpp (CUDA release build)
 - SQLite (FTS5 + sqlite-vec)
 - The app today: a small local web server (Python standard library) with a plain HTML/CSS/JS
   page shown in a pywebview window, packaged with PyInstaller. FastAPI and the MCP Python SDK
   come with search; a move to Tauri stays possible because the page only talks to a local API
+
+### 10.1 Milestone 2 as built, and where it differs from the plan
+
+Measured on CPU with 120 COCO photos and a few test videos (December 2026). The numbers that
+matter on a real library (speed on a 3060 Ti, recall on your own photos) still need measuring.
+
+- **Runtime: ONNX Runtime with DirectML** (`onnxruntime-directml`), not PyTorch/CUDA. It runs on
+  any DirectX 12 graphics card (NVIDIA, AMD, Intel) with no CUDA install, which matters for an
+  app anyone can download, and the download stays small (CUDA libraries alone are ~2.5 GB). DirectML is in
+  sustained engineering (no new features, still supported); Microsoft points new work at Windows
+  ML, which installs execution providers at run time through a Windows catalog. That adds moving
+  parts for little gain here, so it can wait. The CPU is the fallback, and search text always runs
+  on the CPU so typing never waits for indexing.
+- **Models: SigLIP 2 from the onnx-community exports**, pinned to a revision and checked with
+  SHA-256, downloaded on first use:
+  - *Standard*: base-patch16-256 (768-d), vision fp16 + text int8, 504 MB. Default.
+  - *Best*: so400m-patch16-256 (1152-d), 1.6 GB, offered when a graphics card is found.
+  - Vision int8 was measured worse than fp16 (rankings changed), so it is not used; text int8
+    ranked the same as fp32. fp16 vision gave the same results as fp32.
+  - Input: squash to 256×256 (no crop) and scale to [-1, 1]; text lower-cased and padded to 64
+    tokens, like the original preprocessing. German and other languages work (multilingual Gemma
+    tokenizer).
+- **"Not a match" line**: SigLIP gives a probability, not just a rank. Results are shown when the
+  model's own probability is above 1 in 5,000 (cosine ≈ 0.073 for Standard). If nothing passes,
+  the 30 closest are shown and labelled as weak, so "unicorn on a skateboard" does not pretend.
+- **Find similar** uses a per-picture line: unrelated photos already score ~0.5 with each other,
+  so a result must stand out from that picture's own background (median + 2 robust deviations,
+  never below 0.5).
+- **Hybrid ranking**: picture score plus a fixed bonus when every word matches the file or folder
+  name, camera, app, date or the text in the picture. Simpler than Reciprocal Rank Fusion and
+  easy to explain; revisit when tags, captions and transcripts add more signals.
+- **Videos: keyframes** (only those are decoded, so it is fast), at least 2 s apart, at most 240
+  per video, falling back to one frame every 2 s when a video has few keyframes. A frame that
+  looks the same as the one before (cosine > 0.95) is dropped. A search hit opens the video one
+  second before the matching frame. Shot detection and two-pass sampling are not needed yet.
+- **Text in pictures: Windows.Media.Ocr** (via pywinrt) instead of Florence-2: built into Windows
+  10/11, no download, no GPU, reads the languages installed in Windows. Only photos for now;
+  video frames would follow with the two-pass sampler. The text goes into SQLite FTS5
+  (diacritics folded, so "backerei" finds "Bäckerei").
+- **Vectors in memory, not sqlite-vec**: float16 vectors are stored in SQLite and loaded into one
+  numpy matrix (roughly 55k vectors and 85 MB for a 250 GB library with the Standard model); a search
+  is one matrix product, a few milliseconds. New vectors are appended without a reload.
+  sqlite-vec stays an option if libraries get much bigger.
+- **Not yet**: RAM++ tags (zero-shot tags from the SigLIP vectors are the cheaper first step),
+  OCR on video frames, re-ranking.
 
 ---
 

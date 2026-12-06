@@ -11,7 +11,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -94,6 +94,20 @@ CREATE TABLE IF NOT EXISTS stage_state (
     PRIMARY KEY (content_id, stage)
 );
 CREATE INDEX IF NOT EXISTS stage_todo ON stage_state(stage, status);
+
+-- Smart search: one vector per photo, several per video (t = second in the video, -1 for photos).
+CREATE TABLE IF NOT EXISTS vectors (
+    content_id  TEXT NOT NULL,
+    model       TEXT NOT NULL,
+    t           REAL NOT NULL DEFAULT -1,
+    vec         BLOB NOT NULL,           -- float16, normalized
+    PRIMARY KEY (content_id, model, t)
+);
+
+-- Text found in pictures (screenshots, documents, signs).
+CREATE VIRTUAL TABLE IF NOT EXISTS media_text USING fts5(
+    content_id UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
+);
 """
 
 
@@ -155,6 +169,13 @@ def now() -> float:
 def get_setting(conn: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
     row = conn.execute("SELECT value FROM meta WHERE key=?", ("setting." + key,)).fetchone()
     return row["value"] if row else default
+
+
+def setting_bool(conn: sqlite3.Connection, key: str, default: bool) -> bool:
+    value = get_setting(conn, key)
+    if value is None:
+        return default
+    return value.strip().lower() in ("1", "yes", "y", "true", "on")
 
 
 def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:

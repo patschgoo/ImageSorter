@@ -62,6 +62,13 @@ def _reset_stages():
     jobs.set_stages(None)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_model(request, monkeypatch, tmp_path):
+    """Only tests marked real_model see a downloaded model, so the others never depend on it."""
+    if request.node.get_closest_marker("real_model") is None:
+        monkeypatch.setenv("IMAGESORTER_MODELS", str(tmp_path / "no-models"))
+
+
 def write(path: Path, data: bytes | str = b"x") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(data, str):

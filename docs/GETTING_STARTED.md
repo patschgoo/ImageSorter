@@ -1,8 +1,9 @@
 # Getting started on Windows
 
 ImageSorter is a Windows app. It finds the photos and videos in the folders you give it, reads
-their dates, places and cameras, makes previews and shows everything as one timeline. Search by
-what is *in* a photo or video comes in the next milestone.
+their dates, places and cameras, makes previews and shows everything as one timeline. With smart
+search on, you can also describe what you are looking for ("dog in the snow", "receipt from the
+bakery") and it finds it, even the right moment in a video.
 
 Your files are never changed, moved or uploaded. Everything stays on your PC.
 
@@ -41,7 +42,35 @@ quickly checks your folders for new files.
 
 **Library.** Newest first, grouped by month. Use the buttons and chips at the top to show only
 photos or videos, one year, or one source (camera, WhatsApp, Telegram, screenshots, ...). The
-search box matches file and folder names, cameras, apps and dates such as `2023-07`.
+search box matches file and folder names, cameras, apps, dates such as `2023-07`, and the text in
+your pictures.
+
+**Smart search.** After the first indexing, a banner offers **Turn on smart search**. It downloads
+the search model once (504 MB; you can keep using the app meanwhile, and an interrupted download
+continues where it stopped). Then a new step, *Understanding pictures*, looks at every photo and
+at every video every 2 seconds. With a graphics card this is quick; on the processor alone it can
+take around an hour per 10,000 photos, so leave it running. Pause works as for the other steps,
+and you can search while it works (pictures it has not looked at yet are not found yet).
+
+Then type what you see in your mind's eye:
+
+- `dog in the snow`, `sunset at the beach`, `people eating pizza`, `ein Zug am Bahnhof` (German and
+  many other languages work)
+- `receipt`, `screenshot of a chat`, `whiteboard`
+- combine with the filters: **Videos** + `birthday cake`, or the year 2023 + `mountains`
+
+Results come best first. A video opens at the moment that matches (the tile says *at 0:42*). If
+nothing really matches, it says so and shows the closest pictures anyway. Words still count: a
+file or folder name, an app or the text in a picture that contains your words moves it up.
+
+**Find similar.** In the viewer, **Find similar** shows the pictures that look most like this one;
+for a video, like the moment you are watching.
+
+**Text in pictures.** Screenshots, receipts, letters and signs are read with the text recognition
+built into Windows (no download), in the languages installed in Windows. Search for any word on
+them; the viewer shows the text with a **Copy** button. To add a language: Windows Settings →
+Time & language → Language & region → add the language (with its basic typing / text
+recognition feature).
 
 **Viewer.** Click a picture or video. On the right you see the date and *where the date came from*
 (the camera, the file name, ...), the camera, the size and length, the place with **Show on map**,
@@ -56,7 +85,13 @@ Removing a folder only removes it from ImageSorter; your files are not touched.
 
 **Settings:** skip folders with a `.nomedia` file (app caches, WhatsApp "Private"), skip
 OneDrive/Dropbox files that are only in the cloud (on by default, so nothing gets downloaded),
-and where ExifTool is.
+where ExifTool is, and smart search:
+
+- **Standard** (504 MB) is good for most libraries. **Best** (1.6 GB) finds more, especially
+  specific things, but needs a graphics card and indexing takes about 4 times longer. Switching
+  keeps the old results until the new ones are ready; **Remove** frees the space.
+- **Use the graphics card** (on by default) uses any DirectX 12 card: NVIDIA, AMD or Intel. Turn
+  it off if games or video editing need the card while ImageSorter indexes.
 
 ## 3. Good to know
 
@@ -68,8 +103,10 @@ and where ExifTool is.
 - **WhatsApp and Telegram** remove the date from photos. ImageSorter takes the best date it can
   find (the table below) and tells you in the viewer where it came from.
 - **Where the index lives:** `%LOCALAPPDATA%\ImageSorter` (paste that into the Explorer address
-  bar). Previews take roughly 20–40 KB per photo or video. To start over, close the app and delete
-  that folder.
+  bar). Previews take roughly 20–40 KB per photo or video, smart search about 1.5 KB per photo
+  plus the model in `models`. To start over, close the app and delete that folder.
+- **Smart search downloads** come from Hugging Face (huggingface.co), once. Nothing about your
+  photos is sent anywhere: the pictures and your searches are processed on this PC.
 - **Index on another drive** (for example a fast SSD): set the environment variable
   `IMAGESORTER_HOME` to a folder there, or start the app with
   `ImageSorter.exe --data-dir "E:\ImageSorterIndex"` (you can put that in a shortcut's target).
@@ -112,11 +149,15 @@ Build `ImageSorter.exe` yourself (downloads ExifTool from exiftool.org):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
-dist\ImageSorter\ImageSorter.exe --check    # self-test: indexes a sample photo and video, opens the window
+dist\ImageSorter\ImageSorter.exe --check            # self-test: sample photo, video and screenshot, opens the window
+dist\ImageSorter\ImageSorter.exe --check --smart    # also smart search (downloads the model, 504 MB)
 ```
 
 The self-test uses a temporary folder, writes `check.json` there and exits with 0 when everything
-works. The packaged exe has no console, so read `check.json` or the exit code.
+works. The packaged exe has no console, so read `check.json` or the exit code. `check.json` also
+says whether the graphics card was used and how long a picture takes. To reuse a downloaded
+model, set `IMAGESORTER_MODELS` to a folder; the model is then kept there instead of in the
+index folder.
 
 ## 5. Command line (optional)
 
@@ -124,7 +165,7 @@ Everything the app does is also available as commands, which is handy for script
 
 ```powershell
 uv run imagesorter add-root "D:\Photos\2024"   # remember a folder and scan it
-uv run imagesorter run                         # do the waiting work (dates, places, previews)
+uv run imagesorter run                         # do the waiting work (dates, places, previews, smart search, text)
 uv run imagesorter status                      # counts, sources, where dates came from, GPS
 uv run imagesorter inspect "D:\Photos\2024\WhatsApp Images\IMG-20240501-WA0003.jpg"
 uv run imagesorter scan                        # find new, changed, moved and deleted files
@@ -142,5 +183,7 @@ to start twice for the same index.
 uv run pytest
 ```
 
-This also runs the Windows-only checks (drive identity, long paths), which can't run on other
-systems. If a test fails, send the output over.
+This also runs the Windows-only checks (drive identity, long paths, Windows text recognition),
+which can't run on other systems. One test uses the real search model; it runs when
+`IMAGESORTER_MODELS` points to a folder with the downloaded model and is skipped otherwise. If a
+test fails, send the output over.

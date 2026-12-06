@@ -6,9 +6,21 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "imageio-ffmpeg>=0.5",
+    "numpy>=1.26",
+    # Smart search runs SigLIP 2 with ONNX Runtime: DirectML on Windows (any DirectX 12 GPU), CPU elsewhere.
+    "onnxruntime>=1.20 ; sys_platform != 'win32'",
+    "onnxruntime-directml>=1.20 ; sys_platform == 'win32'",
     "pi-heif>=0.20",
     "pillow>=11",
     "pywebview>=5.3 ; sys_platform == 'darwin' or sys_platform == 'win32'",
+    "tokenizers>=0.20",
+    # Text in pictures: the OCR built into Windows.
+    "winrt-runtime>=3 ; sys_platform == 'win32'",
+    "winrt-Windows.Foundation>=3 ; sys_platform == 'win32'",
+    "winrt-Windows.Globalization>=3 ; sys_platform == 'win32'",
+    "winrt-Windows.Graphics.Imaging>=3 ; sys_platform == 'win32'",
+    "winrt-Windows.Media.Ocr>=3 ; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams>=3 ; sys_platform == 'win32'",
 ]
 
 [project.scripts]
@@ -33,3 +45,4 @@ packages = ["src/imagesorter"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["real_model: uses the downloaded search model (IMAGESORTER_MODELS)"]

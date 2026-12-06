@@ -20,6 +20,11 @@ LEASE_SECONDS = 15 * 60
 RETRY_DELAY = 10 * 60   # a failed item waits this long before its next try
 
 
+class StepOff(RuntimeError):
+    """A step's check() raises this when the step is turned off or not possible on
+    this PC (no search model yet, no Windows OCR). Not an error: it is skipped."""
+
+
 @dataclass(frozen=True)
 class WorkItem:
     content_id: str

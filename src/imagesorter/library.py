@@ -1,0 +1,92 @@
+"""Queries over the library shared by the timeline and smart search."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+
+PRESENT = "EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.status='present')"
+
+
+def like(term: str) -> str:
+    return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def fts_term(term: str) -> str:
+    """One search word as an FTS5 prefix query ("rech" finds "Rechnung")."""
+    return '"' + term.replace('"', '""') + '"*'
+
+
+def terms_of(text: str | None) -> list[str]:
+    return [t for t in (text or "").split() if t][:8]
+
+
+def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
+    """WHERE clause for the timeline filters (kind, source, year) and words.
+
+    Every word must match the file or folder name, camera, app, date, or the
+    text found in the picture.
+    """
+    where = [PRESENT]
+    args: list = []
+    kind = q.get("kind")
+    if kind in ("photo", "video"):
+        where.append("m.kind=?")
+        args.append(kind)
+    source = q.get("source")
+    if source == "unknown":
+        where.append("m.source_app IS NULL")
+    elif source:
+        where.append("m.source_app=?")
+        args.append(source)
+    else:
+        where.append("(m.source_app IS NULL OR m.source_app<>'sticker')")
+    year = q.get("year", "")
+    if year == "unknown":
+        where.append("m.taken_sort IS NULL")
+    elif re.fullmatch(r"\d{4}", year or ""):
+        where.append("substr(m.taken_sort,1,4)=?")
+        args.append(year)
+    for term in terms or []:
+        p = like(term)
+        where.append(
+            "(EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.rel_path LIKE ? ESCAPE '\\')"
+            " OR m.make LIKE ? ESCAPE '\\' OR m.model LIKE ? ESCAPE '\\' OR m.source_app LIKE ? ESCAPE '\\'"
+            " OR m.taken_sort LIKE ? ESCAPE '\\'"
+            " OR m.content_id IN (SELECT content_id FROM media_text WHERE media_text MATCH ?))"
+        )
+        args += [p] * 5 + [fts_term(term)]
+    return " AND ".join(where), args
+
+
+TILE_COLUMNS = """
+    m.content_id, m.kind, m.taken_sort, m.time_source, m.source_app, m.width, m.height, m.duration_s,
+    EXISTS (SELECT 1 FROM files f JOIN volumes v USING (volume_id)
+             WHERE f.content_id=m.content_id AND f.status='present' AND v.is_online=1) AS online,
+    EXISTS (SELECT 1 FROM stage_state s
+             WHERE s.content_id=m.content_id AND s.stage='thumbs' AND s.status='done') AS thumb
+"""
+
+
+def tile(r: sqlite3.Row) -> dict:
+    return {
+        "id": r["content_id"].split(":", 1)[1], "kind": r["kind"], "taken": r["taken_sort"],
+        "time_source": r["time_source"], "source": r["source_app"], "w": r["width"], "h": r["height"],
+        "duration": r["duration_s"], "online": bool(r["online"]), "thumb": bool(r["thumb"]),
+    }
+
+
+def tiles_for(conn: sqlite3.Connection, content_ids: list[str]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for i in range(0, len(content_ids), 500):
+        chunk = content_ids[i:i + 500]
+        rows = conn.execute(
+            f"SELECT {TILE_COLUMNS} FROM media m WHERE m.content_id IN ({','.join('?' * len(chunk))})", chunk
+        ).fetchall()
+        out.update({r["content_id"]: tile(r) for r in rows})
+    return out
+
+
+def picture_text(conn: sqlite3.Connection, content_id: str) -> str | None:
+    row = conn.execute("SELECT text FROM media_text WHERE content_id=?", (content_id,)).fetchone()
+    return row[0] if row else None

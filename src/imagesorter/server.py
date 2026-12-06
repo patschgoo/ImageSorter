@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import mimetypes
 import os
 import queue
@@ -24,12 +25,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from imagesorter import __version__, tools
-from imagesorter.db import connect, get_setting, set_setting, transaction
-from imagesorter.imaging import BROWSER_IMAGE_EXTS, open_photo, save_webp
+from imagesorter import __version__, library, tools
+from imagesorter.ai import models as ai_models
+from imagesorter.ai import runtime as ai_runtime
+from imagesorter.db import connect, get_setting, set_setting, setting_bool, transaction
+from imagesorter.imaging import BROWSER_IMAGE_EXTS, open_photo, save_webp, video_frame
 from imagesorter.indexer import Indexer
 from imagesorter.paths import IS_WINDOWS, join_rel, long_path, rel_key
 from imagesorter.scanner import add_root, remove_root
+from imagesorter.search import Search
+from imagesorter.stages import ocr as ocr_stage
+from imagesorter.stages import visual
 from imagesorter.stages.thumbs import thumb_path
 from imagesorter.volumes import default_resolver, describe, refresh_volumes
 
@@ -39,17 +45,13 @@ UI_DIR = Path(__file__).parent / "ui"
 PREVIEW_PX = 1600
 HEX = r"([0-9a-f]{32})"
 VIDEO_MIME = {".mts": "video/mp2t", ".m2ts": "video/mp2t", ".mkv": "video/x-matroska", ".3gp": "video/3gpp"}
-BOOL_SETTINGS = ("honor_nomedia", "skip_cloud_only")
+BOOL_SETTINGS = ("honor_nomedia", "skip_cloud_only", "search_gpu")
 
 
 class ApiError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status = status
-
-
-def _like(term: str) -> str:
-    return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 class AppServer:
@@ -60,6 +62,10 @@ class AppServer:
         self.resolver_factory = resolver_factory
         self.token = secrets.token_urlsafe(18)
         self.indexer = Indexer(self.db_path, resolver_factory)
+        self.search = Search(self.data_dir)
+        self.downloader = ai_models.Downloader(self.data_dir)
+        self.downloader.on_finished = self._model_downloaded
+        self.hardware: dict = {"checked": False, "gpu": False, "gpu_name": None, "ocr": None}
         self.setup = {"installing": False, "message": None}
         self._pool: queue.LifoQueue = queue.LifoQueue()
         self._volumes_checked = 0.0
@@ -80,8 +86,10 @@ class AppServer:
     def start(self) -> None:
         self._thread = threading.Thread(target=self.httpd.serve_forever, name="http", daemon=True)
         self._thread.start()
+        threading.Thread(target=self._check_hardware, name="hardware", daemon=True).start()
 
     def stop(self) -> None:
+        self.downloader.cancel(wait=5)
         self.indexer.stop(wait=10)
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -136,6 +144,44 @@ class AppServer:
             if primary is None and online:
                 primary = full
         return primary, files
+
+    def _check_hardware(self) -> None:
+        """Graphics card and Windows OCR language, for Settings (takes a second, so not on the first request)."""
+        try:
+            self.hardware["gpu"] = ai_runtime.gpu_available()
+            self.hardware["gpu_name"] = ai_runtime.best_gpu_name()
+            if ocr_stage.recognize is ocr_stage.windows_ocr:
+                self.hardware["ocr"] = ocr_stage.language()
+        except Exception:  # noqa: BLE001 - only shown in Settings
+            log.exception("hardware check failed")
+        finally:
+            self.hardware["checked"] = True
+        self._warm_search()
+
+    def _warm_search(self) -> None:
+        try:
+            with self.db() as conn:
+                self.search.warm_up(conn)
+        except Exception:  # noqa: BLE001 - the first search then loads it
+            log.exception("loading smart search failed")
+
+    def _model_downloaded(self, spec: ai_models.ModelSpec) -> None:
+        with self.db() as conn:
+            with transaction(conn):
+                set_setting(conn, "search_model", spec.id)
+            visual.requeue(conn)
+        self.indexer.start()
+        threading.Thread(target=self._warm_search, name="warm-search", daemon=True).start()
+
+    def use_model(self, spec: ai_models.ModelSpec) -> str:
+        """Switch smart search to this model; download it first if needed."""
+        if ai_models.is_ready(self.data_dir, spec):
+            self._model_downloaded(spec)
+            return "ready"
+        if self.downloader.is_running():
+            raise ApiError(409, "A download is already running.")
+        self.downloader.start(spec)
+        return "downloading"
 
     def install_exiftool(self) -> None:
         if self.setup["installing"]:
@@ -306,7 +352,9 @@ def api_state(h: _Handler) -> None:
         roots = conn.execute("SELECT COUNT(*) FROM roots").fetchone()[0]
         exiftool = tools.find_exiftool(get_setting(conn, "exiftool"))
         ffmpeg = tools.find_ffmpeg(get_setting(conn, "ffmpeg"))
+        search = _search_state(app, conn)
     h._json({
+        "search": search,
         "version": __version__,
         "indexer": app.indexer.snapshot(),
         "setup": {
@@ -316,6 +364,29 @@ def api_state(h: _Handler) -> None:
         },
         "library": {"media": lib["n"] or 0, "photos": lib["photos"] or 0, "videos": lib["videos"] or 0, "roots": roots},
     })
+
+
+def _search_state(app: AppServer, conn) -> dict:
+    spec = visual.active_model(conn)
+    hw = app.hardware
+    done = conn.execute("SELECT COUNT(*) FROM stage_state WHERE stage='visual' AND status='done'").fetchone()[0]
+    queued = conn.execute("SELECT COUNT(*) FROM stage_state WHERE stage='visual'").fetchone()[0]
+    text_done = conn.execute("SELECT COUNT(*) FROM stage_state WHERE stage='text' AND status='done'").fetchone()[0]
+    return {
+        "model": spec.id,
+        "ready": ai_models.is_ready(app.data_dir, spec),
+        "models": [
+            {"id": m.id, "title": m.title, "blurb": m.blurb, "bytes": m.download_bytes, "gpu_only": m.gpu_only,
+             "ready": ai_models.is_ready(app.data_dir, m)}
+            for m in ai_models.MODELS.values()
+        ],
+        "items_done": done, "items_total": queued, "text_done": text_done,
+        "download": app.downloader.snapshot(),
+        "hardware_checked": hw["checked"], "gpu": hw["gpu"], "gpu_name": hw["gpu_name"],
+        "use_gpu": setting_bool(conn, "search_gpu", True),
+        "ocr_language": hw["ocr"], "ocr_supported": IS_WINDOWS,
+        "offer_dismissed": setting_bool(conn, "search_offer_dismissed", False),
+    }
 
 
 def api_roots(h: _Handler) -> None:
@@ -372,71 +443,47 @@ def api_index_stop(h: _Handler) -> None:
     h._json({"ok": True})
 
 
-def _filters(q: dict) -> tuple[str, list]:
-    where = ["EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.status='present')"]
-    args: list = []
-    kind = q.get("kind")
-    if kind in ("photo", "video"):
-        where.append("m.kind=?")
-        args.append(kind)
-    source = q.get("source")
-    if source == "unknown":
-        where.append("m.source_app IS NULL")
-    elif source:
-        where.append("m.source_app=?")
-        args.append(source)
-    else:
-        where.append("(m.source_app IS NULL OR m.source_app<>'sticker')")
-    year = q.get("year", "")
-    if year == "unknown":
-        where.append("m.taken_sort IS NULL")
-    elif re.fullmatch(r"\d{4}", year):
-        where.append("substr(m.taken_sort,1,4)=?")
-        args.append(year)
-    for term in (q.get("q") or "").split()[:8]:
-        like = _like(term)
-        where.append(
-            "(EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.rel_path LIKE ? ESCAPE '\\')"
-            " OR m.make LIKE ? ESCAPE '\\' OR m.model LIKE ? ESCAPE '\\' OR m.source_app LIKE ? ESCAPE '\\'"
-            " OR m.taken_sort LIKE ? ESCAPE '\\')"
-        )
-        args += [like] * 5
-    return " AND ".join(where), args
-
-
 def api_media(h: _Handler) -> None:
     q = h.query
     offset = max(int(q.get("offset", 0) or 0), 0)
     limit = min(max(int(q.get("limit", 200) or 200), 1), 1000)
-    where, args = _filters(q)
+    text = (q.get("q") or "").strip()
+    similar = q.get("similar")
     with h.app.db() as conn:
+        smart = h.app.search.ready(conn)
+        if similar or (text and smart):
+            return _ranked(h, conn, text, similar, offset, limit, smart)
+        where, args = library.filter_sql(q, library.terms_of(text))
         total = conn.execute(f"SELECT COUNT(*) FROM media m WHERE {where}", args).fetchone()[0]
         rows = conn.execute(
-            f"""
-            SELECT m.content_id, m.kind, m.taken_sort, m.time_source, m.source_app, m.width, m.height, m.duration_s,
-                   EXISTS (SELECT 1 FROM files f JOIN volumes v USING (volume_id)
-                            WHERE f.content_id=m.content_id AND f.status='present' AND v.is_online=1) AS online,
-                   EXISTS (SELECT 1 FROM stage_state s
-                            WHERE s.content_id=m.content_id AND s.stage='thumbs' AND s.status='done') AS thumb
-              FROM media m WHERE {where}
-             ORDER BY m.taken_sort IS NULL, m.taken_sort DESC, m.content_id
-             LIMIT ? OFFSET ?
-            """,
+            f"SELECT {library.TILE_COLUMNS} FROM media m WHERE {where}"
+            " ORDER BY m.taken_sort IS NULL, m.taken_sort DESC, m.content_id LIMIT ? OFFSET ?",
             [*args, limit, offset],
         ).fetchall()
+    h._json({"total": total, "offset": offset, "items": [library.tile(r) for r in rows],
+             "mode": "timeline", "smart": smart})
+
+
+def _ranked(h: _Handler, conn, text: str, similar: str | None, offset: int, limit: int, smart: bool) -> None:
+    q = h.query
+    if similar:
+        if not re.fullmatch(r"[0-9a-f]{32}", similar):
+            raise ApiError(400, "bad id")
+        at = _seconds(q.get("at")) if q.get("at") not in (None, "") else None
+        hits, weak = h.app.search.find(conn, like=("c1:" + similar, at), filters=q)
+    else:
+        hits, weak = h.app.search.find(conn, text, filters=q)
+    page = hits[offset:offset + limit]
+    tiles = library.tiles_for(conn, [x.content_id for x in page])
     items = [
-        {
-            "id": r["content_id"].split(":", 1)[1], "kind": r["kind"], "taken": r["taken_sort"],
-            "time_source": r["time_source"], "source": r["source_app"], "w": r["width"], "h": r["height"],
-            "duration": r["duration_s"], "online": bool(r["online"]), "thumb": bool(r["thumb"]),
-        }
-        for r in rows
+        {**tiles[x.content_id], "score": round(x.score, 4), "at": x.at, "why": x.why}
+        for x in page if x.content_id in tiles
     ]
-    h._json({"total": total, "offset": offset, "items": items})
+    h._json({"total": len(hits), "offset": offset, "items": items, "mode": "ranked", "weak": weak, "smart": smart})
 
 
 def api_facets(h: _Handler) -> None:
-    base = "EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.status='present')"
+    base = library.PRESENT
     with h.app.db() as conn:
         sources = conn.execute(
             f"SELECT COALESCE(source_app,'unknown') AS s, COUNT(*) AS n FROM media m WHERE {base} GROUP BY s ORDER BY n DESC"
@@ -463,6 +510,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         m = _media_row(conn, hexid)
         primary, files = h.app.primary_path(conn, m["content_id"])
         thumb = thumb_path(h.app.data_dir, m["content_id"]).is_file()
+        text = library.picture_text(conn, m["content_id"])
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -477,7 +525,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "taken_local": m["taken_local"], "tz_offset_min": m["tz_offset_min"], "taken_utc": m["taken_utc"],
         "time_source": m["time_source"], "gps": gps, "make": m["make"], "model": m["model"],
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
-        "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb,
+        "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
     })
 
 
@@ -542,6 +590,66 @@ def serve_preview(h: _Handler, hexid: str) -> None:
     h._file(str(dest), "image/webp", cache="private, max-age=86400")
 
 
+def _seconds(value: str) -> float:
+    try:
+        t = float(value)
+    except ValueError as e:
+        raise ApiError(400, "bad time") from e
+    if not math.isfinite(t):
+        raise ApiError(400, "bad time")
+    return max(0.0, t)
+
+
+def serve_frame(h: _Handler, hexid: str) -> None:
+    """A video frame at ?at= seconds (the matching moment of a search), cached."""
+    t = round(_seconds(h.query.get("at", "0")), 1)
+    dest = h.app.data_dir / "frames" / hexid[:2] / f"{hexid}_{int(t * 10)}.webp"
+    if not dest.is_file():
+        with h.app.db() as conn:
+            m = _media_row(conn, hexid)
+            primary, _ = h.app.primary_path(conn, m["content_id"])
+            ffmpeg = tools.find_ffmpeg(get_setting(conn, "ffmpeg"))
+        if primary is None or m["kind"] != "video":
+            return serve_thumb(h, hexid)
+        save_webp(video_frame(primary, ffmpeg, m["duration_s"], 800, at=t), dest, 400)
+    h._file(str(dest), "image/webp", cache="private, max-age=86400")
+
+
+def _spec(model_id: str | None) -> ai_models.ModelSpec:
+    spec = ai_models.MODELS.get(model_id or "")
+    if spec is None:
+        raise ApiError(400, "Unknown model.")
+    return spec
+
+
+def api_search_model(h: _Handler) -> None:
+    """Turn on smart search with this model (downloads it if needed)."""
+    body = h.body()
+    with h.app.db() as conn:
+        spec = _spec(body.get("model") or visual.active_model(conn).id)
+    h._json({"status": h.app.use_model(spec)})
+
+
+def api_search_cancel(h: _Handler) -> None:
+    h.app.downloader.cancel()
+    h._json({"ok": True})
+
+
+def api_search_remove(h: _Handler, model_id: str) -> None:
+    spec = _spec(model_id)
+    if h.app.downloader.is_running() and h.app.downloader.snapshot()["model"] == spec.id:
+        raise ApiError(409, "This model is downloading. Cancel the download first.")
+    ai_runtime.release_all()
+    ai_models.remove(h.app.data_dir, spec)
+    h._json({"ok": True})
+
+
+def api_search_dismiss(h: _Handler) -> None:
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, "search_offer_dismissed", "yes")
+    h._json({"ok": True})
+
+
 def api_settings(h: _Handler) -> None:
     with h.app.db() as conn:
         values = {k: (get_setting(conn, k) or "yes").lower() in ("1", "yes", "y", "true", "on") for k in BOOL_SETTINGS}
@@ -564,6 +672,8 @@ def api_set_setting(h: _Handler) -> None:
             raise ApiError(400, "Unknown setting.")
         with transaction(conn):
             set_setting(conn, key, stored)
+    if key == "search_gpu":
+        ai_runtime.release_all()  # the next picture batch loads the model on the chosen device
     h._json({"ok": True})
 
 
@@ -591,4 +701,9 @@ ROUTES = [
     ("GET", rf"/thumb/{HEX}", serve_thumb),
     ("GET", rf"/file/{HEX}", serve_file),
     ("GET", rf"/preview/{HEX}", serve_preview),
+    ("GET", rf"/frame/{HEX}", serve_frame),
+    ("POST", r"/api/search/model", api_search_model),
+    ("POST", r"/api/search/cancel", api_search_cancel),
+    ("POST", r"/api/search/dismiss", api_search_dismiss),
+    ("DELETE", r"/api/search/model/([a-z0-9-]+)", api_search_remove),
 ]

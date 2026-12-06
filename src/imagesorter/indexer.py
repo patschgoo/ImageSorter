@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from imagesorter import jobs
-from imagesorter.db import connect, get_setting
+from imagesorter.db import connect, setting_bool
 from imagesorter.scanner import ScanOptions, ScanStats, scan_all
 from imagesorter.volumes import VolumeResolver, refresh_volumes
 
@@ -24,6 +24,8 @@ PHASE_LABELS = {
     "scan": "Looking for new files",
     "metadata": "Reading dates and places",
     "thumbs": "Making previews",
+    "visual": "Understanding pictures",
+    "text": "Reading text in pictures",
 }
 
 
@@ -31,28 +33,26 @@ class Stopped(BaseException):
     """Raised inside a progress callback to end a run early (like Ctrl+C)."""
 
 
-def _yes(value: str | None, default: bool) -> bool:
-    if value is None:
-        return default
-    return value.strip().lower() in ("1", "yes", "y", "true", "on")
-
-
 def scan_options(conn, data_dir: Path, allow_empty: bool = False) -> ScanOptions:
     return ScanOptions(
-        honor_nomedia=_yes(get_setting(conn, "honor_nomedia"), True),
-        skip_cloud_only=_yes(get_setting(conn, "skip_cloud_only"), True),
+        honor_nomedia=setting_bool(conn, "honor_nomedia", True),
+        skip_cloud_only=setting_bool(conn, "skip_cloud_only", True),
         allow_empty=allow_empty,
         exclude=(str(data_dir),),
     )
 
 
-def reachable_pending(conn, stage: str) -> int:
+def reachable_pending(conn, stage: jobs.Stage) -> int:
+    """Items this step can do now: waiting, on a connected drive, earlier steps done."""
+    req = ",".join("?" * len(stage.requires)) or "NULL"
     return conn.execute(
         "SELECT COUNT(*) FROM stage_state s WHERE s.stage=? AND s.status IN ('pending','running')"
         " AND (s.lease_until IS NULL OR s.lease_until <= ?) AND EXISTS"
         " (SELECT 1 FROM files f JOIN volumes v USING (volume_id)"
-        "  WHERE f.content_id=s.content_id AND f.status='present' AND v.is_online=1)",
-        (stage, time.time()),
+        "  WHERE f.content_id=s.content_id AND f.status='present' AND v.is_online=1)"
+        f" AND NOT EXISTS (SELECT 1 FROM stage_state r WHERE r.content_id=s.content_id AND r.stage IN ({req})"
+        "  AND r.status <> 'done')",
+        (stage.name, time.time(), *stage.requires),
     ).fetchone()[0]
 
 
@@ -143,9 +143,10 @@ class Indexer:
                     try:
                         stage.check(conn)
                     except Exception as e:  # noqa: BLE001 - shown in the app
-                        skipped.append({"step": stage.name, "reason": str(e).splitlines()[0]})
+                        skipped.append({"step": stage.name, "reason": str(e).splitlines()[0],
+                                        "off": isinstance(e, jobs.StepOff)})
                         continue
-                total = reachable_pending(conn, stage.name)
+                total = reachable_pending(conn, stage)
                 self._set(phase=stage.name, done=0, failed=0, total=total)
                 if not total:
                     continue

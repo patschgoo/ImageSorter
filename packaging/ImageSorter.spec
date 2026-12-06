@@ -3,19 +3,30 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 ROOT = os.path.dirname(SPECPATH)
 SRC = os.path.join(ROOT, "src")
 sys.path.insert(0, SRC)
 from imagesorter import __version__  # noqa: E402
 
+# Windows OCR goes through pywinrt, which loads the namespaces it returns
+# (collections, languages, buffers) at run time, out of PyInstaller's sight.
+WINRT = [
+    "winrt.windows.foundation", "winrt.windows.foundation.collections", "winrt.windows.globalization",
+    "winrt.windows.graphics.imaging", "winrt.windows.media.ocr", "winrt.windows.storage.streams",
+] if sys.platform == "win32" else []
+
 a = Analysis(
     [os.path.join(SPECPATH, "launcher.py")],
     pathex=[SRC],
+    # onnxruntime-directml brings DirectML.dll next to its own DLLs.
+    binaries=collect_dynamic_libs("onnxruntime"),
     datas=[(os.path.join(SRC, "imagesorter", "ui"), os.path.join("imagesorter", "ui"))],
-    hiddenimports=collect_submodules("imagesorter"),
-    excludes=["tkinter", "pytest"],
+    hiddenimports=collect_submodules("imagesorter") + ["onnxruntime", "tokenizers"] + WINRT,
+    # Optional parts of onnxruntime (model conversion tools) are not needed to run a model.
+    excludes=["tkinter", "pytest", "sympy", "torch", "onnxruntime.transformers", "onnxruntime.quantization",
+              "onnxruntime.tools", "matplotlib", "IPython"],
     noarchive=False,
 )
 # FFmpeg is shipped once, in the ffmpeg folder next to the exe, not inside imageio-ffmpeg.

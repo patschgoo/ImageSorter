@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -58,11 +59,14 @@ def _raw_preview(path: str, exiftool: str | None) -> Image.Image:
     raise PreviewError("no preview image inside this RAW file")
 
 
-def video_frame(path: str, ffmpeg: str | None, duration: float | None, width: int) -> Image.Image:
-    """One representative frame: 20% in (at most 5 s), so it is not a black first frame."""
+def video_frame(
+    path: str, ffmpeg: str | None, duration: float | None, width: int, at: float | None = None,
+) -> Image.Image:
+    """The frame at `at` seconds; by default 20% in (at most 5 s), so it is not a black first frame."""
     if not ffmpeg:
         raise PreviewError("FFmpeg not found")
-    at = min(duration * 0.2, 5.0) if duration else 1.0
+    if at is None:
+        at = min(duration * 0.2, 5.0) if duration else 1.0
     for seek in (at, 0.0):
         proc = subprocess.run(
             [ffmpeg, "-v", "error", "-ss", f"{seek:.2f}", "-i", path, "-frames:v", "1",
@@ -77,6 +81,58 @@ def video_frame(path: str, ffmpeg: str | None, duration: float | None, width: in
             err = proc.stderr.decode("utf-8", "replace").strip().splitlines()
             raise PreviewError(err[-1] if err else "FFmpeg could not read a frame")
     raise PreviewError("FFmpeg could not read a frame")  # pragma: no cover
+
+
+def video_frames(
+    path: str, ffmpeg: str | None, size: int, duration: float | None,
+    gap: float = 2.0, max_frames: int = 240,
+) -> list[tuple[float, bytes]]:
+    """Frames for search, squashed to size x size RGB: (second, pixels).
+
+    Keyframes first (only those get decoded, so it is fast); if a video has too
+    few of them, it is decoded at one frame every `gap` seconds instead. Long
+    videos get a wider gap so there are at most `max_frames`.
+    """
+    if not ffmpeg:
+        raise PreviewError("FFmpeg not found")
+    if duration and duration / gap > max_frames:
+        gap = duration / max_frames
+    frames, found = _frames(path, ffmpeg, size, keyframes=True, gap=gap)
+    duration = duration or found
+    expected = min(max_frames, int((duration or 0) / (gap * 4)))
+    if duration and duration > 4 and len(frames) < expected:
+        if duration / gap > max_frames:
+            gap = duration / max_frames
+        frames = _frames(path, ffmpeg, size, keyframes=False, gap=gap)[0] or frames
+    if not frames:
+        raise PreviewError("FFmpeg could not read any frames")
+    kept: list[tuple[float, bytes]] = []
+    for t, px in frames:
+        if not kept or t >= kept[-1][0] + gap * 0.9:
+            kept.append((t, px))
+    return kept[:max_frames]
+
+
+def _frames(
+    path: str, ffmpeg: str, size: int, keyframes: bool, gap: float,
+) -> tuple[list[tuple[float, bytes]], float | None]:
+    """Decoded frames and the video length FFmpeg reports."""
+    vf = f"scale={size}:{size}:flags=bilinear,showinfo"
+    if not keyframes:
+        vf = f"fps=1/{gap:.3f}:round=down," + vf
+    cmd = [ffmpeg, "-hide_banner", "-nostdin", "-v", "info"]
+    if keyframes:
+        cmd += ["-skip_frame", "nokey"]
+    cmd += ["-i", path, "-an", "-sn", "-dn", "-vf", vf, "-fps_mode", "passthrough",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    proc = subprocess.run(cmd, capture_output=True, timeout=1800, creationflags=CREATE_NO_WINDOW)
+    n = size * size * 3
+    data = proc.stdout
+    times = [float(m) for m in re.findall(rb"pts_time:\s*([-0-9.]+)", proc.stderr)]
+    count = min(len(data) // n, len(times))
+    m = re.search(rb"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", proc.stderr)
+    length = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else None
+    return [(max(0.0, times[i]), data[i * n:(i + 1) * n]) for i in range(count)], length
 
 
 def save_webp(img: Image.Image, dest: Path, max_px: int, quality: int = 78) -> None:

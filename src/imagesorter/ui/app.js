@@ -48,6 +48,9 @@ function icon(name) {
     map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
     open: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    similar: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M15 3h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4"/>',
+    spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   };
   const span = document.createElement("span");
   span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
@@ -67,6 +70,8 @@ async function api(method, path, body) {
 
 const withToken = (url) => `${url}${url.includes("?") ? "&" : "?"}t=${encodeURIComponent(TOKEN)}`;
 const thumbUrl = (id) => withToken(`/thumb/${id}`);
+const frameUrl = (id, t) => withToken(`/frame/${id}?at=${t}`);  // "t" is the token
+const tileImageUrl = (it) => (it.kind === "video" && it.at > 0 ? frameUrl(it.id, it.at) : thumbUrl(it.id));
 
 const nf = new Intl.NumberFormat("en-GB");
 const fmtNum = (n) => nf.format(n || 0);
@@ -83,6 +88,10 @@ function fmtDuration(s) {
   const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
   return hh ? `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${mm}:${String(ss).padStart(2, "0")}`;
 }
+function fmtSize(b) {
+  return b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+}
+
 function fmtBytes(b) {
   if (!b) return "";
   const u = ["B", "KB", "MB", "GB", "TB"];
@@ -173,6 +182,8 @@ const hasNative = () => !!(window.pywebview && window.pywebview.api);
 const S = {
   view: "library",
   filters: { q: "", kind: "", source: "", year: "" },
+  similar: null,  // { id, t, thumb, kind } while showing "similar to"
+  mode: "timeline", weak: false,
   items: [], total: 0, done: false, reqId: 0, inflight: null,
   state: null, facets: null, lastSoft: 0, viewer: -1,
 };
@@ -224,13 +235,19 @@ function placeholder(tile, it) {
 function makeTile(it, index) {
   const tile = h("button", { type: "button", class: "tile", "data-i": index, "aria-label": tileLabel(it) });
   if (it.thumb) {
-    const img = h("img", { src: thumbUrl(it.id), alt: "", loading: "lazy", decoding: "async", draggable: "false" });
-    img.addEventListener("error", () => placeholder(tile, it), { once: true });
+    const img = h("img", { src: tileImageUrl(it), alt: "", loading: "lazy", decoding: "async", draggable: "false" });
+    img.addEventListener("error", () => {
+      if (img.src.includes("/frame/")) img.src = thumbUrl(it.id); else placeholder(tile, it);
+    });
     tile.append(img);
   } else {
     placeholder(tile, it);
   }
-  if (it.kind === "video") tile.append(h("span", { class: "vid" }, icon("play"), it.duration ? fmtDuration(it.duration) : ""));
+  if (it.kind === "video") {
+    tile.append(it.at !== undefined && it.at !== null
+      ? h("span", { class: "vid at", title: "The matching moment" }, icon("play"), `at ${fmtDuration(it.at)}`)
+      : h("span", { class: "vid" }, icon("play"), it.duration ? fmtDuration(it.duration) : ""));
+  }
   if (it.source && it.source !== "camera" && SOURCES[it.source]) {
     tile.append(h("span", { class: "src", style: `background:${SOURCES[it.source].color}`, title: sourceLabel(it.source) }));
   }
@@ -239,6 +256,14 @@ function makeTile(it, index) {
 }
 
 function appendItems(items, start) {
+  if (S.mode === "ranked") {
+    if (!lastGrid) {
+      lastGrid = h("div", { class: "grid" });
+      grid.append(h("section", { class: "month" }, lastGrid));
+    }
+    items.forEach((it, k) => lastGrid.append(makeTile(it, start + k)));
+    return;
+  }
   items.forEach((it, k) => {
     const key = monthKey(it.taken);
     if (key !== lastMonth) {
@@ -252,8 +277,23 @@ function appendItems(items, start) {
 
 function queryParams(extra) {
   const p = new URLSearchParams(extra);
-  for (const [k, v] of Object.entries(S.filters)) if (v) p.set(k, v);
+  for (const [k, v] of Object.entries(S.filters)) if (v && !(k === "q" && S.similar)) p.set(k, v);
+  if (S.similar) {
+    p.set("similar", S.similar.id);
+    if (S.similar.t !== null && S.similar.t !== undefined) p.set("at", S.similar.t);
+  }
   return p;
+}
+
+let busyTimer;
+function setBusy(on, label) {
+  clearTimeout(busyTimer);
+  if (!on) { grid.classList.remove("busy"); return; }
+  // Only show it when it takes a moment (the first search loads the model).
+  busyTimer = setTimeout(() => {
+    grid.classList.add("busy");
+    $("#result-line").textContent = label;
+  }, 250);
 }
 
 async function loadMore(reset = false, { limit = 240, keepScroll = false } = {}) {
@@ -262,17 +302,21 @@ async function loadMore(reset = false, { limit = 240, keepScroll = false } = {})
   const id = S.reqId;
   S.inflight = id;
   const offset = reset ? 0 : S.items.length;
+  if (reset && !keepScroll) setBusy(true, S.filters.q || S.similar ? "Searching…" : "Loading…");
   let data;
   try {
     data = await api("GET", "/media?" + queryParams({ offset, limit }));
   } catch (e) {
-    if (S.inflight === id) S.inflight = null;
+    if (S.inflight === id) { S.inflight = null; setBusy(false); }
     toast(e.message);
     return;
   }
   if (id !== S.reqId) return;
   S.inflight = null;
+  if (reset) setBusy(false);
   if (reset) {
+    S.mode = data.mode || "timeline";
+    S.weak = !!data.weak;
     const top = $("#main").scrollTop;
     grid.innerHTML = "";
     lastMonth = null;
@@ -310,9 +354,24 @@ grid.addEventListener("click", (e) => {
 
 function renderResultLine() {
   const f = S.filters;
-  const filtered = f.q || f.kind || f.source || f.year;
+  const filtered = f.q || f.kind || f.source || f.year || S.similar;
   const line = $("#result-line");
   line.innerHTML = "";
+  if (S.similar) {
+    line.append(h("span", { class: "similar-chip" },
+      h("img", { src: thumbUrl(S.similar.id), alt: "" }),
+      S.similar.t ? `Looks like this moment (${fmtDuration(S.similar.t)})` : `Looks like this ${S.similar.kind === "video" ? "video" : "photo"}`,
+      h("button", { type: "button", class: "x", "aria-label": "Back to all", onclick: clearSimilar }, icon("close"))),
+      S.weak ? " Nothing looks very close, showing the most alike" : ` ${plural(S.total, "result")}`);
+    return;
+  }
+  if (S.mode === "ranked" && f.q) {
+    line.append(S.weak
+      ? `No clear matches for “${f.q}”, showing the closest`
+      : `${plural(S.total, "match", "matches")} for “${f.q}”, best first`);
+    line.append(" · ", h("button", { type: "button", class: "link", onclick: clearFilters }, "Clear"));
+    return;
+  }
   if (!S.total && !filtered) return;
   line.append(filtered ? `${plural(S.total, "result")}` : `${plural(S.total, "item")}`);
   if (filtered) {
@@ -334,9 +393,17 @@ function renderLibraryEmpty() {
       h("p", {}, "Pick the folders or drives where your photos and videos are. ImageSorter only reads them: it never moves, changes or uploads your files."),
       h("button", { type: "button", class: "btn primary big", onclick: addFolder }, icon("plus"), "Add a folder"),
       h("p", { class: "sub" }, "USB drives work too. They stay in your library when unplugged.")));
+  } else if (S.similar) {
+    box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing similar found"),
+      h("p", {}, "Smart search may still be looking at your pictures. Try again later."),
+      h("button", { type: "button", class: "btn", onclick: clearSimilar }, "Back to all")));
   } else if (f.q || f.kind || f.source || f.year) {
+    const ss = st?.search;
+    const learning = ss && ss.ready && ss.items_done < ss.items_total;
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing matches"),
-      h("p", {}, "Try other words or fewer filters."),
+      h("p", {}, learning
+        ? `Smart search has looked at ${fmtNum(ss.items_done)} of ${fmtNum(ss.items_total)} photos and videos so far. Try again when it’s done, or use other words.`
+        : "Try other words or fewer filters."),
       h("button", { type: "button", class: "btn", onclick: clearFilters }, "Clear filters")));
   } else if (st && st.indexer.running) {
     box.append(h("div", { class: "empty" }, h("h2", {}, "Looking for photos and videos…"),
@@ -348,8 +415,24 @@ function renderLibraryEmpty() {
   }
 }
 
+function clearSimilar() {
+  S.similar = null;
+  loadMore(true);
+}
+
+function findSimilar(it, t) {
+  closeViewer();
+  S.similar = { id: it.id, t: t ? Math.round(t * 10) / 10 : null, kind: it.kind };
+  S.filters.q = "";
+  $("#q").value = "";
+  showView("library");
+  $("#main").scrollTop = 0;
+  loadMore(true);
+}
+
 function clearFilters() {
   S.filters = { q: "", kind: "", source: "", year: "" };
+  S.similar = null;
   $("#q").value = "";
   syncFilterUi();
   loadMore(true);
@@ -363,7 +446,7 @@ function syncFilterUi() {
 let qTimer;
 $("#q").addEventListener("input", (e) => {
   clearTimeout(qTimer);
-  qTimer = setTimeout(() => { S.filters.q = e.target.value.trim(); loadMore(true); }, 250);
+  qTimer = setTimeout(() => { S.filters.q = e.target.value.trim(); S.similar = null; $("#main").scrollTop = 0; loadMore(true); }, 300);
 });
 document.querySelectorAll("#kind-filter button").forEach((b) => b.addEventListener("click", () => {
   S.filters.kind = b.dataset.kind;
@@ -417,7 +500,7 @@ async function openViewer(index) {
   const stage = h("div", { class: "stage" });
   const panel = h("aside", { class: "panel", "aria-label": "Details" });
   viewer.append(stage, panel);
-  stage.append(it.thumb ? h("img", { src: thumbUrl(it.id), alt: "" }) : h("div", { class: "note" }, "Loading…"));
+  stage.append(it.thumb ? h("img", { src: tileImageUrl(it), alt: "" }) : h("div", { class: "note" }, "Loading…"));
   addNavButtons(stage, index);
   let d;
   try {
@@ -447,7 +530,11 @@ function renderStage(stage, it, d) {
       d.thumb ? h("img", { src: thumbUrl(it.id), alt: "" }) : icon(it.kind),
       h("p", {}, `This file is on ${offlineDrive}, which is not connected. Plug the drive in to open the original.`)));
   } else if (d.preview.type === "video") {
-    const v = h("video", { src: withToken(d.preview.url), controls: true, preload: "metadata", poster: d.thumb ? thumbUrl(it.id) : null });
+    const v = h("video", { src: withToken(d.preview.url), controls: true, preload: "metadata", poster: d.thumb ? tileImageUrl(it) : null });
+    if (it.at > 0) {
+      // Start a moment before the match, so it is not cut off.
+      v.addEventListener("loadedmetadata", () => { v.currentTime = Math.max(0, it.at - 1); }, { once: true });
+    }
     v.addEventListener("error", () => {
       stage.innerHTML = "";
       stage.append(h("div", { class: "note" },
@@ -506,6 +593,25 @@ function renderPanel(panel, it, d) {
     add("Place", MESSAGING.has(d.source) ? `None saved. ${sourceLabel(d.source)} removes the location from photos.` : "None saved in the file");
   }
   panel.append(h("dl", {}, rows));
+
+  if (S.state?.search?.ready) {
+    panel.append(h("div", { class: "row", style: "display:flex;gap:8px;flex-wrap:wrap" },
+      h("button", {
+        type: "button", class: "btn", onclick: () => {
+          const v = viewer.querySelector("video");
+          findSimilar(it, v && v.currentTime > 0.5 ? v.currentTime : it.at);
+        },
+      }, icon("similar"), d.kind === "video" ? "Find similar (this moment)" : "Find similar")));
+  }
+  if (d.text) {
+    const pre = h("div", { class: "ocr-text" }, d.text);
+    panel.append(h("div", {},
+      h("h3", {}, "Text in the picture ",
+        h("button", { type: "button", class: "link small", onclick: async () => {
+          try { await navigator.clipboard.writeText(d.text); toast("Text copied."); } catch { toast("Could not copy."); }
+        } }, "Copy")),
+      pre));
+  }
 
   const online = d.files.some((f) => f.online);
   const isWin = S.state?.setup?.windows;
@@ -653,6 +759,7 @@ async function renderSettings() {
   view.append(h("div", { class: "card" }, h("h2", {}, "Scanning"),
     toggle("honor_nomedia", "Skip hidden Android folders", "Folders with a .nomedia file (app caches, WhatsApp “Private”) are skipped, like the phone gallery does."),
     toggle("skip_cloud_only", "Skip cloud-only files", "OneDrive and Dropbox files that are not downloaded are skipped, so nothing is downloaded by accident.")));
+  view.append(renderSearchSettings(st, toggle));
   view.append(h("div", { class: "card" }, h("h2", {}, "Helper programs"),
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "ExifTool"),
       h("span", {}, "Reads dates, places and cameras from your files."),
@@ -667,6 +774,69 @@ async function renderSettings() {
     h("p", {}, "Previews and the index are kept here. Your original files are never changed."),
     h("span", { class: "mono" }, s.data_dir),
     h("p", { class: "sub" }, `ImageSorter ${st.version}`)));
+}
+
+async function useModel(id) {
+  try {
+    const r = await api("POST", "/search/model", { model: id });
+    toast(r.status === "downloading" ? "Downloading… you can keep using ImageSorter." : "Smart search uses this model now. Looking at your pictures…");
+    pollSoon();
+    setTimeout(() => S.view === "settings" && renderSettings(), 400);
+  } catch (e) { toast(e.message, 6000); }
+}
+
+async function cancelDownload() {
+  try { await api("POST", "/search/cancel"); pollSoon(); } catch (e) { toast(e.message); }
+}
+
+async function removeModel(m) {
+  const ok = await dialog({ title: `Remove the ${m.title} model?`, message: `This frees ${fmtSize(m.bytes)}. You can download it again later.`, okLabel: "Remove", danger: true });
+  if (!ok) return;
+  try { await api("DELETE", `/search/model/${m.id}`); toast("Removed."); pollSoon(); setTimeout(renderSettings, 300); } catch (e) { toast(e.message); }
+}
+
+function renderSearchSettings(st, toggle) {
+  const ss = st.search;
+  const dl = ss.download;
+  const card = h("div", { class: "card" }, h("h2", {}, "Smart search"));
+  card.append(h("p", {}, "Describe what you’re looking for, like “dog in the snow” or “Rechnung”, in English, German or many other languages. ",
+    "The model is downloaded once from Hugging Face; after that, everything runs on this PC and nothing is uploaded."));
+  if (ss.ready) {
+    card.append(h("p", {}, h("span", { class: "pill" }, "On"),
+      ` ${fmtNum(ss.items_done)} of ${fmtNum(ss.items_total)} photos and videos understood`));
+  }
+  for (const m of ss.models) {
+    const active = ss.model === m.id && m.ready;
+    const loading = dl.running && dl.model === m.id;
+    const noGpu = m.gpu_only && ss.hardware_checked && !ss.gpu;
+    const actions = h("div", { class: "actions" });
+    if (loading) {
+      actions.append(h("button", { type: "button", class: "btn small", onclick: cancelDownload }, "Cancel"));
+    } else if (active) {
+      actions.append(h("span", { class: "pill" }, "In use"));
+    } else {
+      actions.append(h("button", { type: "button", class: `btn small ${ss.ready ? "" : "primary"}`, disabled: (dl.running || noGpu) ? true : null, onclick: () => useModel(m.id) },
+        m.ready ? "Use" : `Download ${fmtSize(m.bytes)}`));
+    }
+    if (m.ready && !active && !loading) actions.append(h("button", { type: "button", class: "btn small danger", onclick: () => removeModel(m) }, "Remove"));
+    const pct = loading && dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
+    card.append(h("div", { class: `choice ${active ? "on" : ""}` },
+      h("div", { class: "txt" }, h("strong", {}, m.title), h("span", {}, m.blurb),
+        noGpu ? h("span", { class: "warn" }, "No compatible graphics card was found on this PC.") : null,
+        loading ? h("div", { class: "bar", role: "progressbar", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": "Download" }, h("span", { style: `width:${pct}%` })) : null,
+        loading ? h("span", { class: "sub" }, `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`) : null),
+      actions));
+  }
+  if (dl.error && !dl.running) card.append(h("p", { class: "warn" }, dl.error));
+  const gpuText = !ss.hardware_checked ? "Checking…"
+    : ss.gpu ? `Uses ${ss.gpu_name || "the graphics card"} through DirectX, which is much faster than the processor.`
+    : "No compatible graphics card found, so the processor is used.";
+  card.append(toggle("search_gpu", "Use the graphics card", gpuText));
+  card.append(h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "Text in pictures"),
+    h("span", {}, !ss.ocr_supported ? "Needs Windows 10 or 11."
+      : ss.ocr_language ? `Reads text in photos with Windows’ built-in text recognition (${ss.ocr_language}). ${fmtNum(ss.text_done)} photos read so far.`
+      : "Uses Windows’ built-in text recognition."))));
+  return card;
 }
 
 // ---------------------------------------------------------------------------
@@ -692,7 +862,7 @@ function renderIndexCard(st) {
       h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/index/stop"); toast("Pausing… finished work is kept."); } }, "Pause"));
   } else {
     const sum = ix.summary || {};
-    const missingTool = (ix.skipped_steps || []).length > 0;
+    const missingTool = (ix.skipped_steps || []).some((s) => !s.off);
     card.append(
       h("h3", {}, h("span", { class: "dot", style: missingTool ? "background:#F5A524" : "" }), sum.stopped ? "Paused" : "Up to date"),
       h("p", {}, ix.finished_at ? `Checked ${timeAgo(ix.finished_at)}` : `${plural(st.library.media, "item")}`),
@@ -713,6 +883,28 @@ function renderBanner(st) {
       setup.winget ? h("button", { type: "button", class: "btn primary small", onclick: installExiftool }, "Install automatically") : null,
       h("button", { type: "button", class: "btn small", onclick: chooseExiftool }, "Choose exiftool.exe…")));
   }
+  const ss = st.search;
+  if (ss && ss.download.running) {
+    const dl = ss.download;
+    const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
+    box.append(h("div", { class: "banner info" },
+      h("span", { class: "grow" }, h("strong", {}, "Downloading smart search… "), `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`,
+        h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` }))),
+      h("button", { type: "button", class: "btn small", onclick: cancelDownload }, "Cancel")));
+  } else if (ss && ss.download.error) {
+    box.append(h("div", { class: "banner" },
+      h("span", { class: "grow" }, h("strong", {}, "The smart search download stopped. "), ss.download.error),
+      h("button", { type: "button", class: "btn primary small", onclick: () => useModel(ss.download.model) }, "Try again")));
+  } else if (ss && !ss.ready && !ss.offer_dismissed && st.library.media > 0) {
+    const m = ss.models.find((x) => x.id === ss.model) || ss.models[0];
+    box.append(h("div", { class: "banner offer" },
+      h("span", { class: "ico" }, icon("spark")),
+      h("span", { class: "grow" }, h("strong", {}, "Turn on smart search. "),
+        "Describe what you’re looking for, like “dog in the snow” or “birthday cake”, and ImageSorter finds it, even the right moment in a video. ",
+        `One-time download of ${fmtSize(m.bytes)}; everything then runs on this PC.`),
+      h("button", { type: "button", class: "btn primary small", onclick: () => useModel(m.id) }, "Turn on"),
+      h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/search/dismiss"); pollSoon(); } }, "Not now")));
+  }
   const problems = st.indexer.problems || [];
   if (problems.length && !st.indexer.running && sessionStorage.getItem("hideProblems") !== String(st.indexer.finished_at)) {
     const list = h("ul", { hidden: true }, problems.slice(0, 12).map((p) => h("li", {}, p)));
@@ -731,7 +923,8 @@ async function poll() {
   try {
     onState(await api("GET", "/state"));
   } catch { /* server restarting or closing */ }
-  pollTimer = setTimeout(poll, S.state?.indexer.running ? 1000 : 3000);
+  const busy = S.state?.indexer.running || S.state?.search?.download.running;
+  pollTimer = setTimeout(poll, busy ? 1000 : 3000);
 }
 
 function onState(st) {
@@ -741,6 +934,16 @@ function onState(st) {
   $("#sources").hidden = !st.library.roots;
   renderIndexCard(st);
   renderBanner(st);
+  const smart = !!st.search?.ready;
+  $("#q").placeholder = smart
+    ? "Describe what you’re looking for: dog in the snow, receipt, sunset at the beach…"
+    : "Search file names, text in pictures, cameras, apps, dates…";
+  if (prev && prev.search?.ready !== smart && S.filters.q) loadMore(true);
+  if (prev && S.view === "settings" && (prev.search?.download.running !== st.search?.download.running ||
+      (st.search?.download.running && Date.now() - (S.lastSettings || 0) > 1500))) {
+    S.lastSettings = Date.now();
+    renderSettings();
+  }
   $("#nav-count").textContent = st.library.media ? fmtNum(st.library.media) : "";
   const changed = !prev || prev.indexer.phase !== st.indexer.phase || prev.indexer.running !== st.indexer.running ||
     prev.library.roots !== st.library.roots;

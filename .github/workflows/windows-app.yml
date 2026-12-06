@@ -10,19 +10,26 @@ on:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      # The smart search model (504 MB), downloaded once and then kept in the Actions cache.
+      IMAGESORTER_MODELS: ${{ github.workspace }}/.models
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: .models
+          key: models-${{ runner.os }}-siglip2-base-256-d1114256
       - name: Build ImageSorter.exe
         run: ./packaging/build_windows.ps1
-      - name: Self-test the packaged app (indexes a sample folder, opens the window)
-        timeout-minutes: 6
+      - name: Self-test the packaged app (sample folder, text in pictures, smart search, window)
+        timeout-minutes: 20
         run: |
           $data = Join-Path $env:RUNNER_TEMP "check"
-          $p = Start-Process -FilePath "dist\ImageSorter\ImageSorter.exe" -ArgumentList @("--check", "--data-dir", $data) -Wait -PassThru
+          $p = Start-Process -FilePath "dist\ImageSorter\ImageSorter.exe" -ArgumentList @("--check", "--smart", "--data-dir", $data) -Wait -PassThru
           Get-Content (Join-Path $data "check.json") -ErrorAction SilentlyContinue
           Write-Host "--- app.log ---"
           Get-Content (Join-Path $data "logs\app.log") -Tail 80 -ErrorAction SilentlyContinue

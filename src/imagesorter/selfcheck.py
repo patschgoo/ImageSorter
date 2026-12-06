@@ -2,8 +2,10 @@
 
 Used by the Windows build on GitHub Actions to prove that the packaged exe
 works: the page loads, ExifTool and FFmpeg run, and a small sample folder
-(one photo, one video) gets indexed with dates and previews. The result is
-written to check.json in the data folder.
+(a photo, a video and a picture with text) gets indexed with dates, previews
+and the text in the picture. With --smart it also downloads the search model
+(or uses IMAGESORTER_MODELS) and checks that smart search finds things.
+The result is written to check.json in the data folder.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -73,6 +76,22 @@ class _Client:
             return e.code, json.loads(e.read() or b"{}")
 
 
+SAMPLE_TEXT = "Rechnung 4711"
+
+
+def text_picture(text: str = SAMPLE_TEXT):
+    """A screenshot-like picture with large, clear words."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (1080, 600), "white")
+    try:
+        font = ImageFont.load_default(size=96)
+    except TypeError:  # very old Pillow
+        font = ImageFont.load_default()
+    ImageDraw.Draw(img).text((60, 230), text, fill="black", font=font)
+    return img
+
+
 def _make_samples(folder: Path, ffmpeg: str | None) -> list[str]:
     from PIL import Image
 
@@ -82,7 +101,8 @@ def _make_samples(folder: Path, ffmpeg: str | None) -> list[str]:
     exif[0x0110] = "Self-check camera"  # Model
     exif.get_ifd(0x8769)[0x9003] = "2024:05:01 12:30:45"  # DateTimeOriginal
     img.save(folder / "IMG_20240501_123045.jpg", exif=exif, quality=85)
-    made = ["photo"]
+    text_picture().save(folder / "Screenshot_20240503-101500.png")
+    made = ["photo", "text picture"]
     if ffmpeg:
         out = folder / "VID_20240502_080000.mp4"
         r = _run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10",
@@ -92,7 +112,20 @@ def _make_samples(folder: Path, ffmpeg: str | None) -> list[str]:
     return made
 
 
-def run(server, data_dir: Path, timeout: float = 180) -> Report:
+def _file_name(client: _Client, item: dict) -> str:
+    files = client.get(f"/api/media/{item['id']}").get("files") or [{"path": ""}]
+    return Path(files[0]["path"]).name
+
+
+def _wait_idle(server, timeout: float) -> dict:
+    end = time.time() + timeout
+    time.sleep(0.3)
+    while server.indexer.is_running() and time.time() < end:
+        time.sleep(0.25)
+    return server.indexer.snapshot()
+
+
+def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Report:
     rep = Report()
     client = _Client(server)
     frozen = bool(getattr(sys, "frozen", False))
@@ -145,11 +178,7 @@ def run(server, data_dir: Path, timeout: float = 180) -> Report:
         status, body = client.post("/api/roots", {"path": str(samples / "Phone")})
         if not rep.add("add folder", status == 200, json.dumps(body)[:300]):
             return rep
-        end = time.time() + timeout
-        time.sleep(0.3)
-        while server.indexer.is_running() and time.time() < end:
-            time.sleep(0.25)
-        snap = server.indexer.snapshot()
+        snap = _wait_idle(server, timeout)
         rep.add("indexing", not snap["running"] and not snap["problems"],
                 json.dumps({"summary": snap["summary"], "problems": snap["problems"][:5],
                             "skipped": snap["skipped_steps"]})[:600])
@@ -163,13 +192,17 @@ def run(server, data_dir: Path, timeout: float = 180) -> Report:
             body, headers = client.get(f"/thumb/{i['id']}", raw=True)
             rep.add(f"preview file ({i['kind']})", body[:4] == b"RIFF" and headers.get("Content-Type") == "image/webp",
                     f"{len(body)} bytes")
-        photo = next((i for i in items if i["kind"] == "photo"), None)
+        photo = next((i for i in items if _file_name(client, i) == "IMG_20240501_123045.jpg"), None)
+        rep.add("camera photo", photo is not None)
         if photo:
             taken = str(photo.get("taken") or "")
             rep.add("photo date", taken.startswith("2024-05-01"), f"{taken} ({photo.get('time_source')})")
             if exiftool:
                 detail = client.get(f"/api/media/{photo['id']}")
                 rep.add("camera name", detail.get("model") == "Self-check camera", str(detail.get("model")))
+        _check_text(rep, client, snap, frozen)
+        if smart:
+            _check_smart(rep, server, client, data_dir, timeout, photo["id"] if photo else None)
     except Exception as e:  # noqa: BLE001
         log.exception("self-check failed")
         rep.add("sample folder", False, repr(e))
@@ -177,3 +210,89 @@ def run(server, data_dir: Path, timeout: float = 180) -> Report:
         server.indexer.stop(wait=10)
         shutil.rmtree(samples, ignore_errors=True)
     return rep
+
+
+def _check_text(rep: Report, client: _Client, snap: dict, frozen: bool) -> None:
+    """Text in pictures: Windows OCR read the sample screenshot and its words are searchable."""
+    from imagesorter.paths import IS_WINDOWS
+
+    if not IS_WINDOWS:
+        rep.add("text in pictures", None, "needs Windows")
+        return
+    try:
+        from winrt.windows.graphics.imaging import SoftwareBitmap  # noqa: F401
+        from winrt.windows.media.ocr import OcrEngine  # noqa: F401
+
+        rep.add("windows ocr library", True)
+    except Exception as e:  # noqa: BLE001
+        rep.add("windows ocr library", False if frozen else None, repr(e))
+        return
+    off = next((s for s in snap.get("skipped_steps", []) if s["step"] == "text"), None)
+    if off:
+        # e.g. a Windows without any text-recognition language (some servers)
+        rep.add("text in pictures", None, off["reason"])
+        return
+    found = client.get("/api/media?q=4711")
+    items = found.get("items", [])
+    read = client.get(f"/api/media/{items[0]['id']}").get("text") if items else None
+    rep.add("text in pictures", found.get("total") == 1, f"read: {read!r}")
+
+
+def _check_smart(rep: Report, server, client: _Client, data_dir: Path, timeout: float, photo_id: str | None) -> None:
+    """Smart search: runtime, graphics card, model download, and a real search."""
+    import numpy as np
+
+    from imagesorter.ai import models as ai_models
+    from imagesorter.ai import runtime
+    from imagesorter.paths import IS_WINDOWS
+
+    try:
+        ort = runtime._ort()
+        providers = ort.get_available_providers()
+        rep.add("onnxruntime", True, f"{ort.__version__}: {', '.join(providers)}")
+    except Exception as e:  # noqa: BLE001
+        rep.add("onnxruntime", False, repr(e))
+        return
+    rep.add("directml", (runtime.DML in providers) if IS_WINDOWS else None,
+            f"graphics cards: {', '.join(runtime.gpu_names()) or 'none found'}")
+
+    spec = ai_models.STANDARD
+    started = time.time()
+    try:
+        if not ai_models.is_ready(data_dir, spec):
+            ai_models.Downloader(data_dir).download(spec)
+        rep.add("model", ai_models.is_ready(data_dir, spec),
+                f"{spec.id} in {ai_models.model_dir(data_dir, spec)} ({time.time() - started:.0f} s)")
+    except Exception as e:  # noqa: BLE001
+        rep.add("model", False, f"download failed: {e!r}")
+        return
+
+    from PIL import Image
+
+    emb = runtime.get_embedder(data_dir, spec, gpu=True)
+    started = time.time()
+    pics = [Image.new("RGB", (400, 300), (220, 30, 30)), Image.new("RGB", (400, 300), (30, 60, 220)), text_picture()]
+    img = emb.embed_images(pics)
+    first = time.time() - started
+    started = time.time()
+    emb.embed_images(pics * 11)
+    per_picture = (time.time() - started) / 33
+    txt = emb.embed_texts(["a red picture", "a blue picture", f"a screenshot that says {SAMPLE_TEXT}"])
+    s = txt @ img.T
+    ok = bool(np.all(np.argmax(s, axis=1) == [0, 1, 2]))
+    rep.add("picture model", ok,
+            f"runs on {emb.device} ({runtime.best_gpu_name() or 'no graphics card'}); loading {first:.1f} s, "
+            f"{per_picture * 1000:.0f} ms per picture; scores {[[round(float(x), 3) for x in row] for row in s]}")
+
+    status, body = client.post("/api/search/model", {"model": spec.id})
+    if not rep.add("turn on smart search", status == 200 and body.get("status") == "ready", json.dumps(body)):
+        return
+    snap = _wait_idle(server, timeout)
+    state = client.get("/api/state")["search"]
+    rep.add("understanding pictures", state["ready"] and state["items_done"] == state["items_total"] > 0
+            and not snap["problems"], f"{state['items_done']} of {state['items_total']}; {snap['problems'][:3]}")
+    found = client.get("/api/media?q=" + urllib.parse.quote("a blue picture"))
+    items = found.get("items", [])
+    rep.add("smart search", found.get("mode") == "ranked" and bool(items) and items[0]["kind"] == "photo"
+            and items[0]["id"] == photo_id,
+            json.dumps([{k: i.get(k) for k in ("kind", "score", "why")} for i in items[:3]]))

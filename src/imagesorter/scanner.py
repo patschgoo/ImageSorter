@@ -397,10 +397,11 @@ def remove_root(conn: sqlite3.Connection, root_id: int) -> int:
 
 def prune_orphans(conn: sqlite3.Connection) -> int:
     """Drop index entries whose content is no longer at any known path."""
-    conn.execute(
-        "DELETE FROM stage_state WHERE content_id NOT IN"
-        " (SELECT content_id FROM files WHERE content_id IS NOT NULL)"
-    )
+    for table in ("stage_state", "vectors", "media_text"):
+        conn.execute(
+            f"DELETE FROM {table} WHERE content_id NOT IN"
+            " (SELECT content_id FROM files WHERE content_id IS NOT NULL)"
+        )
     return conn.execute(
         "DELETE FROM media WHERE content_id NOT IN (SELECT content_id FROM files WHERE content_id IS NOT NULL)"
     ).rowcount

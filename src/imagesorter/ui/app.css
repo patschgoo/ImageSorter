@@ -105,6 +105,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .chip .n { color: var(--faint); font-variant-numeric: tabular-nums; }
 .chip .sw { width: 8px; height: 8px; border-radius: 4px; }
 .result-line { font-size: 13px; color: var(--muted); min-height: 18px; }
+#grid.busy { opacity: .45; transition: opacity .2s; pointer-events: none; }
 
 /* Timeline grid --------------------------------------------------------- */
 .timeline { display: flex; flex-direction: column; gap: 18px; }
@@ -204,3 +205,24 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Smart search */
+.tile .vid.at { background: rgba(245, 165, 36, 0.92); color: var(--on-accent); }
+.tile .vid.at svg { fill: var(--on-accent); }
+.similar-chip { display: inline-flex; align-items: center; gap: 8px; padding: 3px 4px 3px 3px; border-radius: 18px; border: 1px solid var(--accent); background: #2A2416; color: var(--text-strong); font-size: 13px; }
+.similar-chip img { width: 28px; height: 28px; border-radius: 14px; object-fit: cover; }
+.similar-chip .x { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 12px; background: transparent; color: var(--text); }
+.similar-chip .x:hover { background: #3A3220; }
+.similar-chip .x svg { width: 14px; height: 14px; }
+.banner.offer { border-color: #5A4419; background: linear-gradient(90deg, #241D10, #17150F); }
+.banner.offer .ico svg { width: 22px; height: 22px; stroke: var(--accent); }
+.banner .bar { margin-top: 8px; max-width: 420px; }
+.choice { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line-strong); }
+.choice.on { border-color: var(--accent); background: #1E1A12; }
+.choice .txt { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.choice .txt > span { color: var(--muted); font-size: 13px; }
+.choice .bar { margin-top: 4px; }
+.choice .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.warn { color: #FFD08A; font-size: 13px; }
+.ocr-text { white-space: pre-wrap; max-height: 180px; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--field); border: 1px solid var(--line); font-size: 13px; line-height: 1.45; user-select: text; }
+.link.small { font-size: 12.5px; font-weight: 400; margin-left: 6px; }

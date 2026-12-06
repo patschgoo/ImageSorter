@@ -22,3 +22,12 @@ pywebview                                        BSD-3-Clause
 pythonnet and clr-loader                         MIT License
 Microsoft Edge WebView2 SDK files (webview\lib)  Microsoft license that permits redistribution
 PyInstaller bootloader                           GPL-2.0 with an exception that allows any license for the app
+NumPy (with OpenBLAS)                            BSD-3-Clause
+ONNX Runtime (onnxruntime-directml)              MIT License, Copyright Microsoft Corporation
+DirectML (DirectML.dll)                          Microsoft license that permits redistribution with applications
+tokenizers (Hugging Face)                        Apache-2.0
+pywinrt (winrt-runtime, winrt-Windows.*)         MIT License
+
+Smart search model (not included; downloaded on first use from huggingface.co)
+  SigLIP 2 by Google, Apache-2.0. https://huggingface.co/google/siglip2-base-patch16-256
+  ONNX conversion by onnx-community: https://huggingface.co/onnx-community

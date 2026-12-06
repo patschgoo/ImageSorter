@@ -30,8 +30,22 @@ Under it, **milestone 1 (skeleton)**:
 - Dates and sources from file names for WhatsApp, Telegram, Signal, Messenger, screenshots and
   phone cameras
 
-Next: milestone 2, visual search (frame sampling, SigLIP 2, tags, OCR, hybrid search) inside the
-app.
+**Milestone 2 (smart search)** is built into the app:
+
+- Describe what you are looking for ("dog in the snow", "ein Zug am Bahnhof", "receipt") and get the
+  best matches first, in English, German and many other languages (SigLIP 2, run locally with ONNX
+  Runtime; DirectML uses any graphics card on Windows, otherwise the processor)
+- Videos are looked at every 2 seconds, so a search opens a video at the matching moment
+- "Find similar" for any photo or video moment
+- Text in pictures (screenshots, receipts, signs) is read with the OCR built into Windows and is
+  searchable; words in file and folder names count too
+- The model is a one-time download (504 MB, or 1.6 GB for the "Best" model), pinned and checked,
+  and resumes after an interrupted connection; nothing is uploaded
+- A new indexing step, "Understanding pictures", runs in the background with the others and can be
+  paused and resumed like them
+
+Next: milestone 3, audio (search what is said and heard in videos); see
+[docs/RESEARCH.md](docs/RESEARCH.md), section 10.
 
 Development:
 
@@ -43,5 +57,6 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1   # build I
 ```
 
 Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-test
-(`ImageSorter.exe --check`: indexes a sample photo and video and opens the window) and offers the
-app as a download.
+(`ImageSorter.exe --check --smart`: indexes a sample photo, video and screenshot, reads the text in
+the screenshot, runs smart search with the real model and opens the window) and offers the app as
+a download.

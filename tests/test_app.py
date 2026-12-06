@@ -137,7 +137,7 @@ def test_indexer_reports_missing_tool(tmp_path, resolver, conn):
     ix = Indexer(tmp_path / "data" / "index.sqlite", lambda: resolver)
     ix.start()
     snap = wait_idle(ix)
-    assert snap["skipped_steps"] == [{"step": "needs_tool", "reason": "ExifTool was not found."}]
+    assert snap["skipped_steps"] == [{"step": "needs_tool", "reason": "ExifTool was not found.", "off": False}]
 
 
 # --- local server --------------------------------------------------------------

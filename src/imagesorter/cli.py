@@ -170,6 +170,9 @@ def cmd_run(app: App, args) -> int:
         if stage.check:
             try:
                 stage.check(app.conn)
+            except jobs.StepOff as e:
+                print(f"Skipping '{stage.name}': {e}")
+                continue
             except Exception as e:  # noqa: BLE001 - shown to the user as is
                 print(f"Skipping '{stage.name}': {e}", file=sys.stderr)
                 code = 1
