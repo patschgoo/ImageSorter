@@ -1,0 +1,153 @@
+"""The index: one SQLite file next to the frame cache.
+
+Files are stored as (volume, relative path), never as drive letters, so a USB
+drive that comes back as F: instead of E: is still the same drive.
+Media are stored by content ID, so a moved or copied file shares one entry.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS volumes (
+    volume_id    INTEGER PRIMARY KEY,
+    guid         TEXT NOT NULL UNIQUE,   -- win:\\\\?\\Volume{...}\\, unc:\\\\server\\share\\, posix:/mnt/x
+    serial       TEXT,
+    label        TEXT,
+    fs           TEXT,
+    last_mount   TEXT,                   -- where it was last seen, e.g. E:\\
+    is_online    INTEGER NOT NULL DEFAULT 0,
+    last_seen_at REAL
+);
+
+CREATE TABLE IF NOT EXISTS roots (
+    root_id      INTEGER PRIMARY KEY,
+    volume_id    INTEGER NOT NULL REFERENCES volumes(volume_id),
+    rel_path     TEXT NOT NULL,          -- '' for the whole drive
+    added_as     TEXT NOT NULL,          -- the path the user typed
+    added_at     REAL NOT NULL,
+    last_scan_at REAL,
+    UNIQUE (volume_id, rel_path)
+);
+
+CREATE TABLE IF NOT EXISTS media (
+    content_id    TEXT PRIMARY KEY,
+    kind          TEXT NOT NULL,         -- photo | video
+    size          INTEGER NOT NULL,
+    created_at    REAL NOT NULL,
+    taken_local   TEXT,                  -- wall-clock time where it was taken, ISO 8601
+    tz_offset_min INTEGER,               -- NULL when the time zone is unknown
+    taken_utc     TEXT,                  -- only when the offset is known
+    taken_sort    TEXT,                  -- best value for sorting a timeline
+    time_source   TEXT,                  -- exif | exif_offset | quicktime | xmp | filename | filename_date | mtime
+    gps_lat       REAL,
+    gps_lon       REAL,
+    gps_alt       REAL,
+    make          TEXT,
+    model         TEXT,
+    width         INTEGER,
+    height        INTEGER,
+    duration_s    REAL,
+    mime          TEXT,
+    source_app    TEXT,                  -- camera | whatsapp | telegram | signal | screenshot | ...
+    exif_json     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS files (
+    file_id       INTEGER PRIMARY KEY,
+    volume_id     INTEGER NOT NULL REFERENCES volumes(volume_id),
+    rel_path      TEXT NOT NULL,         -- forward slashes, original case
+    rel_key       TEXT NOT NULL,         -- case-folded on Windows
+    name          TEXT NOT NULL,
+    size          INTEGER NOT NULL,
+    mtime_ns      INTEGER NOT NULL,
+    kind          TEXT NOT NULL,
+    content_id    TEXT REFERENCES media(content_id),
+    status        TEXT NOT NULL DEFAULT 'present',   -- present | missing
+    error         TEXT,
+    first_seen_at REAL NOT NULL,
+    updated_at    REAL NOT NULL,
+    UNIQUE (volume_id, rel_key)
+);
+CREATE INDEX IF NOT EXISTS files_content ON files(content_id);
+
+CREATE TABLE IF NOT EXISTS stage_state (
+    content_id  TEXT NOT NULL REFERENCES media(content_id),
+    stage       TEXT NOT NULL,
+    version     INTEGER NOT NULL,
+    status      TEXT NOT NULL,           -- pending | running | done | failed
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    error       TEXT,
+    lease_until REAL,
+    updated_at  REAL NOT NULL,
+    PRIMARY KEY (content_id, stage)
+);
+CREATE INDEX IF NOT EXISTS stage_todo ON stage_state(stage, status);
+"""
+
+
+def connect(path: str | Path) -> sqlite3.Connection:
+    """Open (and create or upgrade) the index database."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    migrate(conn)
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA)
+    row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    current = int(row["value"]) if row else 0
+    if current > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"This index was made by a newer ImageSorter (schema {current}); please update."
+        )
+    if current < SCHEMA_VERSION:
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
+            (str(SCHEMA_VERSION),),
+        )
+
+
+class transaction:
+    """`with transaction(conn):` — BEGIN IMMEDIATE … COMMIT, ROLLBACK on error."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def __enter__(self) -> sqlite3.Connection:
+        self.conn.execute("BEGIN IMMEDIATE")
+        return self.conn
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.conn.execute("ROLLBACK" if exc_type else "COMMIT")
+
+
+def now() -> float:
+    return time.time()
+
+
+def get_setting(conn: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
+    row = conn.execute("SELECT value FROM meta WHERE key=?", ("setting." + key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", ("setting." + key, value)
+    )

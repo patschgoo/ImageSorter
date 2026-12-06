@@ -4,8 +4,12 @@ Research notes and a recommended design for a semantic photo and video indexer, 
 pipeline in the reference video, built for **one Windows PC**. An **Android phone** is the
 companion, and a **NAS is an optional future step**.
 
-Status: research and design only (December 2026). VRAM figures and every throughput number are
-estimates. Measure them on a ~10 GB sample folder first.
+Status (December 2026): **milestone 1 is built** (scanner, index, job queue, metadata step; see
+[GETTING_STARTED.md](GETTING_STARTED.md)). Everything from milestone 2 on is still design. VRAM
+figures and every throughput number are estimates. Measure them on a ~10 GB sample folder first.
+
+**Built for anyone, not one PC.** The target machine below is the first one it must run well on.
+Section 1.1 covers what changes so the same app works on other hardware and can be shared.
 
 ---
 
@@ -13,7 +17,7 @@ estimates. Measure them on a ~10 GB sample folder first.
 
 | Part | Value | What it means for the design |
 |---|---|---|
-| Library | **~250 GB** (photo/video mix to be confirmed) | Small: the whole first pass fits in **one night**. Time is cheap, so choose quality over speed (5.1) |
+| Library | **~250 GB**, a **mix of photos and videos**, mostly from **phone cameras** plus **WhatsApp, Telegram and other messaging apps** | Small: the whole first pass fits in **one night**. Time is cheap, so choose quality over speed (5.1). Messaging-app files have no EXIF, so dates come from file names (6.11) |
 | GPU | **NVIDIA RTX 3060 Ti, 8 GB** (Ampere; confirmed: 8192 MiB, ~0.9 GB used by the desktop and open apps, driver 621.47 / CUDA 13.5) | Every model fits, but **one at a time**. Clip model: Qwen3.5-9B with 6–8 frames (4B as fallback). CUDA, so the easy path for every tool |
 | CPU | **AMD Ryzen 7 5800X**, 8 cores / 16 threads, **no integrated graphics** | Strong enough to run a second "CPU lane" next to the GPU (6.10) and to software-decode the files NVDEC can't. The monitor runs on the 3060 Ti, so the desktop keeps ~0.5–1 GB of VRAM: plan on **~7 GB usable** |
 | RAM | **32 GB DDR4**; ~10 GB free with Chrome and other apps open, most of it free once they are closed | Plenty. The overnight run gets most of the 32 GB. During the day the indexer checks free RAM and pauses or shrinks its batches rather than competing with the browser. Cap Docker/WSL2 memory (`.wslconfig`) if Immich is tried |
@@ -48,6 +52,39 @@ estimates. Measure them on a ~10 GB sample folder first.
 
 ---
 
+### 1.1 Making it work for anyone
+
+**Hardware profiles.** At first start the app detects the GPU and free VRAM and picks a profile.
+Every stage declares what it needs; stages that can't run well are skipped or swapped for a smaller
+model, never left to crash.
+
+| Profile | Decode | Vision + vectors | Speech | Clip model |
+|---|---|---|---|---|
+| NVIDIA, 8 GB+ (this PC) | NVDEC | CUDA: RAM++, SigLIP 2 so400m, Florence-2 | Whisper large-v3 | Qwen3.5-9B (4B fallback) |
+| NVIDIA, 4–6 GB | NVDEC | CUDA, SigLIP 2 base | large-v3-turbo | Qwen3.5-4B or off |
+| AMD / Intel GPU | D3D11VA | ONNX Runtime on DirectML (or its successor, Windows ML) | whisper.cpp (Vulkan) | llama.cpp Vulkan build, 4B |
+| CPU only | software | SigLIP 2 base on ONNX (CPU), faces | whisper.cpp small | off (search still works on tags, vectors and transcripts) |
+
+**Licences.** A shared app may only bundle parts whose licence allows it. Check each again before a
+release; model licences change.
+
+| Part | Licence | Can it ship with the app? |
+|---|---|---|
+| Face detection + recognition: **YuNet + SFace** (OpenCV Zoo), or **AuraFace** | MIT / Apache-2.0 / Apache-2.0 | Yes. **This is now the default** |
+| InsightFace models (`buffalo_l`) | Non-commercial research only | No. At most an optional download the user picks for personal use |
+| Whisper, faster-whisper, Silero VAD, Florence-2, TransNetV2, PANNs, BEATs | MIT | Yes |
+| SigLIP 2, RAM++ | Apache-2.0 | Yes |
+| Qwen3.5 / Qwen3-VL | Apache-2.0 (check each model card) | Yes, as a download on first use (several GB) |
+| llama.cpp, sqlite-vec | MIT (sqlite-vec: MIT/Apache) | Yes |
+| FFmpeg | LGPL build: yes. GPL build (x264, x265): only as a separate download | Use an LGPL build with NVDEC/D3D11VA |
+| ExifTool | Perl Artistic / GPL | Yes as a separate program (the user installs it, or it is shipped unmodified next to the app) |
+| GeoNames place data | CC BY 4.0 | Yes, with attribution |
+
+**Phone variety.** HEIC/HEIF photos (iPhone, some Samsung and Xiaomi) need libheif
+(`pillow-heif`) for previews. Samsung/Google **Motion Photos** hide a short video inside the JPEG,
+and iPhone **Live Photos** are a photo plus a MOV with the same `ContentIdentifier`: both become
+one item with a playable moment. RAW files use their embedded preview (LibRaw / `rawpy`).
+
 ## 2. The original pipeline and its Apple-only parts
 
 | # | Stage in the video | Apple-only? |
@@ -78,7 +115,7 @@ estimates. Measure them on a ~10 GB sample folder first.
 | Image↔text vectors | **SigLIP 2 so400m-patch14-384** (1152-d), fp16 | ~2–3 GB with batching | SigLIP 2 base (768-d) if speed matters more |
 | Clip understanding | **Qwen3.5-9B** (Q4_K_M GGUF + mmproj) in **llama.cpp `llama-server`**, 6–8 frames as separate images, strict JSON out | ~6–7 GB (projector on CPU if tight) | **Qwen3.5-4B** Q5 (~4.5–5.5 GB) as a fallback; Qwen3-VL-4B/8B |
 | Re-ranking (optional) | Qwen3-VL-Reranker-2B on the top ~30 results, only when the GPU is free | ~3 GB at 8-bit | Skip at first |
-| Faces | **InsightFace** SCRFD + ArcFace (`buffalo_l`) via ONNX Runtime GPU; HDBSCAN | ~1 GB | **YuNet + SFace** or **AuraFace** (Apache-2.0) if this is ever shared or sold. InsightFace *models* are non-commercial |
+| Faces | **YuNet + SFace** (OpenCV Zoo, MIT / Apache-2.0) or **AuraFace** (Apache-2.0) via ONNX Runtime; HDBSCAN | <1 GB | InsightFace `buffalo_l` is a little more accurate, but its *models* are non-commercial, so it can't ship with a shared app (1.1) |
 | Metadata | **ExifTool** (Windows exe) | n/a | MediaInfo |
 | Places | Phone GPS fixes + optional GPS log, camera clock-offset fix, **offline reverse geocoding** (GeoNames, `reverse_geocoder`) | n/a | See 6.4 |
 | Local agent (optional) | **Qwen3.5-9B** text-only with tool calling, through llama.cpp | ~6 GB | For "Ask" without the cloud |
@@ -195,8 +232,9 @@ at the right second.
 - **Unplugged drives stay searchable.** Frames, captions and vectors live on the SSD, so results
   still show, marked "drive E: unplugged, plug in to play". Plugging the drive back in re-links the
   files automatically.
-- **Content IDs** (size + xxHash of sampled chunks) mean a renamed or moved file, or one copied to
-  another drive, is recognised and not indexed twice. They also find exact and near duplicates,
+- **Content IDs** (BLAKE2b over the size plus the whole file up to 8 MiB, or head, tail and six
+  evenly spaced blocks for bigger files) mean a renamed or moved file, or one copied to another
+  drive, is recognised and not indexed twice. They also find exact and near duplicates,
   which helps clean up the dump folders.
 - **Fast rescans:** `watchdog` (ReadDirectoryChangesW) for live folders, and an mtime/size scan for
   the rest. The NTFS USN journal is an optional speed-up if the app runs elevated.
@@ -234,12 +272,36 @@ lane:
 | Scanning, hashing, ExifTool | NVDEC decode + frame sampling |
 | Audio extraction + **Silero VAD**: find where people speak | Whisper, only on the speech parts the VAD found |
 | Sound labels (PANNs) and CLAP audio vectors | RAM++, Florence-2 OCR, SigLIP 2 |
-| Software decode for 4:2:2 10-bit / ProRes | InsightFace |
+| Software decode for 4:2:2 10-bit / ProRes | Face detection + vectors (YuNet + SFace) |
 | JPEG encoding of the frame cache, clustering (HDBSCAN), geocoding | Clip model (Qwen3.5) |
 | SigLIP 2 text encoder for live searches (ONNX) | |
 
 Whisper itself stays on the GPU. On the CPU it runs only a few times faster than real time, which
 is too slow for a big backlog.
+
+### 6.11 Messaging-app media (WhatsApp, Telegram, Signal, ...)
+A large part of a phone library is received, not shot. These files need their own handling:
+
+- **No EXIF.** WhatsApp, Telegram, Signal, Messenger and Instagram strip the capture date, GPS and
+  camera from photos and recompress them. Videos keep only a re-encode time.
+- **Dates from file names** (built in milestone 1). `IMG-20240501-WA0003.jpg` (WhatsApp, day only),
+  `WhatsApp Image 2024-05-01 at 13.05.33.jpeg` (WhatsApp Desktop/Web), `photo_2024-05-01_12-30-45.jpg`
+  and `photo_12@01-05-2024_12-30-45.jpg` (Telegram), `signal-2024-05-01-123045.jpg`,
+  `FB_IMG_1714564800000.jpg` (Messenger, Unix ms), screenshots in Android, Windows and macOS styles,
+  `PXL_` (UTC) and `IMG_/VID_YYYYMMDD_HHMMSS` camera names. When only the day is known, the file's
+  modified time supplies the time of day if it falls on that same day.
+- **Where it came from** (`source_app`): a messaging name pattern wins, then the folder
+  (`WhatsApp Images`, `Telegram`, `Screenshots`, `DCIM/Camera`, `Download`), then a camera-style
+  name. Search can filter by it ("only my own photos", "hide WhatsApp").
+- **How sure the date is** (`time_source`): `exif`, `quicktime`, `filename`, `filename_date`,
+  `mtime` and so on are stored, so the UI can show "date from file name" and the clock-offset and
+  GPS steps know what to trust.
+- **Copies of your own photos.** A photo you sent is a recompressed copy of the camera original.
+  A later stage links near-duplicates (SigLIP 2 vector + perceptual hash, same day) so the copy
+  inherits the original's real time, GPS and people, and search shows one result, not three.
+- **Stickers, status updates and app caches.** Sticker folders are tagged `sticker` and hidden by
+  default. Android folders with a `.nomedia` file (app caches, WhatsApp `Private`) are skipped like
+  the phone gallery does; a setting turns that off.
 
 ---
 
@@ -285,6 +347,9 @@ less sharp, but nothing leaves the PC.
 
 ## 9. Data model (sketch)
 
+Milestone 1 implements `volumes`, `roots`, `files` (one row per path), `media` (one row per content
+ID, shared by copies) and `stage_state` in `src/imagesorter/db.py`. The rest is the plan:
+
 ```
 volumes(volume_id PK, label, last_seen, is_online)
 files(content_id PK, volume_id FK, rel_path, size, mtime, kind, device, codec,
@@ -299,7 +364,7 @@ stage_runs(content_id, stage, model, version, params_hash, finished_at, error)
 search_fts  -- FTS5 over tags, captions, transcripts, OCR, place, people
 
 sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
-                   audio_vectors(segment_id, clap float[512]), face_vectors(face_id, arcface float[512])
+                   audio_vectors(segment_id, clap float[512]), face_vectors(face_id, sface float[128])
 ```
 
 ---
@@ -309,7 +374,7 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | Milestone | Scope | Done when |
 |---|---|---|
 | 0. Optional quick win | Immich in Docker Desktop with CUDA, external read-only library | Photo search and faces work this week |
-| 1. Skeleton | Volume-aware scanner, content IDs, ExifTool, SQLite, job queue, tray app | A ~10 GB sample folder indexed, resumable, survives a USB drive changing letter |
+| 1. Skeleton (**built**, CLI) | Volume-aware scanner, content IDs, ExifTool metadata, file-name dates and sources for messaging apps, SQLite, job queue. Tray app moves to milestone 2 | A ~10 GB sample folder indexed, resumable, survives a USB drive changing letter |
 | 2. Visual search | Two-pass sampling, SigLIP 2, RAM++, OCR, sqlite-vec, hybrid search API, minimal web UI | "Running in the forest" returns the right seconds |
 | 3. Audio | Whisper, PANNs/BEATs, CLAP; speech and sound search | "My boot is full of water" finds the clip |
 | 4. Understanding | Qwen3.5-9B clip summaries (JSON), model-swapping scheduler | Long, specific queries work; VRAM never overflows |
@@ -331,11 +396,13 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 
 ## 11. Open questions
 
-- **Photo/video mix of the ~250 GB?** Mostly videos, mostly photos, or both?
+Answered: the library is a **mix** of photos and videos; the app should work for **anyone**, so
+all common phone formats and messaging-app files are handled (1.1, 6.11).
+
 - **Which drives?** Internal HDD/SSD and USB drives. Is any drive usually unplugged?
-- **Which cameras?** Any 10-bit 4:2:2 or ProRes files, which need CPU decoding? Any RAW photos,
-  which need LibRaw/`rawpy` previews?
 - **Frames to Claude:** OK to send small frames, or text-only plus the local model?
+- **Licence for ImageSorter itself,** if you share it (for example MIT or Apache-2.0 for an open
+  project). Nothing is chosen yet.
 
 ---
 
@@ -367,7 +434,8 @@ and the Android companion are in the design canvas
   ([DCASE 2026 report](https://arxiv.org/html/2603.25767v1))
 - Faces & licensing: [InsightFace README](https://raw.githubusercontent.com/deepinsight/insightface/HEAD/README.md),
   [InsightFace licensing](https://www.insightface.ai/solutions/face-recognition-licensing),
-  [AuraFace](https://huggingface.co/blog/isidentical/auraface), [face recognition playbook](https://fullstackcv.github.io/playbook/face/)
+  [AuraFace](https://huggingface.co/blog/isidentical/auraface), [face recognition playbook](https://fullstackcv.github.io/playbook/face/),
+  [OpenCV Zoo (YuNet, SFace)](https://github.com/opencv/opencv_zoo)
 - Shot detection: [TransNetV2 PyTorch](https://pypi.org/project/transnetv2-pytorch/)
 - Windows AI APIs (Copilot+ NPU requirement): [Microsoft Learn: Windows AI APIs](https://learn.microsoft.com/windows/ai/apis/)
 - Embedded vector DB trade-offs: [Actian comparison](https://www.actian.com/blog/developer/comparing-embedded-vector-databases/)

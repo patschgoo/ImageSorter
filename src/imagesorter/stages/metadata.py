@@ -1,0 +1,432 @@
+"""Stage 'metadata': date, time zone, GPS, camera and size via ExifTool.
+
+Time is taken from the most trustworthy source that exists, in this order:
+EXIF capture time (with its time zone if the phone wrote one), the QuickTime
+creation date phones put in videos, XMP, the UTC creation date of videos,
+the file name (the only date WhatsApp and Telegram leave), and finally the
+file's modified time. `time_source` records which one was used, so later
+stages (and you) can tell a sure date from a guess.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+from datetime import datetime, timedelta
+
+from imagesorter.db import get_setting, transaction
+from imagesorter.filenames import FilenameInfo, classify, parse_name, utc_to_local_guess
+from imagesorter.jobs import Stage, WorkItem
+from imagesorter.paths import IS_WINDOWS, long_path
+
+
+class ToolMissing(RuntimeError):
+    pass
+
+
+INSTALL_HINT = (
+    "ExifTool was not found. Install it with:\n"
+    "    winget install OliverBetz.ExifTool\n"
+    "then open a new terminal. Or point ImageSorter at it:\n"
+    "    imagesorter config exiftool \"C:\\path\\to\\exiftool.exe\""
+)
+
+
+def find_exiftool(conn: sqlite3.Connection | None = None) -> str:
+    configured = get_setting(conn, "exiftool") if conn is not None else None
+    candidates = [configured] if configured else []
+    candidates.append(shutil.which("exiftool"))
+    if IS_WINDOWS:
+        for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+            if base:
+                candidates += [os.path.join(base, "Programs", "ExifTool", "ExifTool.exe"),
+                               os.path.join(base, "ExifTool", "ExifTool.exe")]
+    for c in candidates:
+        if c and os.path.isfile(c):
+            return c
+    raise ToolMissing(INSTALL_HINT)
+
+
+def check(conn: sqlite3.Connection) -> None:
+    find_exiftool(conn)
+
+
+# --- running ExifTool -------------------------------------------------------
+
+EXIFTOOL_ARGS = [
+    "-json", "-n", "-G",
+    "-charset", "filename=utf8",
+    "-api", "LargeFileSupport=1",
+    "--MakerNotes:all", "--ICC_Profile:all",
+    "-q",
+]
+
+
+def _key(path: str) -> str:
+    p = path.replace("\\", "/")
+    return p.casefold() if IS_WINDOWS else p
+
+
+def read_tags(exe: str, paths: list[str]) -> tuple[dict[str, dict], str]:
+    """Run ExifTool once for many files. Returns ({path key: tags}, stderr)."""
+    if not paths:
+        return {}, ""
+    fd, argfile = tempfile.mkstemp(prefix="imagesorter-", suffix=".args")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(EXIFTOOL_ARGS + paths) + "\n")
+        proc = subprocess.run(
+            [exe, "-@", argfile],
+            capture_output=True,
+            timeout=120 + 5 * len(paths),
+            creationflags=0x08000000 if IS_WINDOWS else 0,  # CREATE_NO_WINDOW
+        )
+    finally:
+        os.unlink(argfile)
+    stderr = proc.stderr.decode("utf-8", "replace")
+    out = proc.stdout.decode("utf-8", "replace").strip()
+    try:
+        data = json.loads(out) if out else []
+    except json.JSONDecodeError:
+        data = []
+    return {_key(d.get("SourceFile", "")): d for d in data if isinstance(d, dict)}, stderr
+
+
+# --- interpreting tags ------------------------------------------------------
+
+_DT_RE = re.compile(
+    r"^\s*(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?(\.\d+)?\s*(Z|[+\-]\d{2}:?\d{2})?"
+)
+_OFF_RE = re.compile(r"^\s*(Z|[+\-]\d{2}:?\d{2})\s*$")
+_SENTINELS = {
+    datetime(1904, 1, 1), datetime(1970, 1, 1), datetime(1980, 1, 1), datetime(2000, 1, 1),
+}
+
+
+def parse_offset(value) -> int | None:
+    if not isinstance(value, str):
+        return None
+    m = _OFF_RE.match(value)
+    if not m:
+        return None
+    return _offset_minutes(m[1])
+
+
+def _offset_minutes(text: str) -> int | None:
+    if text == "Z":
+        return 0
+    sign = -1 if text[0] == "-" else 1
+    digits = text[1:].replace(":", "")
+    minutes = int(digits[:2]) * 60 + int(digits[2:4])
+    return sign * minutes if minutes <= 14 * 60 else None
+
+
+def parse_dt(value) -> tuple[datetime, int | None] | None:
+    """EXIF/QuickTime/XMP date string -> (naive datetime, offset minutes or None)."""
+    if not isinstance(value, str):
+        return None
+    m = _DT_RE.match(value)
+    if not m:
+        return None
+    try:
+        dt = datetime(int(m[1]), int(m[2]), int(m[3]), int(m[4]), int(m[5]), int(m[6] or 0))
+    except ValueError:
+        return None
+    if dt in _SENTINELS or dt.year < 1826 or dt > datetime.now() + timedelta(days=366):
+        return None
+    if m[7]:
+        dt = dt.replace(microsecond=int((m[7] + "000000")[1:7]))
+    return dt, (_offset_minutes(m[8]) if m[8] else None)
+
+
+def _num(value) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip().split()[0])
+        except (ValueError, IndexError):
+            return None
+    return None
+
+
+def _first(tags: dict, *keys):
+    for k in keys:
+        v = tags.get(k)
+        if v not in (None, "", "0000:00:00 00:00:00"):
+            return v
+    return None
+
+
+def _subsec(dt: datetime, value) -> datetime:
+    if dt.microsecond or value in (None, ""):
+        return dt
+    digits = re.sub(r"\D", "", str(value))[:6]
+    return dt.replace(microsecond=int(digits.ljust(6, "0"))) if digits else dt
+
+
+def pick_time(tags: dict, name_info: FilenameInfo, mtime: float | None) -> dict:
+    """Choose the capture time. See the module docstring for the order."""
+    found: tuple[datetime, int | None, str] | None = None
+
+    for dt_key, off_key, sub_key in (
+        ("EXIF:DateTimeOriginal", "EXIF:OffsetTimeOriginal", "EXIF:SubSecTimeOriginal"),
+        ("EXIF:CreateDate", "EXIF:OffsetTimeDigitized", "EXIF:SubSecTimeDigitized"),
+    ):
+        p = parse_dt(tags.get(dt_key))
+        if p:
+            dt, off = p
+            if off is None:
+                off = parse_offset(tags.get(off_key))
+            if off is None:
+                off = parse_offset(tags.get("EXIF:OffsetTime"))
+            found = (_subsec(dt, tags.get(sub_key)), off, "exif")
+            break
+
+    if found is None:
+        p = parse_dt(tags.get("QuickTime:CreationDate"))  # phones: local time with zone
+        if p:
+            found = (p[0], p[1], "quicktime")
+
+    if found is None:
+        for key in ("XMP:DateTimeOriginal", "XMP:CreateDate", "XMP:DateCreated", "IPTC:DateCreated"):
+            p = parse_dt(tags.get(key))
+            if p:
+                found = (p[0], p[1], "xmp")
+                break
+
+    if found is None:
+        for key in ("QuickTime:CreateDate", "QuickTime:MediaCreateDate", "QuickTime:TrackCreateDate"):
+            p = parse_dt(tags.get(key))
+            if p:
+                dt, off = p
+                if off is not None:
+                    found = (dt, off, "quicktime")
+                else:  # stored in UTC by the spec; local time is a guess until GPS says otherwise
+                    local, _ = utc_to_local_guess(dt)
+                    return _time_result(local, None, "quicktime_utc", utc=dt)
+                break
+
+    if found is None and name_info.taken is not None:
+        if name_info.has_time and name_info.is_utc:
+            local, _ = utc_to_local_guess(name_info.taken)
+            return _time_result(local, None, "filename_utc", utc=name_info.taken)
+        if name_info.has_time:
+            found = (name_info.taken, None, "filename")
+        else:
+            day = name_info.taken.date()
+            if mtime is not None:
+                m_local = datetime.fromtimestamp(mtime)
+                if m_local.date() == day:
+                    return _time_result(m_local.replace(microsecond=0), None, "filename_date+mtime")
+            return _time_result(datetime.combine(day, datetime.min.time()).replace(hour=12), None, "filename_date")
+
+    if found is None:
+        for key in ("PNG:CreationTime", "RIFF:DateTimeOriginal", "Matroska:DateTimeOriginal"):
+            p = parse_dt(tags.get(key))
+            if p:
+                found = (p[0], p[1], "other_tag")
+                break
+
+    if found is None:
+        if mtime is None:
+            return _time_result(None, None, None)
+        return _time_result(datetime.fromtimestamp(mtime).replace(microsecond=0), None, "mtime")
+
+    return _time_result(*found)
+
+
+def _iso(dt: datetime) -> str:
+    return dt.isoformat(timespec="milliseconds" if dt.microsecond else "seconds")
+
+
+def _time_result(local: datetime | None, off: int | None, source: str | None, utc: datetime | None = None) -> dict:
+    if local is None:
+        return {"taken_local": None, "tz_offset_min": None, "taken_utc": None, "taken_sort": None, "time_source": None}
+    if utc is None and off is not None:
+        utc = local - timedelta(minutes=off)
+    return {
+        "taken_local": _iso(local),
+        "tz_offset_min": off,
+        "taken_utc": _iso(utc) + "Z" if utc is not None else None,
+        "taken_sort": _iso(local),
+        "time_source": source,
+    }
+
+
+def pick_gps(tags: dict) -> tuple[float | None, float | None, float | None]:
+    lat = _num(tags.get("Composite:GPSLatitude"))
+    lon = _num(tags.get("Composite:GPSLongitude"))
+    alt = _num(tags.get("Composite:GPSAltitude"))
+    if lat is None or lon is None:
+        coords = _first(tags, "QuickTime:GPSCoordinates", "Composite:GPSPosition", "XMP:GPSPosition")
+        if isinstance(coords, str):
+            parts = re.findall(r"[+\-]?\d+(?:\.\d+)?", coords)
+            if len(parts) >= 2:
+                lat, lon = float(parts[0]), float(parts[1])
+                if len(parts) >= 3 and alt is None:
+                    alt = float(parts[2])
+    if lat is None or lon is None:
+        lat, lon = _num(tags.get("EXIF:GPSLatitude")), _num(tags.get("EXIF:GPSLongitude"))
+        if lat is not None and str(tags.get("EXIF:GPSLatitudeRef", "")).upper().startswith("S"):
+            lat = -abs(lat)
+        if lon is not None and str(tags.get("EXIF:GPSLongitudeRef", "")).upper().startswith("W"):
+            lon = -abs(lon)
+    if lat is None or lon is None:
+        lat, lon = _num(tags.get("XMP:GPSLatitude")), _num(tags.get("XMP:GPSLongitude"))
+    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None, None, None
+    if abs(lat) < 1e-6 and abs(lon) < 1e-6:  # "no fix" written as 0,0
+        return None, None, None
+    if alt is not None and str(tags.get("EXIF:GPSAltitudeRef", "0")) == "1" and "Composite:GPSAltitude" not in tags:
+        alt = -abs(alt)
+    return round(lat, 7), round(lon, 7), (round(alt, 1) if alt is not None else None)
+
+
+def pick_size(tags: dict) -> tuple[int | None, int | None]:
+    w = h = None
+    size = tags.get("Composite:ImageSize")
+    if isinstance(size, str):
+        parts = re.findall(r"\d+", size)
+        if len(parts) == 2:
+            w, h = int(parts[0]), int(parts[1])
+    if w is None:
+        for key, value in tags.items():
+            if key.endswith(":ImageWidth") and _num(value):
+                hv = tags.get(key[: -len("Width")] + "Height")
+                if _num(hv):
+                    w, h = int(_num(value)), int(_num(hv))
+                    break
+    if w is None or h is None:
+        return None, None
+    orientation = _num(tags.get("EXIF:Orientation"))
+    rotation = _num(tags.get("QuickTime:Rotation")) or _num(tags.get("Composite:Rotation"))
+    if (orientation and int(orientation) in (5, 6, 7, 8)) or (rotation and int(rotation) % 180 == 90):
+        w, h = h, w
+    return w, h
+
+
+def pick_duration(tags: dict) -> float | None:
+    for key in ("QuickTime:Duration", "Composite:Duration", "Matroska:Duration", "RIFF:Duration", "ASF:PlayDuration"):
+        v = _num(tags.get(key))
+        if v and v > 0:
+            return round(v, 3)
+    for key, value in tags.items():
+        if key.endswith(":Duration"):
+            v = _num(value)
+            if v and v > 0:
+                return round(v, 3)
+    return None
+
+
+def _clean_tags(tags: dict) -> dict:
+    keep = {}
+    for k, v in tags.items():
+        if k == "SourceFile" or k.startswith(("File:Directory", "File:FilePermissions", "ExifTool:ExifToolVersion")):
+            continue
+        if isinstance(v, str) and (v.startswith("(Binary data") or len(v) > 300):
+            continue
+        keep[k] = v
+    return keep
+
+
+def best_name_info(rel_paths: list[str]) -> FilenameInfo:
+    """Of all paths of one file, use the name that says the most about the date."""
+    best, best_rank = FilenameInfo(), -1
+    for rel in rel_paths:
+        info = parse_name(rel.rsplit("/", 1)[-1])
+        if info.taken is None:
+            rank = 0
+        elif info.has_time and info.pattern not in ("datetime_anywhere", "epoch_ms"):
+            rank = 3
+        elif info.has_time:
+            rank = 2
+        else:
+            rank = 1
+        if rank > best_rank:
+            best, best_rank = info, rank
+    return best
+
+
+def best_source(rel_paths: list[str], tags: dict) -> str | None:
+    sources = [classify(rel) for rel in rel_paths]
+    if "camera" in sources:
+        return "camera"
+    for s in sources:
+        if s:
+            return s
+    if _first(tags, "EXIF:Make", "QuickTime:Make", "QuickTime:AndroidMake"):
+        return "camera"
+    return None
+
+
+def extract(tags: dict, rel_paths: list[str], mtime: float | None, kind: str) -> dict:
+    """Everything this stage stores for one media item. Pure function (easy to test)."""
+    name_info = best_name_info(rel_paths)
+    values = pick_time(tags, name_info, mtime)
+    lat, lon, alt = pick_gps(tags)
+    w, h = pick_size(tags)
+    make = _first(tags, "EXIF:Make", "QuickTime:Make", "QuickTime:AndroidMake", "XMP:Make")
+    model = _first(tags, "EXIF:Model", "QuickTime:Model", "QuickTime:AndroidModel", "XMP:Model")
+    values.update(
+        gps_lat=lat, gps_lon=lon, gps_alt=alt,
+        make=str(make).strip() if make else None,
+        model=str(model).strip() if model else None,
+        width=w, height=h,
+        duration_s=pick_duration(tags) if kind == "video" else None,
+        mime=tags.get("File:MIMEType"),
+        source_app=best_source(rel_paths, tags),
+        exif_json=json.dumps(_clean_tags(tags), ensure_ascii=False, separators=(",", ":")) if tags else None,
+    )
+    return values
+
+
+_COLUMNS = [
+    "taken_local", "tz_offset_min", "taken_utc", "taken_sort", "time_source", "gps_lat", "gps_lon", "gps_alt",
+    "make", "model", "width", "height", "duration_s", "mime", "source_app", "exif_json",
+]
+
+
+def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None]:
+    exe = find_exiftool(conn)
+    tags_by_path, stderr = read_tags(exe, [i.path for i in items])
+    results: dict[str, str | None] = {}
+    with transaction(conn):
+        for item in items:
+            tags = tags_by_path.get(_key(item.path))
+            if tags is None:
+                if not os.path.exists(long_path(item.path)):
+                    results[item.content_id] = "file not found"
+                    continue
+                tags = {}  # ExifTool could not read it: dates from names and file times still work
+            rows = conn.execute(
+                "SELECT rel_path, mtime_ns FROM files WHERE content_id=? ORDER BY file_id", (item.content_id,)
+            ).fetchall()
+            rel_paths = [r["rel_path"] for r in rows] or [item.rel_path]
+            mtimes = [r["mtime_ns"] for r in rows if r["mtime_ns"]]
+            mtime = min(mtimes) / 1e9 if mtimes else None
+            values = extract(tags, rel_paths, mtime, item.kind)
+            conn.execute(
+                f"UPDATE media SET {', '.join(c + '=?' for c in _COLUMNS)} WHERE content_id=?",
+                [values[c] for c in _COLUMNS] + [item.content_id],
+            )
+            results[item.content_id] = None
+    return results
+
+
+STAGE = Stage(
+    name="metadata",
+    version=1,
+    run=run,
+    batch_size=100,
+    lane="cpu",
+    title="Dates, GPS, camera and size (ExifTool)",
+    check=check,
+)

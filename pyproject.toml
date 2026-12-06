@@ -1,0 +1,24 @@
+[project]
+name = "imagesorter"
+version = "0.1.0"
+description = "Local, private search for your own photos and videos (Windows first)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+imagesorter = "imagesorter.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/imagesorter"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

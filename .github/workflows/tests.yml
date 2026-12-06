@@ -1,0 +1,26 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install ExifTool and FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install -y --no-progress exiftool ffmpeg
+      - name: Install ExifTool and FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libimage-exiftool-perl ffmpeg
+      - name: Run tests
+        run: uv run pytest -rs
