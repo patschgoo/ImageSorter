@@ -14,12 +14,12 @@ estimates. Measure them on a ~10 GB sample folder first.
 | Part | Value | What it means for the design |
 |---|---|---|
 | Library | **~250 GB** (photo/video mix to be confirmed) | Small: the whole first pass fits in **one night**. Time is cheap, so choose quality over speed (5.1) |
-| GPU | **NVIDIA RTX 3060 Ti, 8 GB** (Ampere; to be confirmed with `nvidia-smi`) | Every model fits, but **one at a time**. Clip model: Qwen3.5-9B with 6–8 frames (4B as fallback). CUDA, so the easy path for every tool |
+| GPU | **NVIDIA RTX 3060 Ti, 8 GB** (Ampere; confirmed: 8192 MiB, ~0.9 GB used by the desktop and open apps, driver 621.47 / CUDA 13.5) | Every model fits, but **one at a time**. Clip model: Qwen3.5-9B with 6–8 frames (4B as fallback). CUDA, so the easy path for every tool |
 | CPU | **AMD Ryzen 7 5800X**, 8 cores / 16 threads, **no integrated graphics** | Strong enough to run a second "CPU lane" next to the GPU (6.10) and to software-decode the files NVDEC can't. The monitor runs on the 3060 Ti, so the desktop keeps ~0.5–1 GB of VRAM: plan on **~7 GB usable** |
 | RAM | **32 GB DDR4**; ~10 GB free with Chrome and other apps open, most of it free once they are closed | Plenty. The overnight run gets most of the 32 GB. During the day the indexer checks free RAM and pauses or shrinks its batches rather than competing with the browser. Cap Docker/WSL2 memory (`.wslconfig`) if Immich is tried |
 | Board / OS | ASUS ROG Strix B550-A (PCIe 4.0, 2× M.2), Windows 11 Pro (Insider build 26300) | Put the index and frame cache on an M.2 SSD. WSL2/Docker work (virtualisation is on). If CUDA or WSL misbehave, the Insider build is a suspect |
 | Storage | Local and USB drives (no NAS yet) | Index on the SSD. Files on HDDs and USB drives that may be unplugged or change drive letter |
-| Phone | Android | Backup, GPS log and search client. It does no indexing |
+| Phone | Android (Tailscale already installed on the PC) | Backup, GPS log and search client. It does no indexing |
 
 **Video decoder on the 3060 Ti (NVDEC, Ampere):**
 - Decodes H.264 8-bit 4:2:0, HEVC 4:2:0 8/10-bit, VP9 and AV1. That covers phones, GoPro, DJI and
@@ -335,8 +335,6 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 - **Which drives?** Internal HDD/SSD and USB drives. Is any drive usually unplugged?
 - **Which cameras?** Any 10-bit 4:2:2 or ProRes files, which need CPU decoding? Any RAW photos,
   which need LibRaw/`rawpy` previews?
-- **GPU confirmed?** `nvidia-smi` in a terminal shows the exact card and its memory. A plain
-  RTX 3060 has 12 GB, which allows Qwen3.5-9B with 10–12 frames as the default.
 - **Frames to Claude:** OK to send small frames, or text-only plus the local model?
 
 ---
