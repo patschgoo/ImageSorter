@@ -92,6 +92,8 @@ real models and opens the window), then installs the setup, starts the installed
 again over it (an update) and uninstalls it, and offers the app and the setup as downloads.
 
 **Releasing a version:** set the version in `pyproject.toml` and `src/imagesorter/__init__.py`
-(then `uv lock`), add its section to [CHANGELOG.md](CHANGELOG.md), and push a tag like `v0.3.0`.
-After the build and its tests pass, the release with the setup, the zip and the notes appears on
-the [releases page](https://github.com/patschgoo/ImageSorter/releases).
+(then `uv lock`), add its section to [CHANGELOG.md](CHANGELOG.md) and push. Then either push a tag
+like `v0.3.0`, or open [windows-app](https://github.com/patschgoo/ImageSorter/actions/workflows/windows-app.yml)
+→ **Run workflow**, pick the branch and tick **Publish a release**. After the build and its tests
+pass, the release with the setup, the zip and the notes appears on the
+[releases page](https://github.com/patschgoo/ImageSorter/releases).

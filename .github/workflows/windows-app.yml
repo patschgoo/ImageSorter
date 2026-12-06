@@ -2,12 +2,18 @@ name: windows-app
 
 # Builds ImageSorter.exe and its installer, runs the self-test on a real Windows
 # machine, installs, updates and uninstalls it, and offers both as downloads
-# under Artifacts. A pushed tag like v0.3.0 also publishes a GitHub release with
-# the installer, the zip and the notes from CHANGELOG.md.
+# under Artifacts. A pushed tag like v0.3.0, or "Run workflow" with "Publish a
+# release" ticked, also publishes a GitHub release with the installer, the zip and
+# the notes from CHANGELOG.md (the tag is made from the app's version).
 on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a release of this version after the build and its tests pass
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -97,7 +103,7 @@ jobs:
 
   release:
     # Publishes the release page for a version tag, once everything above passed.
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release)
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -111,11 +117,19 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          version="${TAG#v}"
           ls -l release
-          test -f "release/ImageSorter-${version}-setup.exe" || { echo "The app's version does not match the tag $TAG"; exit 1; }
+          setup=$(ls release/ImageSorter-*-setup.exe)
+          version=$(basename "$setup" | sed -E 's/^ImageSorter-(.+)-setup\.exe$/\1/')
+          tag="v$version"
+          if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "$tag" ]; then
+            echo "The app's version ($version) does not match the tag $REF_NAME"; exit 1
+          fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag exists already: raise the version for a new release"; exit 1
+          fi
           python3 packaging/release_notes.py "$version" > notes.md
           cat notes.md
-          gh release create "$TAG" release/* --title "ImageSorter $version" --notes-file notes.md --verify-tag
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --title "ImageSorter $version" --notes-file notes.md
