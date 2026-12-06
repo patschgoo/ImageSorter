@@ -31,3 +31,19 @@ pywinrt (winrt-runtime, winrt-Windows.*)         MIT License
 Smart search model (not included; downloaded on first use from huggingface.co)
   SigLIP 2 by Google, Apache-2.0. https://huggingface.co/google/siglip2-base-patch16-256
   ONNX conversion by onnx-community: https://huggingface.co/onnx-community
+
+Face models (not included; downloaded when "People" is turned on, from huggingface.co)
+  YuNet face detector, MIT License. https://huggingface.co/opencv/face_detection_yunet
+  SFace face recognizer, Apache-2.0. https://huggingface.co/opencv/face_recognition_sface
+  Both from the OpenCV Zoo: https://github.com/opencv/opencv_zoo
+
+Data included with the app
+  Town names (imagesorter\data\places.tsv.gz): GeoNames, https://www.geonames.org,
+    licensed under Creative Commons Attribution 4.0 (CC BY 4.0). Converted to a
+    smaller table (towns with 1,000 or more people, names, region, position).
+  Country names in other languages (imagesorter\data\countries.tsv): Unicode CLDR,
+    https://cldr.unicode.org, Unicode License v3, via the Babel library.
+  World map (imagesorter\ui\world.json): Natural Earth 1:50m land and country
+    borders, public domain, https://www.naturalearthdata.com. Simplified.
+  Sample portrait for the self-check (imagesorter\data\sample_face.jpg): NASA,
+    public domain (photos by NASA are not subject to copyright in the US).

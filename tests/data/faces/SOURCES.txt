@@ -1,0 +1,14 @@
+Test photos for face detection and grouping. All are NASA photographs and are
+in the public domain in the United States (works of the US government; NASA
+media usage guidelines: https://www.nasa.gov/nasa-brand-center/images-and-media/).
+They were made smaller for the tests.
+
+meir_portrait.jpg   jsc2025e078605_alt  Official portrait of astronaut Jessica Meir
+koch_meir.jpg       iss061e006501       Christina Koch and Jessica Meir on the ISS (2019)
+koch_closeup.jpg    iss061e006798       Christina Koch and a crewmate on the ISS (2019)
+crew_61.jpg         iss061-s-002        Expedition 61 crew portrait
+../../../src/imagesorter/data/sample_face.jpg
+                    jsc2018e095073_alt  Official portrait of astronaut Christina Koch
+                    (also used by the app's self-check)
+
+Source: NASA Image and Video Library, https://images.nasa.gov/details/<id>

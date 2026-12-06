@@ -5,6 +5,9 @@
   A video scores with its best moment, and the result says which second.
 - Words: file and folder names, cameras, apps, dates and text found in the
   picture give a bonus, so "Rechnung" finds the photographed invoice.
+- Names: a named person or a place in the library ("Anna", "Lisbon",
+  "Italien") becomes a filter, and the rest of the text ranks the pictures
+  ("Anna at the lake").
 - Results below the model's own "probably not a match" line are hidden; if
   nothing is left, the closest few are shown and marked as weak.
 """
@@ -20,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from imagesorter import library
+from imagesorter import library, places
 from imagesorter.ai import models as ai_models
 from imagesorter.ai.runtime import get_embedder
 from imagesorter.db import setting_bool
@@ -37,6 +40,71 @@ SIMILAR_SPREAD = 2.0
 SIMILAR_MIN = 0.5      # never below this, even in a library of near-duplicates
 SIMILAR_SMALL = 0.62   # libraries too small to measure a background (under 20 items)
 SIMILAR_SHOWN = 300
+
+
+FILTER_KEYS = ("kind", "source", "year", "person", "place", "country", "bbox")
+# Left over when names are taken out ("Anna in Lisbon"): not worth a picture search on their own.
+FILLER = {"in", "at", "on", "the", "a", "an", "and", "with", "of", "from", "to", "near", "by", "&",
+          "im", "am", "auf", "bei", "beim", "mit", "und", "der", "die", "das", "den", "dem", "von", "vom",
+          "zu", "zum", "zur", "aus", "photos", "photo", "pictures", "videos", "fotos", "foto", "bilder", "bild"}
+
+
+@dataclass
+class Names:
+    """Names found in a search and what is left of the text."""
+    people: list[tuple[int, str]] = field(default_factory=list)
+    places: list[tuple[str, str, str]] = field(default_factory=list)   # (kind, id or cc, as typed)
+    rest: str = ""
+
+    def filters(self) -> dict:
+        out: dict = {}
+        if self.people:
+            out["person"] = tuple(p for p, _ in self.people)
+        towns = tuple(v for k, v, _ in self.places if k == "place")
+        countries = tuple(v for k, v, _ in self.places if k == "country")
+        if towns:
+            out["place"] = towns
+        if countries:
+            out["country"] = countries
+        return out
+
+    def labels(self) -> list[dict]:
+        return [{"kind": "person", "id": p, "name": n} for p, n in self.people] + \
+               [{"kind": k, "id": v, "name": n} for k, v, n in self.places]
+
+
+def split_names(conn: sqlite3.Connection, text: str) -> Names:
+    """Take the names of people and places in the library out of a search text."""
+    known: dict[str, tuple[str, str, str]] = {}
+    try:
+        for name, (kind, value) in places.names_in_library(conn).items():
+            known[name] = (kind, value, name)
+    except OSError:
+        log.exception("place names unavailable")
+    for r in conn.execute("SELECT person_id, name FROM persons WHERE name IS NOT NULL AND name <> '' AND hidden=0"):
+        known[r[1].lower()] = ("person", r[0], r[1])
+    out = Names()
+    words = text.split()
+    rest = []
+    i = 0
+    while i < len(words):
+        for n in range(min(4, len(words) - i), 0, -1):
+            cand = " ".join(words[i:i + n]).lower().strip(",.;:!?")
+            hit = known.get(cand)
+            if hit:
+                kind, value, label = hit
+                if kind == "person":
+                    if all(p != value for p, _ in out.people):
+                        out.people.append((value, label))
+                else:
+                    out.places.append((kind, value, " ".join(words[i:i + n]).strip(",.;:!?")))
+                i += n
+                break
+        else:
+            rest.append(words[i])
+            i += 1
+    out.rest = "" if all(w.lower().strip(",.;:!?") in FILLER for w in rest) else " ".join(rest)
+    return out
 
 
 @dataclass
@@ -204,18 +272,30 @@ class Search:
     def find(self, conn, text: str | None = None, like: tuple[str, float | None] | None = None,
              filters: dict | None = None) -> tuple[list[Hit], bool]:
         """Ranked hits and whether they are only weak (closest, not clear matches)."""
-        filters = {k: v for k, v in (filters or {}).items() if k in ("kind", "source", "year") and v}
+        filters = {k: tuple(v) if isinstance(v, list) else v
+                   for k, v in (filters or {}).items() if k in FILTER_KEYS and v}
+        names = None
+        if text and not like:
+            names = split_names(conn, text)
+            if names.people or names.places:
+                filters = {**filters, **names.filters()}
+                text = names.rest
         spec = active_model(conn)
         ready = ai_models.is_ready(self.data_dir, spec)
         if ready:
             self.index.refresh(conn, spec.id)
         key = (spec.id, ready, self.index.signature, (text or "").strip().lower(), like, tuple(sorted(filters.items())),
-               conn.execute("SELECT COALESCE(MAX(rowid),0) FROM media_text").fetchone()[0])
+               conn.execute("SELECT COALESCE(MAX(rowid),0) FROM media_text").fetchone()[0], _names_signature(conn))
         with self._lock:
             if key in self._rcache:
                 self._rcache.move_to_end(key)
                 return self._rcache[key]
-        result = self._similar(conn, like, filters) if like else self._text(conn, spec, ready, text or "", filters)
+        if like:
+            result = self._similar(conn, like, filters)
+        elif names and (names.people or names.places) and not text:
+            result = self._only_names(conn, filters, names)
+        else:
+            result = self._text(conn, spec, ready, text or "", filters)
         with self._lock:
             self._rcache[key] = result
             while len(self._rcache) > 16:
@@ -260,6 +340,19 @@ class Search:
                     break
         return weak, bool(weak)
 
+    def _only_names(self, conn, filters: dict, names: Names) -> tuple[list[Hit], bool]:
+        """Just names ("Anna", "Anna in Lisbon"): everything with them, newest first."""
+        where, args = library.filter_sql(filters)
+        why = (["person"] if names.people else []) + (["place"] if names.places else [])
+        rows = conn.execute(
+            f"SELECT m.content_id FROM media m WHERE {where} ORDER BY m.taken_sort IS NULL, m.taken_sort DESC", args
+        ).fetchall()
+        return [Hit(r[0], 1.0, None, list(why)) for r in rows], False
+
+    def understand(self, conn, text: str) -> list[dict]:
+        """The people and places a search text was taken to mean, for showing above the results."""
+        return split_names(conn, text).labels() if text.strip() else []
+
     def _similar(self, conn, like: tuple[str, float | None], filters: dict) -> tuple[list[Hit], bool]:
         if not len(self.index):
             return [], False
@@ -291,6 +384,15 @@ class Search:
             "SELECT COUNT(DISTINCT content_id) FROM vectors WHERE model=?", (spec.id,)
         ).fetchone()[0]
         return {"model": spec.id, "ready": ai_models.is_ready(self.data_dir, spec), "items": counts}
+
+
+def _names_signature(conn) -> tuple:
+    """Changes when faces are grouped, people are named or places are worked out."""
+    return tuple(conn.execute(
+        "SELECT (SELECT COUNT(*) || ':' || COALESCE(SUM(person_id), 0) FROM faces),"
+        " (SELECT COUNT(*) || ':' || COALESCE(group_concat(person_id || '=' || COALESCE(name, '') || hidden), '') FROM persons),"
+        " (SELECT COUNT(*) || ':' || COALESCE(SUM(place_id), 0) FROM media_place)"
+    ).fetchone())
 
 
 def similar_floor(scores: np.ndarray) -> float:

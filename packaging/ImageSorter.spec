@@ -22,7 +22,8 @@ a = Analysis(
     pathex=[SRC],
     # onnxruntime-directml brings DirectML.dll next to its own DLLs.
     binaries=collect_dynamic_libs("onnxruntime"),
-    datas=[(os.path.join(SRC, "imagesorter", "ui"), os.path.join("imagesorter", "ui"))],
+    datas=[(os.path.join(SRC, "imagesorter", "ui"), os.path.join("imagesorter", "ui")),
+           (os.path.join(SRC, "imagesorter", "data"), os.path.join("imagesorter", "data"))],
     hiddenimports=collect_submodules("imagesorter") + ["onnxruntime", "tokenizers"] + WINRT,
     # Optional parts of onnxruntime (model conversion tools) are not needed to run a model.
     excludes=["tkinter", "pytest", "sympy", "torch", "onnxruntime.transformers", "onnxruntime.quantization",

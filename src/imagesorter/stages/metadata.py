@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timedelta
 
-from imagesorter import tools
+from imagesorter import places, tools
 from imagesorter.db import get_setting, transaction
 from imagesorter.filenames import FilenameInfo, classify, parse_name, utc_to_local_guess
 from imagesorter.jobs import Stage, WorkItem
@@ -422,4 +422,6 @@ STAGE = Stage(
     lane="cpu",
     title="Dates, GPS, camera and size (ExifTool)",
     check=check,
+    after=lambda conn: places.update(conn),
+    after_title="Working out places",
 )

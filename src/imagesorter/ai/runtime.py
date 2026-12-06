@@ -116,6 +116,16 @@ def _session(path: Path, gpu: bool, force_gpu: bool = False):
     return s, "cpu"
 
 
+def cpu_session(path: Path, threads: int | None = None):
+    """A model session on the processor (small models, or ones that must not wait for the GPU)."""
+    ort = _ort()
+    so = _options(ort, False)
+    if threads:
+        so.intra_op_num_threads = threads
+    return ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"],
+                                disabled_optimizers=DISABLED_OPTIMIZERS)
+
+
 def prepare(img: Image.Image, size: int) -> np.ndarray:
     """SigLIP input: RGB squashed to size x size (no crop), scaled to [-1, 1], channels first."""
     if img.mode != "RGB":

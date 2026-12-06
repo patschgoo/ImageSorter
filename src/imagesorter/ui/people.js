@@ -1,0 +1,543 @@
+"use strict";
+// People and Places: the two screens, the person / place header above the
+// library, and what the viewer shows about who is in a photo and where it was.
+// Uses the helpers in app.js (h, api, icon, S, loadMore, ...).
+
+const faceUrl = (id) => withToken(`/face/${id}`);
+
+// ---------------------------------------------------------------------------
+// Showing one person or place in the library
+// ---------------------------------------------------------------------------
+function openScope(scope, filters) {
+  closeViewer();
+  S.filters = { ...S.filters, q: "", person: "", place: "", country: "", bbox: "", ...filters };
+  S.similar = null;
+  S.scope = scope;
+  $("#q").value = "";
+  showView("library");
+  renderScope();
+  $("#main").scrollTop = 0;
+  loadMore(true);
+}
+
+function openPerson(p) {
+  openScope({ kind: "person", ...p }, { person: String(p.id) });
+}
+
+function openPlace(kind, id, label, sub) {
+  const scope = { kind, id, name: label, sub };
+  if (kind === "country") openScope(scope, { country: id });
+  else if (kind === "area") openScope(scope, { bbox: id });
+  else openScope(scope, { place: String(id) });
+}
+
+function leaveScope() {
+  S.scope = null;
+  S.filters = { ...S.filters, person: "", place: "", country: "", bbox: "" };
+  renderScope();
+  loadMore(true);
+}
+
+async function renderScope() {
+  const box = $("#scope");
+  const sc = S.scope;
+  box.innerHTML = "";
+  box.hidden = !sc;
+  if (!sc) return;
+  const close = h("button", { type: "button", class: "btn small", onclick: leaveScope, "aria-label": "Back to everything" }, icon("close"), "All photos");
+  if (sc.kind !== "person") {
+    box.append(h("span", { class: "pin" }, icon("pin")),
+      h("div", { class: "who" }, h("strong", {}, sc.name), sc.sub ? h("span", {}, sc.sub) : null),
+      h("div", { class: "tools" }, close));
+    return;
+  }
+  let p = sc, everyone = [];
+  try {
+    [p, everyone] = await Promise.all([api("GET", `/people/${sc.id}`), api("GET", "/people?hidden=1").then((r) => [...r.people, ...r.few])]);
+  } catch (e) { toast(e.message); }
+  if (S.scope !== sc) return;
+  const name = h("input", { class: "name", value: p.name || "", placeholder: "Add a name", "aria-label": "Name", maxlength: 80 });
+  const save = async () => {
+    if (name.value.trim() === (p.name || "")) return;
+    try { p = await api("POST", `/people/${p.id}`, { name: name.value }); toast(p.name ? `Saved: ${p.name}` : "Name removed."); } catch (e) { toast(e.message); }
+  };
+  name.addEventListener("change", save);
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
+  const others = everyone.filter((o) => o.id !== p.id);
+  const merge = h("select", { "aria-label": "Same person as" },
+    h("option", { value: "" }, "Same person as…"),
+    others.map((o) => h("option", { value: o.id }, `${o.name || "Unnamed person"} (${plural(o.items, "photo")})`)));
+  merge.addEventListener("change", async () => {
+    const other = others.find((o) => String(o.id) === merge.value);
+    if (!other) return;
+    const ok = await dialog({
+      title: `Merge into ${other.name || "this person"}?`,
+      message: `All ${plural(p.items, "photo")} of ${p.name || "this person"} are added to ${other.name || "the other person"}. You can still remove single photos later.`,
+      okLabel: "Merge",
+    });
+    merge.value = "";
+    if (!ok) return;
+    try {
+      const merged = await api("POST", `/people/${p.id}`, { merge_into: other.id });
+      openPerson(merged);
+      toast("Merged.");
+    } catch (e) { toast(e.message); }
+  });
+  const hide = h("button", { type: "button", class: "btn small", onclick: async () => {
+    try {
+      await api("POST", `/people/${p.id}`, { hidden: !p.hidden });
+      toast(p.hidden ? "Shown in People again." : "Hidden from People. Their photos stay in your library.");
+      p.hidden = !p.hidden;
+      renderScope();
+    } catch (e) { toast(e.message); }
+  } }, p.hidden ? "Show in People" : "Hide");
+  box.append(
+    p.cover ? h("img", { class: "face", src: faceUrl(p.cover), alt: "" }) : null,
+    h("div", { class: "who" }, name, h("span", {}, `${plural(p.items, "photo")} and videos · a wrong photo? Open it and remove this person there.`)),
+    h("div", { class: "tools" }, merge, hide, close));
+}
+
+// ---------------------------------------------------------------------------
+// People screen
+// ---------------------------------------------------------------------------
+let peopleShowFew = false;
+
+async function enablePeople(on = true) {
+  try {
+    const r = await api("POST", "/people/enable", { on });
+    toast(r.status === "downloading" ? "Downloading the face models… you can keep using ImageSorter." : on ? "Looking for faces…" : "Finding people is off.");
+    pollSoon();
+    setTimeout(() => { if (S.view === "people") renderPeople(); if (S.view === "settings") renderSettings(); }, 400);
+  } catch (e) { toast(e.message, 6000); }
+}
+
+function peopleOffer(ps) {
+  const dl = ps.download;
+  const pct = dl.running && dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
+  return h("div", { class: "offer-card" },
+    h("div", {},
+      h("h2", {}, "Find people in your photos"),
+      h("p", {}, "ImageSorter finds faces and groups the same person together, in photos and videos. Give people names, and search for “Anna at the beach”."),
+      h("p", { class: "sub" }, `Two small open models are downloaded once (${fmtSize(ps.bytes)}). Faces are found and grouped on this PC; nothing is uploaded. You can delete all face data any time in Settings.`),
+      dl.running ? h("div", {}, h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` })),
+        h("p", { class: "sub" }, `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`)) : null,
+      dl.error && !dl.running ? h("p", { class: "warn" }, dl.error) : null),
+    h("div", { style: "display:flex;flex-direction:column;align-items:flex-end;gap:14px" },
+      h("div", { class: "offer-faces", "aria-hidden": "true" }, h("span"), h("span"), h("span")),
+      dl.running
+        ? h("button", { type: "button", class: "btn", onclick: async () => { await api("POST", "/people/cancel"); pollSoon(); setTimeout(renderPeople, 300); } }, "Cancel")
+        : h("button", { type: "button", class: "btn primary big", onclick: () => enablePeople(true) }, dl.error ? "Try again" : "Turn on")));
+}
+
+function personCard(p) {
+  return h("button", { type: "button", class: "person", onclick: () => openPerson(p) },
+    p.cover ? h("img", { class: "face", src: faceUrl(p.cover), alt: "", loading: "lazy" }) : h("span", { class: "face" }),
+    h("strong", { class: p.name ? "" : "unnamed" }, p.name || "Add a name"),
+    h("span", {}, plural(p.items, "photo")));
+}
+
+async function renderPeople() {
+  const view = $("#view-people");
+  let r;
+  try { r = await api("GET", "/people"); } catch (e) { toast(e.message); return; }
+  if (S.view !== "people") return;
+  S.people = r;
+  view.innerHTML = "";
+  const working = r.enabled && r.ready && r.items_done < r.items_total;
+  view.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "People"),
+    h("p", {}, !r.enabled || !r.ready ? "Everyone in your photos and videos, grouped by face."
+      : r.grouping ? "Grouping faces into people…"
+      : working ? `Looking for faces: ${fmtNum(r.items_done)} of ${fmtNum(r.items_total)} photos and videos so far. People appear as they are found.`
+      : `${plural(r.people.length, "person", "people")} · ${plural(r.faces, "face")} found. Click someone to name them.`))));
+  if (!r.enabled || !r.ready) {
+    view.append(peopleOffer(r));
+    return;
+  }
+  if (!r.people.length && !r.few.length) {
+    view.append(h("div", { class: "empty" }, h("h2", {}, working ? "Looking for faces…" : "No faces found yet"),
+      h("p", {}, working ? "This takes a while for a big library. People appear here as soon as the same face is found twice."
+        : "Faces that appear in at least two photos or videos show up here.")));
+    return;
+  }
+  view.append(h("div", { class: "people-grid" }, r.people.map(personCard)));
+  if (r.few.length) {
+    view.append(h("h2", { class: "section-title" }, `Seen once (${fmtNum(r.few.length)})`));
+    if (peopleShowFew) view.append(h("div", { class: "people-grid" }, r.few.map(personCard)));
+    else view.append(h("div", {}, h("button", { type: "button", class: "btn small", onclick: () => { peopleShowFew = true; renderPeople(); } }, `Show ${plural(r.few.length, "more person", "more people")}`)));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Viewer: who is in this photo, and where it was taken
+// ---------------------------------------------------------------------------
+function placeText(d, it) {
+  const p = d.place;
+  const label = [p.city, p.country].filter(Boolean).join(", ");
+  const how = p.how === "nearby"
+    ? `Probably: a photo with GPS was taken ${Math.round(p.gap_min)} min from this one.`
+    : null;
+  return h("span", {},
+    h("button", { type: "button", class: "link", onclick: () => openPlace("place", p.id, p.city, [p.region, p.country].filter(Boolean).join(", ")) }, label),
+    p.region && p.region !== p.city ? ` · ${p.region}` : "",
+    // Only the file's own GPS goes to the online map; a borrowed place is a guess.
+    d.gps ? [" · ", h("button", { type: "button", class: "link", onclick: () => mediaAction(it.id, "map") }, "Show on map")] : "",
+    how ? h("span", { class: "sub", style: "display:block" }, how) : null);
+}
+
+function peopleInPanel(d, it, panel) {
+  const refresh = async () => {
+    try {
+      const fresh = await api("GET", `/media/${it.id}`);
+      if (S.viewer >= 0) renderPanel(panel, it, fresh);
+    } catch { /* closed */ }
+  };
+  const chip = (f) => {
+    const name = f.name || (f.person ? "Unnamed person" : "Who is this?");
+    const main = h("button", { type: "button", class: `who ${f.name ? "" : "unnamed"}`, title: f.person ? "Show all photos of this person" : "Name this person",
+      onclick: async () => {
+        if (f.person) { openPerson({ id: f.person, name: f.name }); return; }
+        const typed = await dialog({ title: "Who is this?", message: "Type a name. A name you used before puts this face with that person.", okLabel: "Save", input: { placeholder: "Name", value: "" } });
+        if (!typed || typeof typed !== "string" || !typed.trim()) return;
+        try { await api("POST", `/faces/${f.face}`, { name: typed }); toast(`Saved: ${typed.trim()}`); refresh(); } catch (e) { toast(e.message); }
+      } }, name);
+    const x = f.person ? h("button", { type: "button", class: "x", "aria-label": `Not ${name}`, title: `Not ${name}`,
+      onclick: async () => {
+        const ok = await dialog({ title: `Not ${f.name || "this person"}?`, message: "This face is taken out of this person, and stays out when faces are grouped again.", okLabel: "Remove", danger: true });
+        if (!ok) return;
+        try { await api("POST", `/faces/${f.face}`, { not: true }); refresh(); } catch (e) { toast(e.message); }
+      } }, icon("close")) : null;
+    return h("span", { class: "face-chip" }, h("img", { src: faceUrl(f.face), alt: "" }), main, x);
+  };
+  const shown = d.faces.filter((f) => !f.hidden);
+  return h("div", {}, h("h3", {}, d.kind === "video" ? "People in this video" : "People in this photo"),
+    h("div", { class: "people-row" }, shown.map(chip)));
+}
+
+// ---------------------------------------------------------------------------
+// Settings, banner, state
+// ---------------------------------------------------------------------------
+function renderPeopleSettings(st) {
+  const ps = st.people;
+  const card = h("div", { class: "card" }, h("h2", {}, "People"));
+  card.append(h("p", {}, "Finds faces in your photos and videos and groups the same person together. Runs on this PC; nothing is uploaded."));
+  const on = ps.enabled && ps.ready;
+  const input = h("input", { type: "checkbox", role: "switch", "aria-label": "Find people", ...(ps.enabled ? { checked: true } : {}) });
+  input.addEventListener("change", () => enablePeople(input.checked));
+  card.append(h("div", { class: "setting" },
+    h("div", { class: "txt" }, h("strong", {}, "Find people"),
+      h("span", {}, on ? `${fmtNum(ps.items_done)} of ${fmtNum(ps.items_total)} photos and videos looked at · ${plural(ps.faces, "face")} found`
+        : ps.download.running ? "Downloading the face models…" : `Downloads two small models once (${fmtSize(ps.bytes)}).`)),
+    h("label", { class: "switch" }, input, h("span", { class: "track" }))));
+  card.append(h("div", { class: "setting" },
+    h("div", { class: "txt" }, h("strong", {}, "Forget all people"), h("span", {}, "Deletes every face, person and name from the index, and turns finding people off. Your photos are not touched.")),
+    h("button", { type: "button", class: "btn small danger", disabled: ps.faces ? null : true, onclick: async () => {
+      const ok = await dialog({ title: "Forget all people?", message: "Every face, group and name is deleted. This cannot be undone.", okLabel: "Forget", danger: true });
+      if (!ok) return;
+      try { await api("POST", "/people/forget"); toast("All face data deleted."); pollSoon(); setTimeout(renderSettings, 300); } catch (e) { toast(e.message); }
+    } }, "Forget")));
+  card.append(h("p", { class: "sub" }, "Place names: GeoNames (CC BY 4.0). Map outlines: Natural Earth. Face models: YuNet (MIT) and SFace (Apache 2.0) from the OpenCV model zoo."));
+  return card;
+}
+
+function peopleBanner(st, box) {
+  const ps = st.people;
+  if (!ps || !ps.download) return;
+  if (ps.download.running && S.view !== "people") {
+    const dl = ps.download;
+    const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
+    box.append(h("div", { class: "banner info" },
+      h("span", { class: "grow" }, h("strong", {}, "Downloading the face models… "), `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`,
+        h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` }))),
+      h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/people/cancel"); pollSoon(); } }, "Cancel")));
+  }
+}
+
+function onPeopleState(prev, st) {
+  $("#nav-places").textContent = st.places?.items ? fmtNum(st.places.items) : "";
+  if (!prev) return;
+  const a = prev.people || {}, b = st.people || {};
+  const changed = a.enabled !== b.enabled || a.ready !== b.ready || a.download?.running !== b.download?.running ||
+    a.grouping !== b.grouping || (b.download?.running && Date.now() - (S.lastPeople || 0) > 1500) ||
+    (b.items_done !== a.items_done && Date.now() - (S.lastPeople || 0) > 5000);
+  if (S.view === "people" && changed) {
+    S.lastPeople = Date.now();
+    renderPeople();
+  }
+  if (S.view === "places" && prev.places?.items !== st.places?.items && Date.now() - (S.lastPlaces || 0) > 8000) {
+    S.lastPlaces = Date.now();
+    renderPlaces(true);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Places screen: an offline map (Natural Earth outlines) with your photos on it
+// ---------------------------------------------------------------------------
+let WORLD = null;          // { land: [Float32Array x,y,...], borders: [...] } in map units (0..256)
+let MAP = null;            // the live map, while the Places screen is open
+
+function project(lon, lat) {
+  const s = Math.sin(Math.max(-85, Math.min(85, lat)) * Math.PI / 180);
+  return [(lon + 180) / 360 * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
+}
+function unproject(x, y) {
+  const lon = x / 256 * 360 - 180;
+  const n = Math.PI - 2 * Math.PI * y / 256;
+  return [lon, 180 / Math.PI * Math.atan(Math.sinh(n))];
+}
+
+async function loadWorld() {
+  if (WORLD) return WORLD;
+  const res = await fetch("/ui/world.json");
+  const raw = await res.json();
+  const decode = (lines) => lines.map((enc) => {
+    const out = new Float32Array(enc.length);
+    let lon = 0, lat = 0;
+    for (let i = 0; i < enc.length; i += 2) {
+      if (i === 0) { lon = enc[0]; lat = enc[1]; } else { lon += enc[i]; lat += enc[i + 1]; }
+      const [x, y] = project(lon / 100, lat / 100);
+      out[i] = x; out[i + 1] = y;
+    }
+    return out;
+  });
+  WORLD = { land: decode(raw.land), borders: decode(raw.borders) };
+  return WORLD;
+}
+
+function stopMap() {
+  if (MAP) { MAP.ro.disconnect(); MAP = null; }
+}
+
+async function renderPlaces(keepView = false) {
+  const view = $("#view-places");
+  let r;
+  try { [r] = await Promise.all([api("GET", "/places"), loadWorld()]); } catch (e) { toast(e.message); return; }
+  if (S.view !== "places") return;
+  const old = keepView && MAP ? { scale: MAP.scale, ox: MAP.ox, oy: MAP.oy } : null;
+  stopMap();
+  view.innerHTML = "";
+  const total = r.countries.reduce((a, c) => a + c.count, 0);
+  const borrowed = r.points.filter((p) => p[3]).length;
+  view.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Places"),
+    h("p", {}, total
+      ? `${plural(total, "photo")} and videos in ${plural(r.countries.length, "country", "countries")}` +
+        (borrowed ? `, ${fmtNum(borrowed)} of them placed by a phone photo taken close in time.` : ".")
+      : "Photos with a location show up here."))));
+  if (!total) {
+    view.append(h("div", { class: "empty" }, h("h2", {}, "No places yet"),
+      h("p", {}, "Phones save where a photo was taken. Camera photos without GPS get the place of a phone photo taken within two hours. WhatsApp and most messengers remove the location.")));
+    return;
+  }
+  const canvas = h("canvas", { "aria-label": "Map of your photos. Click a group of photos to see them." });
+  const box = h("div", { class: "map-box" }, canvas,
+    h("div", { class: "map-tools" },
+      h("button", { type: "button", class: "btn", "aria-label": "Zoom in", onclick: () => zoomMap(2) }, "+"),
+      h("button", { type: "button", class: "btn", "aria-label": "Zoom out", onclick: () => zoomMap(0.5) }, "−"),
+      h("button", { type: "button", class: "btn", "aria-label": "Show all", title: "Show all", onclick: () => { fitMap(); drawMap(); } }, icon("map"))),
+    h("div", { class: "map-note" }, "Map: Natural Earth · places: GeoNames"));
+  const list = h("div", { class: "place-list", role: "list" });
+  for (const c of r.countries) {
+    list.append(h("button", { type: "button", class: "country", onclick: () => openPlace("country", c.cc, c.name, plural(c.count, "photo")) },
+      c.name, h("span", { class: "n" }, fmtNum(c.count))));
+    for (const t of c.towns.slice(0, 12)) {
+      list.append(h("button", { type: "button", class: "town", onclick: () => openPlace("place", t.id, t.name, [t.region, c.name].filter(Boolean).join(", ")) },
+        t.name, h("span", { class: "n" }, fmtNum(t.count))));
+    }
+    if (c.towns.length > 12) list.append(h("button", { type: "button", class: "town", onclick: () => openPlace("country", c.cc, c.name) }, `${c.towns.length - 12} more places…`));
+  }
+  view.append(h("div", { class: "places-layout" }, box, list));
+  MAP = { canvas, points: r.points, towns: r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name }))),
+    scale: 1, ox: 0, oy: 0, clusters: [], images: new Map(), ro: null };
+  MAP.points.forEach((p) => { const [x, y] = project(p[1], p[0]); p.x = x; p.y = y; });
+  if (old) Object.assign(MAP, old); else fitMap();
+  MAP.ro = new ResizeObserver(() => { if (!old && !MAP.sized) { fitMap(); MAP.sized = true; } drawMap(); });
+  MAP.ro.observe(box);
+  bindMap(canvas);
+}
+
+function fitMap() {
+  const m = MAP;
+  const W = m.canvas.clientWidth || 800, H = m.canvas.clientHeight || 500;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of m.points) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+  const span = Math.max(x1 - x0, (y1 - y0) * W / H, 0.05);
+  m.scale = Math.min(W / span * 0.8, 2 ** 15, Math.max(W / 256, H / 256) * 2 ** 14);
+  m.scale = Math.max(m.scale, Math.min(W, H) / 256);
+  m.ox = W / 2 - (x0 + x1) / 2 * m.scale;
+  m.oy = H / 2 - (y0 + y1) / 2 * m.scale;
+}
+
+function zoomMap(f, cx, cy) {
+  const m = MAP;
+  if (!m) return;
+  const W = m.canvas.clientWidth, H = m.canvas.clientHeight;
+  cx = cx ?? W / 2; cy = cy ?? H / 2;
+  const ns = Math.min(Math.max(m.scale * f, Math.min(W, H) / 256), 2 ** 16);
+  m.ox = cx - (cx - m.ox) * ns / m.scale;
+  m.oy = cy - (cy - m.oy) * ns / m.scale;
+  m.scale = ns;
+  drawMap();
+}
+
+function bindMap(canvas) {
+  let drag = null, moved = false;
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    zoomMap(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  canvas.addEventListener("pointerdown", (e) => {
+    drag = { x: e.clientX, y: e.clientY, ox: MAP.ox, oy: MAP.oy };
+    moved = false;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag) { hoverMap(e); return; }
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; canvas.classList.add("dragging"); }
+    MAP.ox = drag.ox + dx; MAP.oy = drag.oy + dy;
+    drawMap();
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    canvas.classList.remove("dragging");
+    const wasDrag = moved;
+    drag = null;
+    if (!wasDrag) clickMap(e);
+  });
+  canvas.addEventListener("dblclick", (e) => {
+    const r = canvas.getBoundingClientRect();
+    zoomMap(2, e.clientX - r.left, e.clientY - r.top);
+  });
+}
+
+function clusterAt(e) {
+  const r = MAP.canvas.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  return MAP.clusters.find((c) => Math.abs(c.sx - x) <= c.size / 2 + 2 && Math.abs(c.sy - y) <= c.size / 2 + 2);
+}
+
+function hoverMap(e) {
+  MAP.canvas.style.cursor = clusterAt(e) ? "pointer" : "";
+}
+
+function clickMap(e) {
+  const c = clusterAt(e);
+  if (!c) return;
+  const pad = 0.002;
+  const box = [c.s - pad, c.w - pad, c.n + pad, c.e + pad].map((v) => v.toFixed(5)).join(",");
+  // Name the group after the town nearest to its middle.
+  const mid = [(c.s + c.n) / 2, (c.w + c.e) / 2];
+  let best = null, bd = Infinity;
+  for (const t of MAP.towns) {
+    const d = (t.lat - mid[0]) ** 2 + ((t.lon - mid[1]) * Math.cos(mid[0] * Math.PI / 180)) ** 2;
+    if (d < bd) { bd = d; best = t; }
+  }
+  openPlace("area", box, best ? `Around ${best.name}` : "This area", `${plural(c.count, "photo")} on the map${best ? " · " + best.country : ""}`);
+}
+
+function drawMap() {
+  const m = MAP;
+  if (!m) return;
+  const c = m.canvas;
+  const dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#0B1218";
+  g.fillRect(0, 0, W, H);
+  const { scale, ox, oy } = m;
+  // Land, drawn once per horizontal copy that is on screen.
+  const copies = [];
+  for (let k = -1; k <= 1; k++) { const off = k * 256 * scale; if (ox + off < W && ox + off + 256 * scale > 0) copies.push(off); }
+  const path = (lines, close) => {
+    g.beginPath();
+    for (const off of copies) {
+      for (const L of lines) {
+        g.moveTo(L[0] * scale + ox + off, L[1] * scale + oy);
+        for (let i = 2; i < L.length; i += 2) g.lineTo(L[i] * scale + ox + off, L[i + 1] * scale + oy);
+        if (close) g.closePath();
+      }
+    }
+  };
+  path(WORLD.land, true);
+  g.fillStyle = "#1C2027";
+  g.fill("evenodd");
+  g.strokeStyle = "#2C323D";
+  g.lineWidth = 1;
+  g.stroke();
+  path(WORLD.borders, false);
+  g.strokeStyle = "#3A414E";
+  g.setLineDash([3, 3]);
+  g.stroke();
+  g.setLineDash([]);
+  // Your photos, grouped into squares that don't overlap.
+  const cell = 64;
+  const groups = new Map();
+  for (const p of m.points) {
+    const sx = p.x * scale + ox, sy = p.y * scale + oy;
+    if (sx < -cell || sy < -cell || sx > W + cell || sy > H + cell) continue;
+    const key = Math.floor(sx / cell) + ":" + Math.floor(sy / cell);
+    let gr = groups.get(key);
+    if (!gr) { gr = { count: 0, x: 0, y: 0, id: p[2], s: 90, n: -90, w: 180, e: -180 }; groups.set(key, gr); }
+    gr.count++; gr.x += sx; gr.y += sy;
+    gr.s = Math.min(gr.s, p[0]); gr.n = Math.max(gr.n, p[0]); gr.w = Math.min(gr.w, p[1]); gr.e = Math.max(gr.e, p[1]);
+  }
+  m.clusters = [...groups.values()].map((gr) => ({ ...gr, sx: gr.x / gr.count, sy: gr.y / gr.count,
+    size: gr.count > 1 ? Math.min(58, 40 + Math.log2(gr.count) * 3) : 40 }));
+  m.clusters.sort((a, b) => a.count - b.count);
+  for (const cl of m.clusters) {
+    const s = cl.size, x = cl.sx - s / 2, y = cl.sy - s / 2;
+    g.save();
+    g.shadowColor = "rgba(0,0,0,.5)"; g.shadowBlur = 8; g.shadowOffsetY = 2;
+    g.fillStyle = "#F3F4F7";
+    roundRect(g, x - 2, y - 2, s + 4, s + 4, 9);
+    g.fill();
+    g.restore();
+    const img = mapImage(cl.id);
+    g.save();
+    roundRect(g, x, y, s, s, 7);
+    g.clip();
+    if (img.complete && img.naturalWidth) {
+      const k = Math.max(s / img.naturalWidth, s / img.naturalHeight);
+      const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
+      g.drawImage(img, cl.sx - iw / 2, cl.sy - ih / 2, iw, ih);
+    } else {
+      g.fillStyle = "#2A2F39";
+      g.fillRect(x, y, s, s);
+    }
+    g.restore();
+    if (cl.count > 1) {
+      const label = cl.count > 999 ? `${Math.round(cl.count / 100) / 10}k` : String(cl.count);
+      g.font = "600 12px Segoe UI, system-ui, sans-serif";
+      const tw = g.measureText(label).width + 12;
+      g.fillStyle = "#F5A524";
+      roundRect(g, x + s - tw + 6, y - 8, tw, 20, 10);
+      g.fill();
+      g.fillStyle = "#1A1206";
+      g.textBaseline = "middle";
+      g.fillText(label, x + s - tw + 12, y + 2);
+    }
+  }
+}
+
+function mapImage(id) {
+  let img = MAP.images.get(id);
+  if (!img) {
+    img = new Image();
+    img.onload = () => { if (MAP) requestAnimationFrame(drawMap); };
+    img.src = thumbUrl(id);
+    MAP.images.set(id, img);
+  }
+  return img;
+}
+
+function roundRect(g, x, y, w, hh, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + hh, r);
+  g.arcTo(x + w, y + hh, x, y + hh, r);
+  g.arcTo(x, y + hh, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}

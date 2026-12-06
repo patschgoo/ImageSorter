@@ -35,6 +35,8 @@ class ModelFile:
     path: str        # path in the repository
     size: int
     sha256: str
+    repo: str | None = None       # when it comes from another repository than the model's
+    revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +68,7 @@ class ModelSpec:
         return self.cos_for(2e-4)
 
     def url(self, f: ModelFile) -> str:
-        return f"{HF}/{self.repo}/resolve/{self.revision}/{f.path}"
+        return f"{HF}/{f.repo or self.repo}/resolve/{f.revision or self.revision}/{f.path}"
 
 
 _TOKENIZER = ModelFile(

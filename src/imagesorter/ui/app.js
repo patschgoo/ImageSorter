@@ -46,6 +46,7 @@ function icon(name) {
     right: '<path d="m9 5 7 7-7 7"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+    pin: '<path d="M12 21s-6.5-6.1-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.9 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.4"/>',
     open: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     similar: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M15 3h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4"/>',
@@ -181,7 +182,9 @@ const hasNative = () => !!(window.pywebview && window.pywebview.api);
 // ---------------------------------------------------------------------------
 const S = {
   view: "library",
-  filters: { q: "", kind: "", source: "", year: "" },
+  filters: { q: "", kind: "", source: "", year: "", person: "", place: "", country: "", bbox: "" },
+  scope: null,    // { kind: "person" | "place" | "country" | "area", ... } while showing one person or place
+  names: [],      // people and places the search text was taken to mean
   similar: null,  // { id, t, thumb, kind } while showing "similar to"
   mode: "timeline", weak: false,
   items: [], total: 0, done: false, reqId: 0, inflight: null,
@@ -192,18 +195,26 @@ const S = {
 // Navigation
 // ---------------------------------------------------------------------------
 function showView(view) {
-  if (!["library", "folders", "settings"].includes(view)) view = "library";
+  const VIEWS = ["library", "people", "places", "folders", "settings"];
+  if (!VIEWS.includes(view)) view = "library";
+  if (view !== "places" && S.view === "places") stopMap();
   S.view = view;
-  for (const v of ["library", "folders", "settings"]) $(`#view-${v}`).hidden = v !== view;
+  for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   document.querySelectorAll(".nav-item").forEach((b) => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
   $("#main").scrollTop = 0;
   if (view === "folders") renderFolders();
   if (view === "settings") renderSettings();
+  if (view === "people") renderPeople();
+  if (view === "places") renderPlaces();
   if (view === "library" && !S.items.length) loadMore(true);
 }
 
-document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => {
+  // The sidebar's Library always means everything: leave a person or place opened before.
+  if (b.dataset.view === "library" && S.scope) leaveScope();
+  showView(b.dataset.view);
+}));
 
 // ---------------------------------------------------------------------------
 // Library
@@ -317,6 +328,7 @@ async function loadMore(reset = false, { limit = 240, keepScroll = false } = {})
   if (reset) {
     S.mode = data.mode || "timeline";
     S.weak = !!data.weak;
+    S.names = data.names || [];
     const top = $("#main").scrollTop;
     grid.innerHTML = "";
     lastMonth = null;
@@ -354,7 +366,7 @@ grid.addEventListener("click", (e) => {
 
 function renderResultLine() {
   const f = S.filters;
-  const filtered = f.q || f.kind || f.source || f.year || S.similar;
+  const filtered = f.q || f.kind || f.source || f.year || S.similar || f.person || f.place || f.country || f.bbox;
   const line = $("#result-line");
   line.innerHTML = "";
   if (S.similar) {
@@ -365,15 +377,18 @@ function renderResultLine() {
       S.weak ? " Nothing looks very close, showing the most alike" : ` ${plural(S.total, "result")}`);
     return;
   }
+  const understood = S.names.length ? h("span", { class: "names-line" }, S.names.map((n) => h("span", { class: "name-tag" }, n.name))) : null;
   if (S.mode === "ranked" && f.q) {
     line.append(S.weak
       ? `No clear matches for “${f.q}”, showing the closest`
       : `${plural(S.total, "match", "matches")} for “${f.q}”, best first`);
+    if (understood) line.append(" · ", understood);
     line.append(" · ", h("button", { type: "button", class: "link", onclick: clearFilters }, "Clear"));
     return;
   }
   if (!S.total && !filtered) return;
   line.append(filtered ? `${plural(S.total, "result")}` : `${plural(S.total, "item")}`);
+  if (understood) line.append(" · ", understood);
   if (filtered) {
     line.append(" · ");
     line.append(h("button", { type: "button", class: "link", onclick: clearFilters }, "Clear filters"));
@@ -397,7 +412,7 @@ function renderLibraryEmpty() {
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing similar found"),
       h("p", {}, "Smart search may still be looking at your pictures. Try again later."),
       h("button", { type: "button", class: "btn", onclick: clearSimilar }, "Back to all")));
-  } else if (f.q || f.kind || f.source || f.year) {
+  } else if (f.q || f.kind || f.source || f.year || f.person || f.place || f.country || f.bbox) {
     const ss = st?.search;
     const learning = ss && ss.ready && ss.items_done < ss.items_total;
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing matches"),
@@ -431,8 +446,10 @@ function findSimilar(it, t) {
 }
 
 function clearFilters() {
-  S.filters = { q: "", kind: "", source: "", year: "" };
+  S.filters = { q: "", kind: "", source: "", year: "", person: "", place: "", country: "", bbox: "" };
   S.similar = null;
+  S.scope = null;
+  renderScope();
   $("#q").value = "";
   syncFilterUi();
   loadMore(true);
@@ -586,13 +603,16 @@ function renderPanel(panel, it, d) {
   if (d.kind === "video") add("Length", fmtDuration(d.duration));
   add("Camera", [d.make, d.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 "));
   add("From", sourceLabel(d.source));
-  if (d.gps) {
+  if (d.place && d.place.city) {
+    add("Place", placeText(d, it));
+  } else if (d.gps) {
     add("Place", h("span", {}, `${d.gps.lat.toFixed(5)}, ${d.gps.lon.toFixed(5)} `,
       h("button", { type: "button", class: "link", onclick: () => mediaAction(it.id, "map") }, "Show on map")));
   } else {
     add("Place", MESSAGING.has(d.source) ? `None saved. ${sourceLabel(d.source)} removes the location from photos.` : "None saved in the file");
   }
   panel.append(h("dl", {}, rows));
+  if (d.faces && d.faces.length) panel.append(peopleInPanel(d, it, panel));
 
   if (S.state?.search?.ready) {
     panel.append(h("div", { class: "row", style: "display:flex;gap:8px;flex-wrap:wrap" },
@@ -760,6 +780,7 @@ async function renderSettings() {
     toggle("honor_nomedia", "Skip hidden Android folders", "Folders with a .nomedia file (app caches, WhatsApp “Private”) are skipped, like the phone gallery does."),
     toggle("skip_cloud_only", "Skip cloud-only files", "OneDrive and Dropbox files that are not downloaded are skipped, so nothing is downloaded by accident.")));
   view.append(renderSearchSettings(st, toggle));
+  view.append(renderPeopleSettings(st));
   view.append(h("div", { class: "card" }, h("h2", {}, "Helper programs"),
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "ExifTool"),
       h("span", {}, "Reads dates, places and cameras from your files."),
@@ -905,6 +926,7 @@ function renderBanner(st) {
       h("button", { type: "button", class: "btn primary small", onclick: () => useModel(m.id) }, "Turn on"),
       h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/search/dismiss"); pollSoon(); } }, "Not now")));
   }
+  peopleBanner(st, box);
   const problems = st.indexer.problems || [];
   if (problems.length && !st.indexer.running && sessionStorage.getItem("hideProblems") !== String(st.indexer.finished_at)) {
     const list = h("ul", { hidden: true }, problems.slice(0, 12).map((p) => h("li", {}, p)));
@@ -923,7 +945,7 @@ async function poll() {
   try {
     onState(await api("GET", "/state"));
   } catch { /* server restarting or closing */ }
-  const busy = S.state?.indexer.running || S.state?.search?.download.running;
+  const busy = S.state?.indexer.running || S.state?.search?.download.running || S.state?.people?.download.running;
   pollTimer = setTimeout(poll, busy ? 1000 : 3000);
 }
 
@@ -945,6 +967,7 @@ function onState(st) {
     renderSettings();
   }
   $("#nav-count").textContent = st.library.media ? fmtNum(st.library.media) : "";
+  onPeopleState(prev, st);
   const changed = !prev || prev.indexer.phase !== st.indexer.phase || prev.indexer.running !== st.indexer.running ||
     prev.library.roots !== st.library.roots;
   if (changed) {

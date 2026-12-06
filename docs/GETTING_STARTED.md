@@ -72,13 +72,34 @@ them; the viewer shows the text with a **Copy** button. To add a language: Windo
 Time & language → Language & region → add the language (with its basic typing / text
 recognition feature).
 
+**People.** Click **People** and **Turn on**. It downloads two small face models once (39 MB),
+then a step called *Finding faces* looks at every photo and at a few moments of every video, and
+groups the faces into people. Nothing leaves your PC. Then:
+
+- Click a person to see all their photos, and type a name at the top. **Same person as...**
+  merges two groups that are one person; **Hide** keeps someone out of the People screen.
+- In the viewer, *People in this photo* lists everyone found. Click a name to see that person,
+  **Who is this?** to name a face, or **×** to say it is not that person. Your corrections are
+  kept when new photos come in.
+- Search with names: `Anna`, `Anna beach`, `Anna Tom` (photos with both).
+- **Settings → People** turns it off again or forgets every face and name.
+
+**Places.** Photos with GPS (most phone photos) get the name of their town and country, from a
+list of towns built into the app, so nothing is looked up online. Photos from a camera without GPS
+take the place of a phone photo taken within two hours; the viewer marks those as *Probably*.
+WhatsApp and Telegram remove the location, so their photos have none. The **Places** screen
+shows a world map with your photos (scroll or use + and − to zoom, drag to move, click a group of
+photos to see them) and a list of countries and towns. Search for places by name: `Lisbon`,
+`Lissabon`, `Portugal`, or with other words: `beach Lisbon`.
+
 **Viewer.** Click a picture or video. On the right you see the date and *where the date came from*
-(the camera, the file name, ...), the camera, the size and length, the place with **Show on map**,
+(the camera, the file name, ...), the camera, the size and length, the place (click the town to see all photos from there; **Show on map** for files with their own GPS), the people in it,
 and every copy of the file. **Open** opens it in your usual photo app, **Show in Explorer** shows
 the file. Keys: ← and → for previous and next, Esc to close.
 
 **Show on map** opens OpenStreetMap in your browser with the photo's coordinates. That is the only
-time anything leaves your PC, and only when you click it.
+time anything about a photo leaves your PC, and only when you click it. The map on the Places
+screen is drawn by the app itself, without the internet.
 
 **Folders** lists your folders, how many files each has, and whether its drive is connected.
 Removing a folder only removes it from ImageSorter; your files are not touched.
@@ -105,7 +126,7 @@ where ExifTool is, and smart search:
 - **Where the index lives:** `%LOCALAPPDATA%\ImageSorter` (paste that into the Explorer address
   bar). Previews take roughly 20–40 KB per photo or video, smart search about 1.5 KB per photo
   plus the model in `models`. To start over, close the app and delete that folder.
-- **Smart search downloads** come from Hugging Face (huggingface.co), once. Nothing about your
+- **Smart search and face model downloads** come from Hugging Face (huggingface.co), once. Nothing about your
   photos is sent anywhere: the pictures and your searches are processed on this PC.
 - **Index on another drive** (for example a fast SSD): set the environment variable
   `IMAGESORTER_HOME` to a folder there, or start the app with

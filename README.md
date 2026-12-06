@@ -10,6 +10,7 @@ WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
 
 - Try it: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)
 - Research, component choices and build plan: [docs/RESEARCH.md](docs/RESEARCH.md)
+- Feature map (what is built, what comes next): https://claude.ai/artifact/W6PYxkQqXWZkRTiV7pyeJo
 - Clickable mockups (private design canvas): https://claude.ai/artifact/Q8M95T2gH6GMjm1GJGBoXa
 
 ## Status
@@ -44,6 +45,19 @@ Under it, **milestone 1 (skeleton)**:
 - A new indexing step, "Understanding pictures", runs in the background with the others and can be
   paused and resumed like them
 
+**Milestone 5 (people and places)** came next, ahead of audio:
+
+- **People** (turn on once; downloads 39 MB of face models): faces in photos and videos are found
+  and grouped into people on this PC (YuNet and SFace via ONNX Runtime, on the processor). Give a
+  person a name, merge two groups that are the same person, or remove a wrong face in the viewer;
+  corrections are kept when new photos arrive. Search by name: `Anna`, `Anna beach`
+- **Places** without the internet: every photo with GPS gets its town and country from a list of
+  162,000 towns that ships with the app (GeoNames). Camera photos without GPS borrow the place of
+  a phone photo taken within two hours. Search `Lisbon`, `Lissabon` or `Portugal`, or browse the
+  **Places** screen: a world map with photo clusters (Natural Earth, drawn offline) and a list of
+  countries and towns
+- Names and places combine with the rest of a search: `Anna in Lisbon`, `dog Munich`
+
 Next: milestone 3, audio (search what is said and heard in videos); see
 [docs/RESEARCH.md](docs/RESEARCH.md), section 10.
 
@@ -58,5 +72,6 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1   # build I
 
 Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-test
 (`ImageSorter.exe --check --smart`: indexes a sample photo, video and screenshot, reads the text in
-the screenshot, runs smart search with the real model and opens the window) and offers the app as
+the screenshot, looks up a town, runs smart search and face finding with the real models and opens
+the window) and offers the app as
 a download.

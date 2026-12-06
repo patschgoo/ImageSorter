@@ -26,6 +26,7 @@ PHASE_LABELS = {
     "thumbs": "Making previews",
     "visual": "Understanding pictures",
     "text": "Reading text in pictures",
+    "faces": "Finding faces",
 }
 
 
@@ -148,16 +149,22 @@ class Indexer:
                         continue
                 total = reachable_pending(conn, stage)
                 self._set(phase=stage.name, done=0, failed=0, total=total)
-                if not total:
-                    continue
+                if total:
 
-                def progress(st, rs) -> None:
-                    self._set(done=rs.done + rs.failed, failed=rs.failed)
-                    if self._stop.is_set():
-                        raise Stopped
+                    def progress(st, rs) -> None:
+                        self._set(done=rs.done + rs.failed, failed=rs.failed)
+                        if self._stop.is_set():
+                            raise Stopped
 
-                rs = jobs.run_stage(conn, stage, progress=progress)
-                summary[stage.name] = {"done": rs.done, "failed": rs.failed}
+                    rs = jobs.run_stage(conn, stage, progress=progress)
+                    summary[stage.name] = {"done": rs.done, "failed": rs.failed}
+                if stage.after and not self._stop.is_set():
+                    self._set(phase=stage.name + "_after", label=stage.after_title or stage.title, done=0, total=0)
+                    try:
+                        stage.after(conn)
+                    except Exception as e:  # noqa: BLE001 - shown in the app, indexing goes on
+                        log.exception("%s failed", stage.after_title)
+                        problems.append(f"{stage.after_title or stage.name}: {e}")
             self._set(skipped_steps=skipped)
         except Stopped:
             summary["stopped"] = True

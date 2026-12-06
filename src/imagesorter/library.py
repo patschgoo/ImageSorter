@@ -47,16 +47,54 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     elif re.fullmatch(r"\d{4}", year or ""):
         where.append("substr(m.taken_sort,1,4)=?")
         args.append(year)
+    for pid in _ids(q.get("person")):
+        where.append("m.content_id IN (SELECT content_id FROM faces WHERE person_id=?)")
+        args.append(pid)
+    for gid in _ids(q.get("place")):
+        where.append("m.content_id IN (SELECT content_id FROM media_place WHERE place_id=?)")
+        args.append(gid)
+    countries = q.get("country") or []
+    for cc in [countries] if isinstance(countries, str) else countries:
+        if re.fullmatch(r"[A-Z]{2}", cc or ""):
+            where.append("m.content_id IN (SELECT content_id FROM media_place WHERE cc=?)")
+            args.append(cc)
+    box = q.get("bbox")
+    if box:
+        try:
+            s_, w_, n_, e_ = (float(v) for v in str(box).split(","))
+        except ValueError:
+            s_ = None
+        if s_ is not None:
+            where.append("m.content_id IN (SELECT content_id FROM media_place WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?)")
+            args += [s_, n_, w_, e_]
     for term in terms or []:
         p = like(term)
         where.append(
             "(EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.rel_path LIKE ? ESCAPE '\\')"
             " OR m.make LIKE ? ESCAPE '\\' OR m.model LIKE ? ESCAPE '\\' OR m.source_app LIKE ? ESCAPE '\\'"
             " OR m.taken_sort LIKE ? ESCAPE '\\'"
-            " OR m.content_id IN (SELECT content_id FROM media_text WHERE media_text MATCH ?))"
+            " OR m.content_id IN (SELECT content_id FROM media_text WHERE media_text MATCH ?)"
+            " OR m.content_id IN (SELECT fc.content_id FROM faces fc JOIN persons ps USING (person_id)"
+            "  WHERE ps.name LIKE ? ESCAPE '\\')"
+            " OR m.content_id IN (SELECT content_id FROM media_place"
+            "  WHERE city LIKE ? ESCAPE '\\' OR region LIKE ? ESCAPE '\\' OR country LIKE ? ESCAPE '\\'))"
         )
-        args += [p] * 5 + [fts_term(term)]
+        args += [p] * 5 + [fts_term(term)] + [p] * 4
     return " AND ".join(where), args
+
+
+def _ids(value) -> list[int]:
+    """Ids from a query value: '12', 12, or a list of them."""
+    if value in (None, ""):
+        return []
+    items = value if isinstance(value, (list, tuple)) else [value]
+    out = []
+    for v in items:
+        try:
+            out.append(int(v))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 TILE_COLUMNS = """

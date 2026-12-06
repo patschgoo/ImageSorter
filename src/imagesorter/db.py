@@ -11,7 +11,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -108,6 +108,51 @@ CREATE TABLE IF NOT EXISTS vectors (
 CREATE VIRTUAL TABLE IF NOT EXISTS media_text USING fts5(
     content_id UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
 );
+
+-- People: faces found in photos and video frames, grouped into persons.
+CREATE TABLE IF NOT EXISTS faces (
+    face_id     INTEGER PRIMARY KEY,
+    content_id  TEXT NOT NULL,
+    t           REAL NOT NULL DEFAULT -1,  -- second in a video, -1 for photos
+    x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,  -- share of the picture's size
+    score       REAL NOT NULL,
+    vec         BLOB NOT NULL,           -- float16, normalized (SFace)
+    person_id   INTEGER,
+    locked      INTEGER NOT NULL DEFAULT 0,  -- 1: the user put this face with this person
+    created_at  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS faces_media ON faces(content_id);
+CREATE INDEX IF NOT EXISTS faces_person ON faces(person_id);
+
+CREATE TABLE IF NOT EXISTS persons (
+    person_id   INTEGER PRIMARY KEY,
+    name        TEXT,
+    hidden      INTEGER NOT NULL DEFAULT 0,
+    created_at  REAL NOT NULL
+);
+
+-- "This is not Anna": never put this face with this person again.
+CREATE TABLE IF NOT EXISTS face_rejects (
+    face_id     INTEGER NOT NULL,
+    person_id   INTEGER NOT NULL,
+    PRIMARY KEY (face_id, person_id)
+);
+
+-- Places: where each item was taken, from its own GPS or borrowed from a phone photo near in time.
+CREATE TABLE IF NOT EXISTS media_place (
+    content_id  TEXT PRIMARY KEY,
+    lat         REAL NOT NULL,
+    lon         REAL NOT NULL,
+    how         TEXT NOT NULL,           -- gps | nearby (borrowed, gap_min minutes away)
+    gap_min     REAL,
+    place_id    INTEGER,                 -- GeoNames id of the nearest town
+    city        TEXT,
+    region      TEXT,
+    country     TEXT,
+    cc          TEXT                     -- ISO country code
+);
+CREATE INDEX IF NOT EXISTS media_place_city ON media_place(place_id);
+CREATE INDEX IF NOT EXISTS media_place_cc ON media_place(cc);
 """
 
 

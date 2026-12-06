@@ -16,6 +16,14 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         <span>Library</span><span class="nav-count" id="nav-count"></span>
       </button>
+      <button type="button" class="nav-item" data-view="people">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c2.6-.4 4.6 1.2 5 4.3"/></svg>
+        <span>People</span><span class="nav-count" id="nav-people"></span>
+      </button>
+      <button type="button" class="nav-item" data-view="places">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.9 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.4"/></svg>
+        <span>Places</span><span class="nav-count" id="nav-places"></span>
+      </button>
       <button type="button" class="nav-item" data-view="folders">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
         <span>Folders</span>
@@ -48,6 +56,7 @@
           <select id="year"></select>
         </label>
       </header>
+      <div class="scope" id="scope" hidden></div>
       <div class="chips" id="sources" role="group" aria-label="Where it came from"></div>
       <div class="result-line" id="result-line"></div>
       <div id="library-empty"></div>
@@ -55,6 +64,8 @@
       <div id="sentinel" class="sentinel" aria-hidden="true"></div>
     </section>
 
+    <section class="view" id="view-people" aria-label="People" hidden></section>
+    <section class="view" id="view-places" aria-label="Places" hidden></section>
     <section class="view" id="view-folders" aria-label="Folders" hidden></section>
     <section class="view" id="view-settings" aria-label="Settings" hidden></section>
   </main>
@@ -64,5 +75,6 @@
 <div class="dialog-backdrop" id="dialog" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="/ui/app.js"></script>
+<script src="/ui/people.js"></script>
 </body>
 </html>

@@ -3,8 +3,10 @@
 Used by the Windows build on GitHub Actions to prove that the packaged exe
 works: the page loads, ExifTool and FFmpeg run, and a small sample folder
 (a photo, a video and a picture with text) gets indexed with dates, previews
-and the text in the picture. With --smart it also downloads the search model
-(or uses IMAGESORTER_MODELS) and checks that smart search finds things.
+and the text in the picture, and the bundled place names and world map load.
+With --smart it also downloads the search and face models (or uses
+IMAGESORTER_MODELS), checks that smart search finds things and that a face is
+found in a sample portrait.
 The result is written to check.json in the data folder.
 """
 
@@ -203,8 +205,10 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
                 detail = client.get(f"/api/media/{photo['id']}")
                 rep.add("camera name", detail.get("model") == "Self-check camera", str(detail.get("model")))
         _check_text(rep, server, client, snap, frozen)
+        _check_places(rep, client)
         if smart:
             _check_smart(rep, server, client, data_dir, timeout, photo["id"] if photo else None)
+            _check_faces(rep, server, client, data_dir, timeout)
     except Exception as e:  # noqa: BLE001
         log.exception("self-check failed")
         rep.add("sample folder", False, repr(e))
@@ -325,3 +329,65 @@ def _check_smart(rep: Report, server, client: _Client, data_dir: Path, timeout: 
     rep.add("smart search", found.get("mode") == "ranked" and bool(items) and items[0]["kind"] == "photo"
             and items[0]["id"] == photo_id,
             json.dumps([{k: i.get(k) for k in ("kind", "score", "why")} for i in items[:3]]))
+
+
+def _check_places(rep: Report, client: _Client) -> None:
+    """Place names: the bundled town list loads and finds a town; the world map is there."""
+    from imagesorter import places
+
+    try:
+        started = time.time()
+        gaz = places.gazetteer()
+        town = gaz.nearest(48.137, 11.575)
+        rep.add("place names", town is not None and town.cc == "DE" and "München" in (town.name, *town.other),
+                f"{len(gaz.places)} towns loaded in {time.time() - started:.1f} s; 48.137,11.575 is "
+                f"{town.name if town else None}, {gaz.country_name(town.cc) if town else None}")
+    except Exception as e:  # noqa: BLE001
+        rep.add("place names", False, repr(e))
+    try:
+        world = client.get("/ui/world.json")
+        rep.add("world map", bool(world.get("land")) and bool(world.get("borders")),
+                f"{len(world.get('land', []))} land shapes, {len(world.get('borders', []))} borders")
+    except Exception as e:  # noqa: BLE001
+        rep.add("world map", False, repr(e))
+
+
+def _check_faces(rep: Report, server, client: _Client, data_dir: Path, timeout: float) -> None:
+    """People: download the face models, find the face in the sample portrait, run the faces step."""
+    from PIL import Image
+
+    from imagesorter.ai import faces as ai_faces
+    from imagesorter.ai import models as ai_models
+
+    spec = ai_faces.FACES
+    started = time.time()
+    try:
+        if not ai_models.is_ready(data_dir, spec):
+            ai_models.Downloader(data_dir).download(spec)
+        rep.add("face models", ai_models.is_ready(data_dir, spec),
+                f"{spec.id} in {ai_models.model_dir(data_dir, spec)} ({time.time() - started:.0f} s)")
+    except Exception as e:  # noqa: BLE001
+        rep.add("face models", False, f"download failed: {e!r}")
+        return
+    try:
+        model = ai_faces.get_model(ai_models.model_dir(data_dir, spec))
+        with Image.open(Path(__file__).parent / "data" / "sample_face.jpg") as im:
+            img = im.convert("RGB")
+        started = time.time()
+        found = model.detect(img)
+        vecs = model.vectors(img, found)
+        took = time.time() - started
+        ok = len(found) == 1 and vecs.shape == (1, 128) and found[0].score > 0.9
+        rep.add("finding faces", ok, f"{len(found)} face(s) in the sample portrait in {took * 1000:.0f} ms; "
+                f"scores {[round(f.score, 3) for f in found]}")
+    except Exception as e:  # noqa: BLE001
+        rep.add("finding faces", False, repr(e))
+        return
+    status, body = client.post("/api/people/enable", {"on": True})
+    if not rep.add("turn on people", status == 200 and body.get("status") == "on", json.dumps(body)):
+        return
+    snap = _wait_idle(server, timeout)
+    state = client.get("/api/people")
+    rep.add("faces step", state["items_done"] == state["items_total"] > 0 and not snap["problems"],
+            f"{state['items_done']} of {state['items_total']} looked at, {state['faces']} faces; "
+            f"{snap['problems'][:3]} {_step_errors(server, 'faces')}")

@@ -4,9 +4,10 @@ Research notes and a recommended design for a semantic photo and video indexer, 
 pipeline in the reference video, built for **one Windows PC**. An **Android phone** is the
 companion, and a **NAS is an optional future step**.
 
-Status (December 2026): **milestones 1, 1.5 and 2 are built**: scanner, index, job queue, metadata,
-the Windows app, and smart search with text in pictures (see [GETTING_STARTED.md](GETTING_STARTED.md)
-and section 10.1 for what milestone 2 uses and why). Everything from milestone 3 on is still design.
+Status (December 2026): **milestones 1, 1.5, 2 and 5 are built**: scanner, index, job queue,
+metadata, the Windows app, smart search with text in pictures, and people and places (see
+[GETTING_STARTED.md](GETTING_STARTED.md), section 10.1 for milestone 2 and 10.2 for milestone 5).
+Milestones 3, 4, 6 and 7 are still design.
 VRAM figures and throughput numbers are estimates. Measure them on a ~10 GB sample folder first.
 
 **Built for anyone, not one PC.** The target machine below is the first one it must run well on.
@@ -380,7 +381,7 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | 2. Smart search (**built**) | SigLIP 2 (ONNX Runtime, DirectML or CPU), video keyframes every 2 s, Windows OCR into FTS5, hybrid ranking, find similar, model download in the app (10.1). RAM++ tags and two-pass sampling moved to milestone 4 | "Running in the forest" returns the right seconds |
 | 3. Audio | Whisper, PANNs/BEATs, CLAP; speech and sound search | "My boot is full of water" finds the clip |
 | 4. Understanding | Qwen3.5-9B clip summaries (JSON), RAM++ tags, two-pass sampling, model-swapping scheduler | Long, specific queries work; VRAM never overflows |
-| 5. People + places | Faces with full-res re-read; GPS matching with clock-offset fix; map | People and Places screens |
+| 5. People + places (**built**) | Faces (YuNet + SFace, ONNX Runtime on the CPU) grouped into people with corrections that stick; offline town names (GeoNames); camera files borrow the phone's place; offline world map (10.2). Clock-offset fix and full-res re-read later | People and Places screens |
 | 6. MCP + Ask | MCP server with privacy switches; local agent mode | The boot example works from Claude Desktop |
 | 7. Phone | Syncthing folder, GPS log import, PWA over Tailscale | Search from the phone away from home |
 | Later | NAS: move drives, index folder and search service | PC can sleep; search works 24/7 |
@@ -439,6 +440,46 @@ matter on a real library (speed on a 3060 Ti, recall on your own photos) still n
   sqlite-vec stays an option if libraries get much bigger.
 - **Not yet**: RAM++ tags (zero-shot tags from the SigLIP vectors are the cheaper first step),
   OCR on video frames, re-ranking.
+
+### 10.2 Milestone 5 as built, and where it differs from the plan
+
+Built before audio because it needs no graphics card and little download, and because "photos of
+Anna in Lisbon" is what most people search for. Measured on NASA crew photos (public domain) and a
+demo library with GPS (December 2026).
+
+- **Faces: YuNet (detector, MIT) and SFace (recognizer, Apache-2.0)** from the OpenCV Zoo, run
+  with ONNX Runtime on the CPU (2 threads, so it shares the processor with the other steps). 39 MB
+  together, pinned and checked like the search model. InsightFace's models were not used: their
+  licence does not allow commercial use, and the app should stay shareable.
+  - Our own pre- and post-processing (no OpenCV dependency): YuNet's outputs decoded and filtered
+    with NMS, the face aligned to the ArcFace 5-point template with a similarity transform. Boxes
+    match OpenCV's `FaceDetectorYN` within about 1 px; vectors agree with `FaceRecognizerSF` at
+    cosine 0.97 to 0.999.
+  - Photos are read at up to 1600 px, videos at 6 moments at up to 1280 px; faces under 36 px are
+    skipped, at most 40 per picture. In a video the same person counts once.
+  - Measured: the same person 0.53 to 0.95 cosine, different people at most 0.38.
+- **Grouping**: link faces whose cosine is at least 0.55 (to any of their 30 nearest), then merge
+  groups whose centres are at least 0.50 alike. A person needs at least 2 faces; single faces stay
+  under "Seen once". Grouping runs again after each faces step, and people keep their number (and
+  name) by a vote of their faces. A face the user moved is locked; "not this person" is
+  remembered. Hidden people stay out of the People screen.
+- **Not yet**: re-reading a full-resolution frame when a face is small or blurred, a graphics card
+  for faces (2 processor threads did about 14 photos a second in the test, not counting reading
+  the files, which is enough), and face search by example.
+- **Places: GeoNames cities1000** (CC BY 4.0, 162,000 towns, 3.8 MB compressed) shipped with the
+  app; country names in 10 languages from CLDR, and other-language names of cities over 100,000
+  people (so `München` and `Lissabon` work). Nearest town by a 1° grid, a bigger town wins when it
+  is about as near (within 1.5 × the distance + 2 km), nothing beyond 60 km (sea).
+- **Borrowing**: a camera file without GPS but with a real capture time takes the place of the
+  nearest phone photo in time, within 2 hours, compared in local wall-clock time (both clocks
+  show local time). Messaging-app files and screenshots never borrow: their dates are when they
+  were sent or saved. The viewer says "Probably" and how many minutes apart. The camera clock
+  offset fix from 6.4 is still to do.
+- **Search**: names of people and places in the library are taken out of the search text and
+  become filters; the rest goes to SigLIP as before. A search of only names lists newest first.
+- **Map**: Natural Earth 1:50m land and borders (public domain, 454 KB) drawn on a canvas with
+  Web Mercator; photos cluster on a 64-pixel grid. No map tiles, no internet. "Show on map"
+  (OpenStreetMap in the browser) is still offered for files with their own GPS.
 
 ---
 

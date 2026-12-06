@@ -49,6 +49,10 @@ class Stage:
     lane: str = "cpu"     # cpu | gpu: GPU stages run one at a time (8 GB card)
     title: str = ""
     check: Callable[[sqlite3.Connection], None] | None = None  # raises if a tool or model is missing
+    # Library-wide work after the step (group faces into people, work out places);
+    # it decides itself whether anything changed. Runs even when the step had nothing to do.
+    after: Callable[[sqlite3.Connection], None] | None = None
+    after_title: str = ""
 
 
 _registry: dict[str, Stage] | None = None

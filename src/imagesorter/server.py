@@ -25,7 +25,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from imagesorter import __version__, library, tools
+from imagesorter import __version__, library, people, places, tools
+from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
 from imagesorter.db import connect, get_setting, set_setting, setting_bool, transaction
@@ -33,7 +34,8 @@ from imagesorter.imaging import BROWSER_IMAGE_EXTS, open_photo, save_webp, video
 from imagesorter.indexer import Indexer
 from imagesorter.paths import IS_WINDOWS, join_rel, long_path, rel_key
 from imagesorter.scanner import add_root, remove_root
-from imagesorter.search import Search
+from imagesorter.search import Search, split_names
+from imagesorter.stages import faces as faces_stage
 from imagesorter.stages import ocr as ocr_stage
 from imagesorter.stages import visual
 from imagesorter.stages.thumbs import thumb_path
@@ -65,6 +67,8 @@ class AppServer:
         self.search = Search(self.data_dir)
         self.downloader = ai_models.Downloader(self.data_dir)
         self.downloader.on_finished = self._model_downloaded
+        self.face_downloader = ai_models.Downloader(self.data_dir)
+        self.face_downloader.on_finished = lambda spec: self.indexer.start()
         self.hardware: dict = {"checked": False, "gpu": False, "gpu_name": None, "ocr": None}
         self.setup = {"installing": False, "message": None}
         self._pool: queue.LifoQueue = queue.LifoQueue()
@@ -90,6 +94,7 @@ class AppServer:
 
     def stop(self) -> None:
         self.downloader.cancel(wait=5)
+        self.face_downloader.cancel(wait=5)
         self.indexer.stop(wait=10)
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -353,8 +358,12 @@ def api_state(h: _Handler) -> None:
         exiftool = tools.find_exiftool(get_setting(conn, "exiftool"))
         ffmpeg = tools.find_ffmpeg(get_setting(conn, "ffmpeg"))
         search = _search_state(app, conn)
+        people_state = _people_state(app, conn)
+        placed = conn.execute(f"SELECT COUNT(*) FROM media_place mp WHERE {places.PRESENT_PLACE}").fetchone()[0]
     h._json({
         "search": search,
+        "people": people_state,
+        "places": {"items": placed},
         "version": __version__,
         "indexer": app.indexer.snapshot(),
         "setup": {
@@ -453,7 +462,14 @@ def api_media(h: _Handler) -> None:
         smart = h.app.search.ready(conn)
         if similar or (text and smart):
             return _ranked(h, conn, text, similar, offset, limit, smart)
-        where, args = library.filter_sql(q, library.terms_of(text))
+        filters, terms, names = q, library.terms_of(text), []
+        if text:
+            found = split_names(conn, text)
+            if found.people or found.places:
+                filters = {**q, **found.filters()}
+                terms = library.terms_of(found.rest) if found.rest else []
+                names = found.labels()
+        where, args = library.filter_sql(filters, terms)
         total = conn.execute(f"SELECT COUNT(*) FROM media m WHERE {where}", args).fetchone()[0]
         rows = conn.execute(
             f"SELECT {library.TILE_COLUMNS} FROM media m WHERE {where}"
@@ -461,7 +477,7 @@ def api_media(h: _Handler) -> None:
             [*args, limit, offset],
         ).fetchall()
     h._json({"total": total, "offset": offset, "items": [library.tile(r) for r in rows],
-             "mode": "timeline", "smart": smart})
+             "mode": "timeline", "smart": smart, "names": names})
 
 
 def _ranked(h: _Handler, conn, text: str, similar: str | None, offset: int, limit: int, smart: bool) -> None:
@@ -479,7 +495,9 @@ def _ranked(h: _Handler, conn, text: str, similar: str | None, offset: int, limi
         {**tiles[x.content_id], "score": round(x.score, 4), "at": x.at, "why": x.why}
         for x in page if x.content_id in tiles
     ]
-    h._json({"total": len(hits), "offset": offset, "items": items, "mode": "ranked", "weak": weak, "smart": smart})
+    names = h.app.search.understand(conn, text) if text and not similar else []
+    h._json({"total": len(hits), "offset": offset, "items": items, "mode": "ranked", "weak": weak, "smart": smart,
+             "names": names})
 
 
 def api_facets(h: _Handler) -> None:
@@ -511,6 +529,8 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         primary, files = h.app.primary_path(conn, m["content_id"])
         thumb = thumb_path(h.app.data_dir, m["content_id"]).is_file()
         text = library.picture_text(conn, m["content_id"])
+        faces = people.faces_in(conn, m["content_id"])
+        place = places.place_of(conn, m["content_id"])
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -526,6 +546,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "time_source": m["time_source"], "gps": gps, "make": m["make"], "model": m["model"],
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
+        "faces": faces, "place": place,
     })
 
 
@@ -684,6 +705,130 @@ def api_install_exiftool(h: _Handler) -> None:
     h._json({"ok": True})
 
 
+# -- people -------------------------------------------------------------------
+
+def _people_state(app: AppServer, conn) -> dict:
+    spec = ai_faces.FACES
+    counts = conn.execute(
+        "SELECT SUM(status='done'), COUNT(*) FROM stage_state WHERE stage='faces'"
+    ).fetchone()
+    return {
+        "enabled": faces_stage.enabled(conn),
+        "ready": ai_models.is_ready(app.data_dir, spec),
+        "bytes": spec.download_bytes,
+        "download": app.face_downloader.snapshot(),
+        "items_done": counts[0] or 0, "items_total": counts[1] or 0,
+        "faces": conn.execute("SELECT COUNT(*) FROM faces").fetchone()[0],
+        "grouping": app.indexer.snapshot().get("phase") == "faces_after",
+    }
+
+
+def api_people(h: _Handler) -> None:
+    with h.app.db() as conn:
+        everyone = people.people(conn, include_hidden=h.query.get("hidden") == "1")
+        state = _people_state(h.app, conn)
+    shown = [p for p in everyone if p["name"] or p["items"] >= people.SHOW_FROM]
+    rest = [p for p in everyone if not (p["name"] or p["items"] >= people.SHOW_FROM)]
+    h._json({**state, "people": shown, "few": rest})
+
+
+def api_people_enable(h: _Handler) -> None:
+    on = bool(h.body().get("on", True))
+    app = h.app
+    with app.db() as conn, transaction(conn):
+        set_setting(conn, "faces", "yes" if on else "no")
+    if on and not ai_models.is_ready(app.data_dir, ai_faces.FACES):
+        if not app.face_downloader.is_running():
+            app.face_downloader.start(ai_faces.FACES)
+        return h._json({"status": "downloading"})
+    if on:
+        app.indexer.start()
+    h._json({"status": "on" if on else "off"})
+
+
+def api_people_cancel(h: _Handler) -> None:
+    h.app.face_downloader.cancel()
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, "faces", "no")
+    h._json({"ok": True})
+
+
+def api_people_forget(h: _Handler) -> None:
+    """Delete every face, person and name, and turn finding people off."""
+    import shutil
+
+    h.app.indexer.stop(wait=10)
+    with h.app.db() as conn:
+        people.forget_all(conn)
+        with transaction(conn):
+            set_setting(conn, "faces", "no")
+    shutil.rmtree(h.app.data_dir / "faces", ignore_errors=True)
+    h._json({"ok": True})
+
+
+def _pid(value: str) -> int:
+    return int(value)
+
+
+def api_person(h: _Handler, pid: str) -> None:
+    with h.app.db() as conn:
+        try:
+            h._json(people.person(conn, _pid(pid)))
+        except KeyError:
+            raise ApiError(404, "This person is no longer in the library.") from None
+
+
+def api_person_change(h: _Handler, pid: str) -> None:
+    body = h.body()
+    with h.app.db() as conn:
+        try:
+            if "name" in body:
+                people.rename(conn, _pid(pid), str(body.get("name") or ""))
+            if "hidden" in body:
+                people.set_hidden(conn, _pid(pid), bool(body["hidden"]))
+            if body.get("merge_into"):
+                people.merge(conn, _pid(pid), int(body["merge_into"]))
+                return h._json(people.person(conn, int(body["merge_into"])))
+            h._json(people.person(conn, _pid(pid)))
+        except (KeyError, ValueError):
+            raise ApiError(404, "This person is no longer in the library.") from None
+
+
+def api_face_change(h: _Handler, face_id: str) -> None:
+    """{"not": true}: this face is not that person. {"person": id} or {"name": "Anna"}: it is."""
+    body = h.body()
+    with h.app.db() as conn:
+        try:
+            if body.get("not"):
+                people.not_this_person(conn, int(face_id))
+                return h._json({"ok": True})
+            pid = people.put_face(conn, int(face_id), int(body["person"]) if body.get("person") else None,
+                                  body.get("name"))
+            h._json({"ok": True, "person": pid})
+        except (KeyError, ValueError):
+            raise ApiError(404, "This face or person is no longer in the library.") from None
+
+
+def serve_face(h: _Handler, face_id: str) -> None:
+    path = faces_stage.face_path(h.app.data_dir, int(face_id))
+    if not path.is_file():
+        raise ApiError(404, "No picture of this face.")
+    h._file(str(path), "image/webp", cache="private, max-age=86400")
+
+
+# -- places -------------------------------------------------------------------
+
+def api_places(h: _Handler) -> None:
+    q = h.query
+    with h.app.db() as conn:
+        where, args = library.filter_sql({k: q[k] for k in ("kind", "source", "year", "person") if q.get(k)})
+        h._json({
+            "countries": places.summary(conn),
+            "points": places.points(conn, where, tuple(args)),
+            "with_gps": conn.execute(f"SELECT COUNT(*) FROM media m WHERE {library.PRESENT} AND m.gps_lat IS NOT NULL").fetchone()[0],
+        })
+
+
 ROUTES = [
     ("GET", r"/api/state", api_state),
     ("GET", r"/api/roots", api_roots),
@@ -706,4 +851,13 @@ ROUTES = [
     ("POST", r"/api/search/cancel", api_search_cancel),
     ("POST", r"/api/search/dismiss", api_search_dismiss),
     ("DELETE", r"/api/search/model/([a-z0-9-]+)", api_search_remove),
+    ("GET", r"/api/people", api_people),
+    ("POST", r"/api/people/enable", api_people_enable),
+    ("POST", r"/api/people/cancel", api_people_cancel),
+    ("POST", r"/api/people/forget", api_people_forget),
+    ("GET", r"/api/people/(\d+)", api_person),
+    ("POST", r"/api/people/(\d+)", api_person_change),
+    ("POST", r"/api/faces/(\d+)", api_face_change),
+    ("GET", r"/face/(\d+)", serve_face),
+    ("GET", r"/api/places", api_places),
 ]
