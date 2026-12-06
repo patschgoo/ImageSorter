@@ -54,7 +54,7 @@ def video_with_sound(path: Path, wav: Path | None, seconds: float = 4) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     picture = ["-f", "lavfi", "-i", f"color=c=gray:s=64x64:d={seconds}:r=5"]
     sound = ["-i", str(wav), "-c:a", "aac"] if wav else []
-    # A fixed length, not -shortest: FFmpeg 9.1 on Windows hung with -shortest when both were 4 s.
+    # A fixed length; the picture is as long as asked.
     ffmpeg(*picture, *sound, "-t", str(seconds), "-c:v", "mpeg4", str(path))
     return path
 
@@ -116,8 +116,8 @@ def test_unsure_or_looping_lines_are_dropped():
 
 @needs_ffmpeg
 def test_reading_sound_from_videos(tmp_path):
-    rate = 16000
-    wav = write_wav(tmp_path / "s.wav", np.concatenate([np.zeros(rate, np.float32), beeps(3, rate)]), rate)
+    rate, made_at = 16000, 48000   # FFmpeg 9.1 on Windows hung encoding 16 kHz sound into the video
+    wav = write_wav(tmp_path / "s.wav", np.concatenate([np.zeros(made_at, np.float32), beeps(3, made_at)]), made_at)
     with_sound = video_with_sound(tmp_path / "with.mp4", wav)
     silent = video_with_sound(tmp_path / "without.mp4", None)
     a = audio.read(str(with_sound), FFMPEG, rate)
