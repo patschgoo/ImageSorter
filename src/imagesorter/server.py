@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from imagesorter import __version__, library, people, places, tools
+from imagesorter import __version__, library, people, places, tools, updates
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
@@ -714,6 +714,19 @@ def api_set_setting(h: _Handler) -> None:
     h._json({"ok": True})
 
 
+def api_update_check(h: _Handler) -> None:
+    """Only runs when the user clicks "Check for updates"."""
+    try:
+        h._json(updates.check())
+    except updates.UpdateError as e:
+        raise ApiError(502, str(e)) from e
+
+
+def api_update_open(h: _Handler) -> None:
+    webbrowser.open(updates.safe_page(h.body().get("url")))
+    h._json({"ok": True})
+
+
 def api_install_exiftool(h: _Handler) -> None:
     if not tools.winget_available():
         raise ApiError(400, "Automatic install needs winget (Windows 10/11 App Installer).")
@@ -956,6 +969,8 @@ ROUTES = [
     ("GET", r"/api/settings", api_settings),
     ("POST", r"/api/settings", api_set_setting),
     ("POST", r"/api/setup/exiftool", api_install_exiftool),
+    ("GET", r"/api/update", api_update_check),
+    ("POST", r"/api/update/open", api_update_open),
     ("GET", rf"/thumb/{HEX}", serve_thumb),
     ("GET", rf"/file/{HEX}", serve_file),
     ("GET", rf"/preview/{HEX}", serve_preview),

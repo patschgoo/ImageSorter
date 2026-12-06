@@ -9,25 +9,31 @@ Your files are never changed, moved or uploaded. Everything stays on your PC.
 
 ## 1. Get the app
 
-There is no installer yet. The app is a folder you unzip:
+1. Open the [releases page](https://github.com/patschgoo/ImageSorter/releases/latest) and click
+   **ImageSorter-<version>-setup.exe** under **Assets**.
+2. Open the downloaded file. If Windows says **"Windows protected your PC"**: click **More info**,
+   then **Run anyway**. This warning shows for every app that is not signed yet.
+3. Click through the setup. It needs no administrator rights and installs ImageSorter for you
+   alone (to `%LOCALAPPDATA%\Programs\ImageSorter`), with an entry in the Start menu and, if you
+   tick it, an icon on the desktop.
 
-1. Sign in to GitHub and open the
-   [windows-app builds](https://github.com/patschgoo/ImageSorter/actions/workflows/windows-app.yml).
-2. Click the newest run with a green tick on the branch `claude/media-indexing-windows-nas-17d4jn`.
-3. Scroll down to **Artifacts** and click **ImageSorter-windows-x64**. A zip file downloads.
-4. Right-click the zip, choose **Extract All…**, and pick a folder that stays put, for example
-   `C:\Users\<you>\Apps\ImageSorter`.
-5. Open that folder and double-click **ImageSorter.exe**.
+**Updates.** Settings → About → **Check for updates** asks GitHub whether there is a newer version
+(ImageSorter never checks on its own). Download the new setup and open it: it replaces the app and
+keeps your index, the people you named and the downloaded models.
 
-If Windows says **"Windows protected your PC"**: click **More info**, then **Run anyway**. This
-warning shows for every app that is not signed yet.
+**Uninstall** from Windows Settings → Apps. It asks whether to delete your index, previews and
+models too (`%LOCALAPPDATA%\ImageSorter`); the answer is No unless you choose Yes. Your photos and
+videos are never touched.
 
-To start it from the Start menu next time: right-click `ImageSorter.exe` → **Pin to Start**
-(on Windows 11 it may be under **Show more options**). Keep the whole folder together: the exe
-needs the files next to it.
+**Without installing.** The release also has a zip: unpack it to a folder that stays put and
+double-click **ImageSorter.exe**. Keep the whole folder together. The newest build of every change
+is under [windows-app builds](https://github.com/patschgoo/ImageSorter/actions/workflows/windows-app.yml)
+→ a run with a green tick → **Artifacts** (needs a GitHub sign-in).
 
-Needs Windows 10 or 11 (64-bit). The window uses Microsoft Edge WebView2, which is part of
-Windows 11 and comes with Microsoft Edge on Windows 10. ExifTool and FFmpeg are included.
+Needs 64-bit Windows 10 (version 1903 or newer) or Windows 11. The window uses Microsoft Edge
+WebView2, which is part of Windows 11 and comes with Microsoft Edge on Windows 10. ExifTool and
+FFmpeg are included. A graphics card that supports DirectX 12 makes smart search, faces and speech
+faster; without one, everything runs on the processor.
 
 ## 2. Using it
 

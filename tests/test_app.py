@@ -234,6 +234,27 @@ def test_server_settings(server):
     assert call(server, "POST", "/api/settings", {"key": "exiftool", "value": "/no/such/exiftool"})[0] == 400
 
 
+def test_server_update_check(server, monkeypatch):
+    from imagesorter import updates
+
+    monkeypatch.setattr(updates, "check", lambda: {"current": "0.3.0", "latest": "9.0.0", "newer": True,
+                                                   "url": updates.RELEASES_PAGE, "notes": ""})
+    status, body, _ = call(server, "GET", "/api/update")
+    assert status == 200 and body["newer"]
+
+    def offline():
+        raise updates.UpdateError("Could not reach GitHub.")
+
+    monkeypatch.setattr(updates, "check", offline)
+    status, body, _ = call(server, "GET", "/api/update")
+    assert status == 502 and "GitHub" in body["error"]
+
+    opened = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    assert call(server, "POST", "/api/update/open", {"url": "https://evil.example/"})[0] == 200
+    assert opened == [updates.RELEASES_PAGE]
+
+
 def test_offline_drive_still_listed(server, resolver):
     call(server, "POST", "/api/roots", {"path": str(server.lib)})
     wait_idle(server.indexer)

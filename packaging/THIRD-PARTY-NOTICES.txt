@@ -8,15 +8,19 @@ ExifTool (folder "exiftool")
 
 FFmpeg (folder "ffmpeg")
   https://ffmpeg.org/  The build comes from the imageio-ffmpeg package
-  (https://github.com/imageio/imageio-ffmpeg). ffmpeg\BUILD.txt shows its
-  configuration: a build made with --enable-gpl --enable-version3 is licensed
-  under the GNU GPL version 3. ImageSorter only runs it as a separate program.
-  Source code: https://ffmpeg.org/download.html
+  (https://github.com/imageio/imageio-ffmpeg). It is made with --enable-gpl
+  --enable-version3 and is licensed under the GNU GPL version 3: see
+  licenses\GPL-3.0.txt. ImageSorter only runs it as a separate program and does
+  not change it. ffmpeg\BUILD.txt shows its exact version and configuration, and
+  ffmpeg\SOURCE.txt says where to get the matching source code. If a link there
+  stops working, ask for the source at https://github.com/patschgoo/ImageSorter/issues
+  and it will be provided for at least three years after this release.
 
 Python (python3*.dll and the standard library)   PSF License
 Pillow                                           MIT-CMU License; it includes libjpeg-turbo, libwebp,
                                                  libtiff, zlib and other libraries under their own licenses
 pi-heif, with libheif and libde265               BSD-3-Clause; libheif and libde265 are LGPL-3.0
+                                                 (licenses\LGPL-3.0.txt with licenses\GPL-3.0.txt)
 imageio-ffmpeg (Python part)                     BSD-2-Clause
 pywebview                                        BSD-3-Clause
 pythonnet and clr-loader                         MIT License

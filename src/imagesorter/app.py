@@ -69,6 +69,25 @@ class SingleInstance:
         return True
 
 
+_RUNNING = None
+
+
+def _announce_running() -> None:
+    """Hold a named mutex while the app runs.
+
+    The installer and uninstaller look for it (AppMutex) and ask to close
+    ImageSorter first, so no file of the app is in use while it is replaced.
+    """
+    global _RUNNING
+    if IS_WINDOWS:
+        import ctypes
+
+        try:
+            _RUNNING = ctypes.windll.kernel32.CreateMutexW(None, False, "ImageSorterRunning")
+        except (AttributeError, OSError):
+            log.warning("could not create the running marker", exc_info=True)
+
+
 class JsApi:
     """Functions the page can call through window.pywebview.api (native dialogs)."""
 
@@ -164,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     if not lock.acquire():
         _message_box("ImageSorter is already running.")
         return 0
+    _announce_running()
 
     from imagesorter.server import AppServer
 

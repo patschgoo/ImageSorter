@@ -1,8 +1,10 @@
 # Builds the Windows app: dist\ImageSorter\ImageSorter.exe with ExifTool and FFmpeg included,
-# plus dist\ImageSorter-<version>-windows-x64.zip.
+# plus dist\ImageSorter-<version>-windows-x64.zip and the installer dist\ImageSorter-<version>-setup.exe.
 #
-# Needs uv (https://docs.astral.sh/uv/) and an internet connection. From the repository folder:
-#   powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
+# Needs uv (https://docs.astral.sh/uv/), Inno Setup 6 for the installer
+# (winget install JRSoftware.InnoSetup) and an internet connection. From the repository folder:
+#   powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1 [-NoInstaller]
+param([switch]$NoInstaller)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # makes Invoke-WebRequest much faster
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -44,11 +46,45 @@ Copy-Item (Join-Path $exe.DirectoryName "exiftool_files") "$app\exiftool\" -Recu
 $exifVer = (& "$app\exiftool\exiftool.exe" -ver).Trim(); Check "exiftool -ver"
 "ExifTool $exifVer by Phil Harvey, https://exiftool.org/" | Out-File -Encoding utf8 "$app\exiftool\BUILD.txt"
 
-# --- read-me files ---------------------------------------------------------------
+# --- FFmpeg is GPL-3.0: say where its source code is ------------------------------
+$ffLine = (Get-Content "$app\ffmpeg\BUILD.txt" | Select-Object -First 1)
+$ffConf = (Get-Content "$app\ffmpeg\BUILD.txt" | Where-Object { $_ -like "configuration:*" } | Select-Object -First 1)
+$src = "https://ffmpeg.org/download.html"
+if ($ffLine -match "version n?(\d+\.\d+(\.\d+)?)") { $src = "https://ffmpeg.org/releases/ffmpeg-$($Matches[1]).tar.xz" }
+@(
+    "FFmpeg in this folder: $ffLine",
+    "It is free software under the GNU General Public License version 3 (licenses\GPL-3.0.txt).",
+    "",
+    "Source code of this version: $src",
+    "All FFmpeg releases: https://ffmpeg.org/releases/",
+    "The program is the unchanged build that the imageio-ffmpeg package ships",
+    "(https://github.com/imageio/imageio-ffmpeg, version $((uv run --locked python -c "import imageio_ffmpeg; print(imageio_ffmpeg.__version__)").Trim())).",
+    "",
+    "It was built with:",
+    $ffConf,
+    "",
+    "If you cannot get the source from these links, ask at",
+    "https://github.com/patschgoo/ImageSorter/issues and it will be provided."
+) | Out-File -Encoding utf8 "$app\ffmpeg\SOURCE.txt"
+
+# --- read-me and licence files ---------------------------------------------------
 Copy-Item packaging\README.txt "$app\README.txt"
 Copy-Item packaging\THIRD-PARTY-NOTICES.txt "$app\THIRD-PARTY-NOTICES.txt"
+New-Item -ItemType Directory -Force "$app\licenses" | Out-Null
+Copy-Item packaging\licenses\* "$app\licenses\"
 
 $out = "dist\ImageSorter-$version-windows-x64.zip"
 if (Test-Path $out) { Remove-Item $out }
 Compress-Archive -Path $app -DestinationPath $out
 Write-Host "Built $app\ImageSorter.exe (ExifTool $exifVer) and $out"
+
+# --- the installer -----------------------------------------------------------------
+if ($NoInstaller) { return }
+$iscc = @(
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw "Inno Setup 6 was not found. Install it (winget install JRSoftware.InnoSetup) or run with -NoInstaller." }
+& $iscc /Q "/DAppVersion=$version" packaging\ImageSorter.iss; Check "Inno Setup"
+Write-Host "Built dist\ImageSorter-$version-setup.exe"

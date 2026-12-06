@@ -1,11 +1,16 @@
 name: windows-app
 
-# Builds ImageSorter.exe, runs its self-test on a real Windows machine and
-# offers the app as a download ("ImageSorter-windows-x64" under Artifacts).
+# Builds ImageSorter.exe and its installer, runs the self-test on a real Windows
+# machine, installs, updates and uninstalls it, and offers both as downloads
+# under Artifacts. A pushed tag like v0.3.0 also publishes a GitHub release with
+# the installer, the zip and the notes from CHANGELOG.md.
 on:
   push:
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -24,7 +29,10 @@ jobs:
         with:
           path: .models
           key: models-${{ runner.os }}-siglip2-base-256-d1114256-faces-yunet-sface-whisper-small-36050c46-clap-d78c3994
-      - name: Build ImageSorter.exe
+      - name: Install Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build ImageSorter.exe, the zip and the installer
         run: ./packaging/build_windows.ps1
       - name: Self-test the packaged app (sample folder, text in pictures, places, smart search, faces, speech and sounds, window)
         timeout-minutes: 20
@@ -35,9 +43,79 @@ jobs:
           Write-Host "--- app.log ---"
           Get-Content (Join-Path $data "logs\app.log") -Tail 80 -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "Self-test failed (exit code $($p.ExitCode))" }
+      - name: Install, start, update and uninstall with the installer
+        timeout-minutes: 15
+        run: |
+          $setup = (Get-ChildItem dist\ImageSorter-*-setup.exe | Select-Object -First 1).FullName
+          $dir = Join-Path $env:RUNNER_TEMP "installed"
+          $keep = Join-Path $env:LOCALAPPDATA "ImageSorter"
+          function Install($log) {
+            $p = Start-Process $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$dir`"", "/LOG=`"$log`"") -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Setup failed (exit code $($p.ExitCode))" }
+          }
+          Install (Join-Path $env:RUNNER_TEMP "setup1.log")
+          if (-not (Test-Path "$dir\ImageSorter.exe")) { throw "ImageSorter.exe was not installed" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ImageSorter.lnk")) { throw "No Start menu entry" }
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B3C1F-4B9D-4C7E-9A3E-1D52F7C08A41}_is1"
+          Write-Host "Installed: $((Get-ItemProperty $key).DisplayName) $((Get-ItemProperty $key).DisplayVersion)"
+
+          $data = Join-Path $env:RUNNER_TEMP "check-installed"
+          $p = Start-Process -FilePath "$dir\ImageSorter.exe" -ArgumentList @("--check", "--data-dir", $data) -Wait -PassThru
+          Get-Content (Join-Path $data "check.json") -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "The installed app failed its self-test (exit code $($p.ExitCode))" }
+
+          # Installing again over the installed version (what an update does) must work too.
+          Install (Join-Path $env:RUNNER_TEMP "setup2.log")
+          $p = Start-Process -FilePath "$dir\ImageSorter.exe" -ArgumentList @("--check", "--data-dir", "$data-2") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The updated app failed its self-test (exit code $($p.ExitCode))" }
+
+          # A silent uninstall removes the app but keeps the library index.
+          New-Item -ItemType Directory -Force $keep | Out-Null
+          Set-Content (Join-Path $keep "keep.txt") "index"
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed (exit code $($p.ExitCode))" }
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\ImageSorter.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\ImageSorter.exe") { throw "ImageSorter.exe is still there after uninstalling" }
+          if (Test-Path $key) { throw "The uninstall entry is still there" }
+          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ImageSorter.lnk") { throw "The Start menu entry is still there" }
+          if (-not (Test-Path (Join-Path $keep "keep.txt"))) { throw "Uninstalling deleted the library index" }
+          Write-Host "Install, update and uninstall work."
       - uses: actions/upload-artifact@v4
         with:
           name: ImageSorter-windows-x64
           path: dist/ImageSorter/
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ImageSorter-setup
+          path: |
+            dist/ImageSorter-*-setup.exe
+            dist/ImageSorter-*-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    # Publishes the release page for a version tag, once everything above passed.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ImageSorter-setup
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          ls -l release
+          test -f "release/ImageSorter-${version}-setup.exe" || { echo "The app's version does not match the tag $TAG"; exit 1; }
+          python3 packaging/release_notes.py "$version" > notes.md
+          cat notes.md
+          gh release create "$TAG" release/* --title "ImageSorter $version" --notes-file notes.md --verify-tag

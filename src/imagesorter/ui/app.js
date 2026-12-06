@@ -802,8 +802,42 @@ async function renderSettings() {
       h("span", { class: "mono" }, st.setup.ffmpeg || "Not found")))));
   view.append(h("div", { class: "card" }, h("h2", {}, "Your library index"),
     h("p", {}, "Previews and the index are kept here. Your original files are never changed."),
-    h("span", { class: "mono" }, s.data_dir),
-    h("p", { class: "sub" }, `ImageSorter ${st.version}`)));
+    h("span", { class: "mono" }, s.data_dir)));
+  view.append(renderAboutCard(st));
+}
+
+function renderAboutCard(st) {
+  const result = h("div", { class: "update-result" });
+  const btn = h("button", { type: "button", class: "btn small" }, "Check for updates");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    btn.textContent = "Checking…";
+    result.innerHTML = "";
+    try {
+      const u = await api("GET", "/update");
+      const open = () => api("POST", "/update/open", { url: u.url }).catch((e) => toast(e.message));
+      if (u.newer) {
+        result.append(h("div", { class: "setting" },
+          h("div", { class: "txt" }, h("strong", {}, `ImageSorter ${u.latest} is available`),
+            h("span", {}, "Download the installer from the release page and open it. Your index, people and models are kept.")),
+          h("button", { type: "button", class: "btn primary small", onclick: open }, "Open the download page")));
+        if (u.notes) result.append(h("details", {}, h("summary", {}, "What is new"), h("pre", { class: "notes" }, u.notes)));
+      } else {
+        result.append(h("p", { class: "sub" }, u.latest ? `You have the newest version (${u.latest}).` : "No release has been published yet."));
+      }
+    } catch (e) {
+      result.append(h("p", { class: "warn" }, e.message));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Check for updates";
+    }
+  });
+  return h("div", { class: "card" }, h("h2", {}, "About"),
+    h("div", { class: "setting" },
+      h("div", { class: "txt" }, h("strong", {}, `ImageSorter ${st.version}`),
+        h("span", {}, "Checking asks GitHub for the newest version. ImageSorter never checks on its own.")),
+      btn),
+    result);
 }
 
 async function useModel(id) {

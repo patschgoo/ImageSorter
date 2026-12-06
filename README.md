@@ -15,11 +15,14 @@ WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
 
 ## Status
 
-**There is a Windows app**: `ImageSorter.exe` opens its own window. Add your folders; it indexes
+**There is a Windows app with an installer**:
+[download the newest release](https://github.com/patschgoo/ImageSorter/releases/latest)
+(`ImageSorter-<version>-setup.exe`, no administrator rights needed). It opens its own window. Add your folders; it indexes
 them in the background, makes previews, and shows everything as a timeline you can filter by
 photo or video, year and source (camera, WhatsApp, Telegram, screenshots...). ExifTool and FFmpeg
-are included, so there is nothing else to install. How to get it:
-[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
+are included, so there is nothing else to install. More in
+[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md); what changed in each version:
+[CHANGELOG.md](CHANGELOG.md).
 
 Under it, **milestone 1 (skeleton)**:
 
@@ -79,11 +82,16 @@ Development:
 uv run imagesorter-app            # the app, from source
 uv run imagesorter --help         # the command-line tool
 uv run pytest                     # tests (run on Windows and Linux in GitHub Actions)
-powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1   # build ImageSorter.exe
+powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1   # build ImageSorter.exe, the zip and the setup
 ```
 
 Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-test
 (`ImageSorter.exe --check --smart`: indexes a sample photo, video and screenshot, reads the text in
-the screenshot, looks up a town, runs smart search and face finding with the real models and opens
-the window) and offers the app as
-a download.
+the screenshot, looks up a town, runs smart search, face finding, speech and sound search with the
+real models and opens the window), then installs the setup, starts the installed app, installs
+again over it (an update) and uninstalls it, and offers the app and the setup as downloads.
+
+**Releasing a version:** set the version in `pyproject.toml` and `src/imagesorter/__init__.py`
+(then `uv lock`), add its section to [CHANGELOG.md](CHANGELOG.md), and push a tag like `v0.3.0`.
+After the build and its tests pass, the release with the setup, the zip and the notes appears on
+the [releases page](https://github.com/patschgoo/ImageSorter/releases).
