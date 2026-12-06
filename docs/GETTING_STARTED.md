@@ -5,7 +5,8 @@ their dates, places and cameras, makes previews and shows everything as one time
 search on, you can also describe what you are looking for ("dog in the snow", "receipt from the
 bakery") and it finds it, even the right moment in a video.
 
-Your files are never changed, moved or uploaded. Everything stays on your PC.
+Your files are never changed, moved or uploaded. Everything stays on your PC, unless you let
+Claude search your library (off until you turn it on; see *Ask Claude* below).
 
 ## 1. Get the app
 
@@ -130,6 +131,32 @@ summary. Nothing leaves your PC. Then:
 - **Settings → What happens in videos** turns it off, switches to the other model, forgets
   every description and tag, or removes the model.
 
+**Ask Claude.** If you use [Claude Desktop](https://claude.ai/download), it can search your
+library for you and answer questions like "find the video where Mia blows out the candles", "what
+did we do on 3 August?" or "which towns did we visit in summer 2023?". In **Settings → Ask
+Claude**:
+
+1. Turn on **Let Claude search my library**.
+2. Click **Add to Claude Desktop**. This adds ImageSorter to Claude Desktop's settings (a copy of
+   the old settings file is kept next to it, ending in `.before-imagesorter`).
+3. Quit Claude Desktop completely (also from the icon in the corner of the taskbar) and open it
+   again. Ask about your photos; Claude asks you before it uses ImageSorter the first time.
+
+ImageSorter does not need to be open for this. What Claude gets goes to Anthropic with your chat,
+so you choose what it may see:
+
+- Always, while it is on: dates, places, the names you gave people, descriptions of what happens,
+  what is said in videos, text in pictures, and file names.
+- **Pictures** (off at first): Claude may look at a photo, or a moment of a video, that it found. A
+  small copy is sent (512 pixels on the longest side unless you choose another size), never the file.
+- **Folders** (off at first): the full path of each file instead of only its name.
+- Never: your files themselves, people you hid, and faces you did not name. Claude can only read;
+  it cannot change, move or delete anything.
+
+Under **Shared with Claude** every request is listed with what it sent. To stop, turn off **Let
+Claude search my library** (Claude then gets no answers) or click **Remove**. Other apps that
+support MCP can use ImageSorter too: **Set it up by hand** shows the entry to add.
+
 **Places.** Photos with GPS (most phone photos) get the name of their town and country, from a
 list of towns built into the app, so nothing is looked up online. Photos from a camera without GPS
 take the place of a phone photo taken within two hours; the viewer marks those as *Probably*.
@@ -143,8 +170,8 @@ photos to see them) and a list of countries and towns. Search for places by name
 what happens and what is said in a video, and every copy of the file. **Open** opens it in your usual photo app, **Show in Explorer** shows
 the file. Keys: ← and → for previous and next, Esc to close.
 
-**Show on map** opens OpenStreetMap in your browser with the photo's coordinates. That is the only
-time anything about a photo leaves your PC, and only when you click it. The map on the Places
+**Show on map** opens OpenStreetMap in your browser with the photo's coordinates. Apart from
+*Ask Claude*, that is the only time anything about a photo leaves your PC, and only when you click it. The map on the Places
 screen is drawn by the app itself, without the internet.
 
 **Folders** lists your folders, how many files each has, and whether its drive is connected.

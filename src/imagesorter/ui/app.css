@@ -306,3 +306,18 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .understood .summary { margin: 0 0 8px; color: var(--text-strong); line-height: 1.5; }
 .understood .chips.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .transcript.parts { max-height: 220px; }
+
+/* Settings → Ask Claude */
+.setting .actions-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.setting .txt select { min-height: 28px; padding: 0 8px; border-radius: 8px; background: var(--field); border: 1px solid var(--line-strong); font-size: 13px; }
+.claude-manual { margin: 6px 0 4px; }
+.claude-manual summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.claude-manual pre.snippet { white-space: pre; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--field); border: 1px solid var(--line); font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 12.5px; user-select: text; }
+.claude-log { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.claude-log table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.claude-log td { padding: 7px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+.claude-log tr:first-child td { border-top: 0; }
+.claude-log td.when, .claude-log td.what { white-space: nowrap; color: var(--muted); }
+.claude-log td.what { text-align: right; }
+.claude-log .sub { color: var(--muted); overflow-wrap: anywhere; }
+.claude-log tr.refused td.what { color: var(--warn, #E0A458); }

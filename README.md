@@ -84,14 +84,32 @@ Under it, **milestone 1 (skeleton)**:
 - Search finds the descriptions (`kids opening presents`) and opens the video at the matching part;
   photos can be described too (Settings)
 
-Next: milestone 6, MCP (search from Claude Desktop); see [docs/RESEARCH.md](docs/RESEARCH.md),
-section 10.
+**Milestone 6 (ask Claude)** lets Claude Desktop search the library:
+
+- **ImageSorter-mcp.exe**, an MCP server Claude Desktop starts on its own. It reads the index
+  directly, so it works while ImageSorter is closed. Seven read-only tools: library overview,
+  search (with dates, people, places, tags and kind as filters), details of one item (descriptions
+  with times, transcript, people, place, camera), find similar, people, places, and look at a
+  picture. Ask "find the video where Mia blows out the candles" or "which towns did we visit in
+  summer 2023?"
+- **Off until you turn it on** in Settings → Ask Claude, with two more switches, both off at first:
+  **Pictures** (Claude may look at a small JPEG of a photo or video moment, 384 to 1024 pixels) and
+  **Folders** (full paths instead of file names). People you hid are never shared. Every request
+  and what it sent is listed there
+- **Add to Claude Desktop** writes ImageSorter into Claude Desktop's settings (including the
+  Microsoft Store version), keeping a backup; the uninstaller takes it out again. Other MCP apps
+  can use the same entry, shown in Settings
+- Whatever Claude gets goes to Anthropic with the chat; ImageSorter itself still uploads nothing
+
+Next: milestone 7, the phone; or the local "Ask" mode with a model on this PC (see
+[docs/RESEARCH.md](docs/RESEARCH.md), section 10).
 
 Development:
 
 ```powershell
 uv run imagesorter-app            # the app, from source
 uv run imagesorter --help         # the command-line tool
+uv run imagesorter-mcp            # the MCP server for Claude Desktop (stdin/stdout)
 uv run pytest                     # tests (run on Windows and Linux in GitHub Actions)
 powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1   # build ImageSorter.exe, the zip and the setup
 ```
@@ -99,7 +117,8 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1   # build I
 Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-test
 (`ImageSorter.exe --check --smart`: indexes a sample photo, video and screenshot, reads the text in
 the screenshot, looks up a town, runs smart search, face finding, speech and sound search and
-describes the sample videos with the real models and opens the window), then installs the setup, starts the installed app, installs
+describes the sample videos with the real models, answers Claude's tools through
+`ImageSorter-mcp.exe` and opens the window), then installs the setup, starts the installed app, installs
 again over it (an update) and uninstalls it, and offers the app and the setup as downloads.
 
 **Releasing a version:** set the version in `pyproject.toml` and `src/imagesorter/__init__.py`

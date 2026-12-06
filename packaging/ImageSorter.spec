@@ -34,26 +34,34 @@ a = Analysis(
 a.datas = [d for d in a.datas if not d[0].replace("\\", "/").startswith("imageio_ffmpeg/binaries/ffmpeg")]
 a.binaries = [b for b in a.binaries if not b[0].replace("\\", "/").startswith("imageio_ffmpeg/binaries/ffmpeg")]
 
-version_file = None
-if sys.platform == "win32":
+# ImageSorter-mcp.exe: the console program Claude Desktop starts (imagesorter.mcp). It shares the
+# app's libraries: everything it imports is already in the app's archive.
+mcp = Analysis([os.path.join(SPECPATH, "mcp_launcher.py")], pathex=[SRC], excludes=["tkinter", "pytest"],
+               noarchive=False)
+
+
+def version_info(original: str, description: str):
+    if sys.platform != "win32":
+        return None
     from PyInstaller.utils.win32.versioninfo import (
         FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo,
     )
 
     nums = tuple(int(x) for x in (__version__.split(".") + ["0", "0", "0"])[:4])
-    version_file = VSVersionInfo(
+    return VSVersionInfo(
         ffi=FixedFileInfo(filevers=nums, prodvers=nums),
         kids=[
             StringFileInfo([StringTable("040904B0", [
-                StringStruct("FileDescription", "ImageSorter"),
+                StringStruct("FileDescription", description),
                 StringStruct("ProductName", "ImageSorter"),
                 StringStruct("FileVersion", __version__),
                 StringStruct("ProductVersion", __version__),
-                StringStruct("OriginalFilename", "ImageSorter.exe"),
+                StringStruct("OriginalFilename", original),
             ])]),
             VarFileInfo([VarStruct("Translation", [0x0409, 1200])]),
         ],
     )
+
 
 pyz = PYZ(a.pure)
 exe = EXE(
@@ -64,7 +72,18 @@ exe = EXE(
     name="ImageSorter",
     console=False,
     icon=os.path.join(SPECPATH, "ImageSorter.ico"),
-    version=version_file,
+    version=version_info("ImageSorter.exe", "ImageSorter"),
     upx=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="ImageSorter", upx=False)
+mcp_exe = EXE(
+    pyz,
+    mcp.scripts,
+    [],
+    exclude_binaries=True,
+    name="ImageSorter-mcp",
+    console=True,
+    icon=os.path.join(SPECPATH, "ImageSorter.ico"),
+    version=version_info("ImageSorter-mcp.exe", "ImageSorter for Claude Desktop"),
+    upx=False,
+)
+coll = COLLECT(exe, mcp_exe, a.binaries, a.datas, name="ImageSorter", upx=False)

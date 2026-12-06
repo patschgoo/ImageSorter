@@ -168,7 +168,7 @@ function dialog({ title, message, okLabel = "OK", cancelLabel = "Cancel", danger
       message ? h("p", {}, message) : null,
       field ? h("div", { class: "inline-form" }, field) : null,
       h("div", { class: "actions" },
-        h("button", { type: "button", class: "btn", onclick: () => done(input ? null : false) }, cancelLabel),
+        cancelLabel ? h("button", { type: "button", class: "btn", onclick: () => done(input ? null : false) }, cancelLabel) : null,
         h("button", { type: "button", class: `btn ${danger ? "danger" : "primary"}`, onclick: ok }, okLabel))));
     back.hidden = false;
     document.addEventListener("keydown", onKey, true);
@@ -803,6 +803,7 @@ async function renderSettings() {
   view.append(renderPeopleSettings(st));
   view.append(renderAudioSettings(st));
   view.append(renderUnderstandSettings(st));
+  view.append(renderClaudeSettings());
   view.append(h("div", { class: "card" }, h("h2", {}, "Helper programs"),
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "ExifTool"),
       h("span", {}, "Reads dates, places and cameras from your files."),

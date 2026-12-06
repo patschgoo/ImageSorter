@@ -73,6 +73,11 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
+[UninstallRun]
+; Take ImageSorter out of Claude Desktop's settings (if it was added there), so Claude Desktop
+; does not keep trying to start a program that is gone.
+Filename: "{app}\ImageSorter-mcp.exe"; Parameters: "--remove-from-claude-desktop"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveFromClaudeDesktop"
+
 [UninstallDelete]
 ; Files the app writes next to itself (none today, but be tidy).
 Type: dirifempty; Name: "{app}"

@@ -16,7 +16,12 @@ then lets you describe what you are looking for, like "dog in the snow".
 Text in screenshots and receipts becomes searchable too (Windows' own text
 recognition, no download).
 
-Your files are never changed, moved or uploaded. Everything stays on this PC.
+Ask Claude: in Settings > Ask Claude you can let Claude Desktop search your
+library ("Add to Claude Desktop"). It is off until you turn it on; Settings
+lists everything that was shared.
+
+Your files are never changed, moved or uploaded. Everything stays on this PC
+(unless you turn on Ask Claude).
 The index and previews are kept in %LOCALAPPDATA%\ImageSorter
 (delete that folder to start over; uninstalling asks whether to delete it).
 

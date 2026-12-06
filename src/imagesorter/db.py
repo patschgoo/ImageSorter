@@ -223,6 +223,18 @@ CREATE TABLE IF NOT EXISTS media_audio (
     lang          TEXT,                  -- the language spoken most
     speech_model  TEXT                   -- the model that wrote the lines down
 );
+
+-- What Claude asked through the MCP bridge and what was sent to it (shown in Settings).
+CREATE TABLE IF NOT EXISTS claude_log (
+    log_id      INTEGER PRIMARY KEY,
+    at          TEXT NOT NULL,           -- UTC, ISO 8601
+    tool        TEXT NOT NULL,
+    request     TEXT,                    -- the tool's arguments (JSON)
+    items       INTEGER NOT NULL DEFAULT 0,
+    pictures    INTEGER NOT NULL DEFAULT 0,
+    bytes       INTEGER NOT NULL DEFAULT 0,
+    error       INTEGER NOT NULL DEFAULT 0
+);
 """
 
 

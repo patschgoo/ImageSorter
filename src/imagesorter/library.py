@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 import sqlite3
 
+from imagesorter.paths import join_rel
+from imagesorter.volumes import describe
+
 PRESENT = "EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.status='present')"
 
 
@@ -47,6 +50,14 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     elif re.fullmatch(r"\d{4}", year or ""):
         where.append("substr(m.taken_sort,1,4)=?")
         args.append(year)
+    # A date range, by local date ("2024-08-01" to "2024-08-31", both included).
+    start, end = q.get("from"), q.get("to")
+    if re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", start or ""):
+        where.append("m.taken_sort >= ?")
+        args.append(start)
+    if re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", end or ""):
+        where.append("m.taken_sort < ?")
+        args.append(end + "\uffff")    # the whole last day (or month, or year)
     for pid in _ids(q.get("person")):
         where.append("m.content_id IN (SELECT content_id FROM faces WHERE person_id=?)")
         args.append(pid)
@@ -137,3 +148,20 @@ def tiles_for(conn: sqlite3.Connection, content_ids: list[str]) -> dict[str, dic
 def picture_text(conn: sqlite3.Connection, content_id: str) -> str | None:
     row = conn.execute("SELECT text FROM media_text WHERE content_id=?", (content_id,)).fetchone()
     return row[0] if row else None
+
+
+def files_of(conn: sqlite3.Connection, content_id: str) -> tuple[str | None, list[dict]]:
+    """The file to open (None while its drive is not connected) and every copy of it."""
+    rows = conn.execute(
+        "SELECT f.rel_path, f.status, v.label, v.last_mount, v.is_online, v.fs FROM files f"
+        " JOIN volumes v USING (volume_id) WHERE f.content_id=? ORDER BY f.status='present' DESC, v.is_online DESC, f.file_id",
+        (content_id,),
+    ).fetchall()
+    files, primary = [], None
+    for r in rows:
+        full = join_rel(r["last_mount"] or "", r["rel_path"])
+        online = bool(r["is_online"]) and r["status"] == "present"
+        files.append({"path": full, "status": r["status"], "online": online, "drive": describe(r)})
+        if primary is None and online:
+            primary = full
+    return primary, files

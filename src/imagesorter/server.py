@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from imagesorter import __version__, library, people, places, tools, updates
+from imagesorter import __version__, claude, library, people, places, tools, updates
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
@@ -148,19 +148,7 @@ class AppServer:
             threading.Thread(target=work, daemon=True).start()
 
     def primary_path(self, conn, cid: str) -> tuple[str | None, list[dict]]:
-        rows = conn.execute(
-            "SELECT f.rel_path, f.status, v.label, v.last_mount, v.is_online, v.fs FROM files f"
-            " JOIN volumes v USING (volume_id) WHERE f.content_id=? ORDER BY f.status='present' DESC, v.is_online DESC, f.file_id",
-            (cid,),
-        ).fetchall()
-        files, primary = [], None
-        for r in rows:
-            full = join_rel(r["last_mount"] or "", r["rel_path"])
-            online = bool(r["is_online"]) and r["status"] == "present"
-            files.append({"path": full, "status": r["status"], "online": online, "drive": describe(r)})
-            if primary is None and online:
-                primary = full
-        return primary, files
+        return library.files_of(conn, cid)
 
     def _check_hardware(self) -> None:
         """Graphics card and Windows OCR language, for Settings (takes a second, so not on the first request)."""
@@ -1070,6 +1058,58 @@ def api_places(h: _Handler) -> None:
         })
 
 
+# ---------------------------------------------------------------------------
+# Claude (Claude Desktop reads the library through the MCP bridge, imagesorter.mcp)
+# ---------------------------------------------------------------------------
+def api_claude(h: _Handler) -> None:
+    with h.app.db() as conn:
+        st = claude.settings(conn)
+        shared = claude.shared(conn)
+        totals = conn.execute("SELECT COUNT(*), COALESCE(SUM(items),0), COALESCE(SUM(pictures),0) FROM claude_log").fetchone()
+    h._json({
+        **st,
+        "log": shared,
+        "totals": {"calls": totals[0], "items": totals[1], "pictures": totals[2]},
+        "desktop": claude.desktop_state(h.app.data_dir),
+        "tools": [{"name": t["name"], "title": t["title"]} for t in claude.TOOLS],
+    })
+
+
+def api_claude_settings(h: _Handler) -> None:
+    body = h.body()
+    with h.app.db() as conn:
+        try:
+            st = claude.save_settings(conn, body)
+        except (TypeError, ValueError) as e:
+            raise ApiError(400, str(e)) from e
+    h._json(st)
+
+
+def api_claude_desktop(h: _Handler) -> None:
+    """Add ImageSorter to Claude Desktop's settings, or take it out."""
+    try:
+        if h.body().get("remove"):
+            changed = claude.remove_from_desktop()
+        else:
+            changed = claude.add_to_desktop(h.app.data_dir)
+    except (OSError, ValueError) as e:
+        raise ApiError(400, str(e)) from e
+    h._json({"changed": changed, "desktop": claude.desktop_state(h.app.data_dir)})
+
+
+def api_claude_try(h: _Handler) -> None:
+    """Run a tool as Claude would (for the self-check, and to see what Claude gets)."""
+    body = h.body()
+    res = claude.call(h.app, str(body.get("tool") or ""), body.get("arguments") or {})
+    h._json(res.as_mcp())
+
+
+def api_claude_log_clear(h: _Handler) -> None:
+    with h.app.db() as conn:
+        claude.clear_log(conn)
+    h._json({"ok": True})
+
+
 ROUTES = [
     ("GET", r"/api/state", api_state),
     ("GET", r"/api/roots", api_roots),
@@ -1114,4 +1154,9 @@ ROUTES = [
     ("POST", r"/api/understand/cancel", api_understand_cancel),
     ("POST", r"/api/understand/forget", api_understand_forget),
     ("POST", r"/api/understand/remove", api_understand_remove),
+    ("GET", r"/api/claude", api_claude),
+    ("POST", r"/api/claude/settings", api_claude_settings),
+    ("POST", r"/api/claude/desktop", api_claude_desktop),
+    ("POST", r"/api/claude/try", api_claude_try),
+    ("POST", r"/api/claude/log/clear", api_claude_log_clear),
 ]

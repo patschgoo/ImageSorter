@@ -4,6 +4,24 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## 0.5.0
+
+Milestone 6: ask Claude about your photos and videos.
+
+**Ask Claude** (Settings → Ask Claude; off until you turn it on)
+
+- Claude Desktop can search your library and answer questions like "find the video where Mia
+  blows out the candles" or "which towns did we visit in summer 2023?", with dates, places, people,
+  what happens and what is said, and the file to open
+- **Add to Claude Desktop** sets it up in one click (the old settings are backed up). It works
+  while ImageSorter is closed. Other apps that support MCP can use it too
+- You choose what Claude may see: text only at first; **Pictures** lets it look at a small copy of
+  a photo or video moment, **Folders** shows full paths instead of file names. People you hid are
+  never shared, and Claude can only read
+- **Shared with Claude** lists every request and what it sent
+- What Claude gets goes to Anthropic with your chat. Without Ask Claude, nothing leaves your PC,
+  as before
+
 ## 0.4.0
 
 Milestone 4: what happens in your videos.

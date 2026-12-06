@@ -309,6 +309,8 @@ A large part of a phone library is received, not shot. These files need their ow
 
 ## 7. MCP and privacy
 
+*The plan; what was built is in 10.5.*
+
 The MCP server is registered in Claude Desktop on Windows, as a stdio entry that talks to the
 local search service.
 
@@ -382,7 +384,7 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | 3. Audio (**built**) | Whisper large-v3-turbo with Silero VAD (transcripts with times, FTS5), CLAP every 10 s for sounds, both on ONNX Runtime (10.3). PANNs/BEATs tags not needed: CLAP covers them | "My boot is full of water" finds the clip |
 | 4. Understanding (**built**) | A 2B vision-language model on ONNX Runtime (Qwen3-VL with a graphics card, Qwen3.5 on the processor) describes every part of a video and gives tags; parts cut where the smart-search vectors change; models unloaded to make room on the card (10.4). RAM++ and a 9B model dropped | Long, specific queries work; VRAM never overflows |
 | 5. People + places (**built**) | Faces (YuNet + SFace, ONNX Runtime on the CPU) grouped into people with corrections that stick; offline town names (GeoNames); camera files borrow the phone's place; offline world map (10.2). Clock-offset fix and full-res re-read later | People and Places screens |
-| 6. MCP + Ask | MCP server with privacy switches; local agent mode | The boot example works from Claude Desktop |
+| 6. MCP (**built**) + Ask | MCP server for Claude Desktop with privacy switches and a sharing log (10.5). The local "Ask" mode with a model on the PC is not built yet | The boot example works from Claude Desktop |
 | 7. Phone | Syncthing folder, GPS log import, PWA over Tailscale | Search from the phone away from home |
 | Later | NAS: move drives, index folder and search service | PC can sleep; search works 24/7 |
 
@@ -569,6 +571,42 @@ marching), 6 frames per clip at 448×256, about 800 prompt tokens.
   German still finds pictures through smart search); naming people in descriptions (the prompt
   forbids guessing names; well-known characters like "Minnie Mouse" are still named); using what
   is said (the transcript) in the description.
+
+### 10.5 Milestone 6 as built, and where it differs from the plan
+
+- **A separate program reads the index itself.** `ImageSorter-mcp.exe` (a console program next to
+  `ImageSorter.exe`, sharing its libraries) is what Claude Desktop starts. It speaks MCP over
+  stdin and stdout and opens `index.sqlite` directly instead of talking to the app's local
+  server, so Claude can search while ImageSorter is closed and no window pops up. SQLite in WAL
+  mode lets it read while the app indexes; it writes only the sharing log and which drives are
+  connected. The smart-search model is loaded on the first search that needs it.
+- **No MCP SDK.** The protocol part is under 200 lines of standard library (initialize with
+  version negotiation, tools/list, tools/call, ping), so it adds nothing to the download and the
+  built program answers `initialize` within 0.1 s (measured on Linux; not yet timed on Windows). It was checked with the official MCP Python client
+  (initialize, list, call, picture, ping), from source and as the built program.
+- **Seven read-only tools, fewer than planned:** `library_overview`, `search` (query plus
+  filters: kind, person, place, tag, from/to dates; sorted by best match, newest or oldest),
+  `get_item` (summary, parts with times, tags, transcript, text in the picture, people, place,
+  camera, file), `find_similar`, `list_people`, `list_places`, `get_picture`. Transcript and
+  description searches are part of `search` (one tool finds the moment, whatever matched), and
+  `day_timeline` is `search` with a date. All are marked read-only; nothing writes, so
+  `create_album` and deep links are left out.
+- **Privacy switches:** Claude's access as a whole (off at first), **Pictures** (off; JPEG of 384
+  to 1024 pixels, 512 by default) and **Folders** (off: file names only). Checked on every call,
+  so a change applies at once. Hidden people are never named and unnamed faces only counted.
+  Every call is logged (time, tool, arguments, items, pictures, bytes; the newest 500 are kept)
+  and Settings lists it. Not built: blurring faces, private albums (there are no albums yet),
+  and a log per chat (MCP does not tell the server which chat a call comes from).
+- **Pictures** come from the file itself (a video frame through FFmpeg at the requested second, by
+  default the middle), or from the 400-pixel preview when the drive is not connected. There is
+  no frame cache on the SSD yet.
+- **Setup:** Settings → Ask Claude → **Add to Claude Desktop** merges an `imagesorter` entry into
+  `claude_desktop_config.json` in `%APPDATA%\Claude` and, for the Microsoft Store version, in
+  `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude`, after a backup; a broken file
+  is not touched. The uninstaller removes the entry again. The same entry is shown for other MCP
+  apps.
+- **Not yet:** the local "Ask" mode (a model on the PC answering with the same tools), and timing
+  with a large library: `search` returns at most 50 items, `get_item` at most 120 transcript lines.
 
 ---
 

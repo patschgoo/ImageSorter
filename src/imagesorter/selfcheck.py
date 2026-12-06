@@ -219,6 +219,7 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
                 rep.add("camera name", detail.get("model") == "Self-check camera", str(detail.get("model")))
         _check_text(rep, server, client, snap, frozen)
         _check_places(rep, client)
+        _check_claude(rep, client, data_dir)
         if smart:
             _check_smart(rep, server, client, data_dir, timeout, photo["id"] if photo else None)
             _check_faces(rep, server, client, data_dir, timeout)
@@ -346,6 +347,52 @@ def _check_smart(rep: Report, server, client: _Client, data_dir: Path, timeout: 
     rep.add("smart search", found.get("mode") == "ranked" and bool(items) and items[0]["kind"] == "photo"
             and items[0]["id"] == photo_id,
             json.dumps([{k: i.get(k) for k in ("kind", "score", "why")} for i in items[:3]]))
+
+
+def _check_claude(rep: Report, client: _Client, data_dir: Path) -> None:
+    """Claude's tools with their switches, and the MCP server as Claude Desktop starts it."""
+    from imagesorter import claude
+
+    def tool(name: str, **args) -> dict:
+        return client.post("/api/claude/try", {"tool": name, "arguments": args})[1]
+
+    off = tool("search", query="IMG_20240501")
+    rep.add("claude off", off.get("isError") is True, off.get("content", [{}])[0].get("text", "")[:120])
+    client.post("/api/claude/settings", {"enabled": True})
+    found = tool("search", query="IMG_20240501")
+    try:
+        items = json.loads(found["content"][0]["text"])["items"]
+    except (KeyError, IndexError, ValueError):
+        items = []
+    rep.add("claude search", any(i.get("file") == "IMG_20240501_123045.jpg" for i in items), json.dumps(found)[:300])
+    if items:
+        no = tool("get_picture", id=items[0]["id"])
+        client.post("/api/claude/settings", {"pictures": True})
+        yes = tool("get_picture", id=items[0]["id"])
+        pic = (yes.get("content") or [{}, {}])[-1]
+        rep.add("claude pictures", no.get("isError") is True and not yes.get("isError") and
+                pic.get("mimeType") == "image/jpeg" and len(pic.get("data", "")) > 1000,
+                f"off: {no.get('isError')}, on: {len(pic.get('data', ''))} base64 chars")
+        client.post("/api/claude/settings", {"pictures": False})
+
+    entry = claude.bridge_command(data_dir)
+    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+             "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "self-check"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "library_overview", "arguments": {}}}]
+    try:
+        r = subprocess.run([entry["command"], *entry["args"]], input="\n".join(json.dumps(m) for m in msgs) + "\n",
+                           capture_output=True, text=True, encoding="utf-8", timeout=120,
+                           creationflags=tools.CREATE_NO_WINDOW)
+        replies = {m.get("id"): m for m in map(json.loads, r.stdout.splitlines())}
+        overview = json.loads(replies[3]["result"]["content"][0]["text"])
+        ok = (replies[1]["result"]["protocolVersion"] == "2025-06-18"
+              and len(replies[2]["result"]["tools"]) == len(claude.TOOLS) and overview["photos"] >= 1)
+        rep.add("claude desktop server", ok, f"{Path(entry['command']).name}: {overview['photos']} photos, "
+                                               f"{overview['videos']} videos")
+    except Exception as e:  # noqa: BLE001
+        rep.add("claude desktop server", False, f"{entry} | {e!r} | {locals().get('r') and r.stderr[-500:]}")
 
 
 def _check_places(rep: Report, client: _Client) -> None:
