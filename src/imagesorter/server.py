@@ -29,6 +29,8 @@ from imagesorter import __version__, library, people, places, tools
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
+from imagesorter.ai import sounds as ai_sounds
+from imagesorter.ai import speech as ai_speech
 from imagesorter.db import connect, get_setting, set_setting, setting_bool, transaction
 from imagesorter.imaging import BROWSER_IMAGE_EXTS, open_photo, save_webp, video_frame
 from imagesorter.indexer import Indexer
@@ -37,6 +39,8 @@ from imagesorter.scanner import add_root, remove_root
 from imagesorter.search import Search, split_names
 from imagesorter.stages import faces as faces_stage
 from imagesorter.stages import ocr as ocr_stage
+from imagesorter.stages import sounds as sounds_stage
+from imagesorter.stages import speech as speech_stage
 from imagesorter.stages import visual
 from imagesorter.stages.thumbs import thumb_path
 from imagesorter.volumes import default_resolver, describe, refresh_volumes
@@ -69,6 +73,8 @@ class AppServer:
         self.downloader.on_finished = self._model_downloaded
         self.face_downloader = ai_models.Downloader(self.data_dir)
         self.face_downloader.on_finished = lambda spec: self.indexer.start()
+        self.audio_downloader = ai_models.Downloader(self.data_dir)
+        self.audio_downloader.on_finished = lambda spec: self.indexer.start()
         self.hardware: dict = {"checked": False, "gpu": False, "gpu_name": None, "ocr": None}
         self.setup = {"installing": False, "message": None}
         self._pool: queue.LifoQueue = queue.LifoQueue()
@@ -95,6 +101,7 @@ class AppServer:
     def stop(self) -> None:
         self.downloader.cancel(wait=5)
         self.face_downloader.cancel(wait=5)
+        self.audio_downloader.cancel(wait=5)
         self.indexer.stop(wait=10)
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -359,10 +366,12 @@ def api_state(h: _Handler) -> None:
         ffmpeg = tools.find_ffmpeg(get_setting(conn, "ffmpeg"))
         search = _search_state(app, conn)
         people_state = _people_state(app, conn)
+        audio_state = _audio_state(app, conn)
         placed = conn.execute(f"SELECT COUNT(*) FROM media_place mp WHERE {places.PRESENT_PLACE}").fetchone()[0]
     h._json({
         "search": search,
         "people": people_state,
+        "audio": audio_state,
         "places": {"items": placed},
         "version": __version__,
         "indexer": app.indexer.snapshot(),
@@ -460,7 +469,7 @@ def api_media(h: _Handler) -> None:
     similar = q.get("similar")
     with h.app.db() as conn:
         smart = h.app.search.ready(conn)
-        if similar or (text and smart):
+        if similar or (text and (smart or h.app.search.hearing(conn))):
             return _ranked(h, conn, text, similar, offset, limit, smart)
         filters, terms, names = q, library.terms_of(text), []
         if text:
@@ -492,7 +501,8 @@ def _ranked(h: _Handler, conn, text: str, similar: str | None, offset: int, limi
     page = hits[offset:offset + limit]
     tiles = library.tiles_for(conn, [x.content_id for x in page])
     items = [
-        {**tiles[x.content_id], "score": round(x.score, 4), "at": x.at, "why": x.why}
+        {**tiles[x.content_id], "score": round(x.score, 4), "at": x.at, "why": x.why,
+         **({"said": x.said} if x.said else {})}
         for x in page if x.content_id in tiles
     ]
     names = h.app.search.understand(conn, text) if text and not similar else []
@@ -531,6 +541,9 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         text = library.picture_text(conn, m["content_id"])
         faces = people.faces_in(conn, m["content_id"])
         place = places.place_of(conn, m["content_id"])
+        said = speech_stage.lines_of(conn, m["content_id"]) if m["kind"] == "video" else []
+        heard = conn.execute("SELECT has_audio, speech_s, lang FROM media_audio WHERE content_id=?",
+                             (m["content_id"],)).fetchone()
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -547,6 +560,9 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
         "faces": faces, "place": place,
+        "speech": said,
+        "audio": {"has_audio": bool(heard["has_audio"]), "speech_s": heard["speech_s"], "lang": heard["lang"]}
+        if heard else None,
     })
 
 
@@ -746,6 +762,103 @@ def api_people_enable(h: _Handler) -> None:
     h._json({"status": "on" if on else "off"})
 
 
+def _audio_needs(app: AppServer, conn) -> list:
+    """The models "Search what is said and heard" needs and does not have yet."""
+    return [m for m in (speech_stage.speech_model(conn), ai_sounds.CLAP) if not ai_models.is_ready(app.data_dir, m)]
+
+
+def _audio_state(app: AppServer, conn) -> dict:
+    spec = speech_stage.speech_model(conn)
+    counts = {
+        r[0]: (r[1] or 0, r[2] or 0) for r in conn.execute(
+            "SELECT stage, SUM(status='done'), COUNT(*) FROM stage_state WHERE stage IN ('speech', 'sounds') GROUP BY stage")
+    }
+    gpu = app.hardware["gpu"]
+    choices = [m for m in ai_speech.MODELS.values() if gpu or not m.gpu_only]
+    if gpu:   # with a graphics card, the large model runs there; the processor version is not offered
+        choices = [m for m in choices if m.id != ai_speech.TURBO.id]
+    need = _audio_needs(app, conn)
+    return {
+        "enabled": speech_stage.enabled(conn),
+        "ready": not need,
+        "model": spec.id,
+        "models": [{"id": m.id, "title": m.title, "blurb": m.blurb, "bytes": m.download_bytes,
+                    "ready": ai_models.is_ready(app.data_dir, m)} for m in choices],
+        "bytes": sum(m.download_bytes for m in need),
+        "download": app.audio_downloader.snapshot(),
+        "speech_done": counts.get("speech", (0, 0))[0], "speech_total": counts.get("speech", (0, 0))[1],
+        "sounds_done": counts.get("sounds", (0, 0))[0], "sounds_total": counts.get("sounds", (0, 0))[1],
+        "lines": conn.execute("SELECT COUNT(*) FROM speech").fetchone()[0],
+        "videos_with_speech": conn.execute("SELECT COUNT(*) FROM media_audio WHERE speech_s > 0").fetchone()[0],
+    }
+
+
+def _start_audio(app: AppServer, conn) -> str:
+    need = _audio_needs(app, conn)
+    if need:
+        if not app.audio_downloader.is_running():
+            app.audio_downloader.start(*need)
+        return "downloading"
+    app.indexer.start()
+    return "on"
+
+
+def api_audio_enable(h: _Handler) -> None:
+    on = bool(h.body().get("on", True))
+    app = h.app
+    with app.db() as conn:
+        with transaction(conn):
+            set_setting(conn, "audio", "yes" if on else "no")
+        h._json({"status": _start_audio(app, conn) if on else "off"})
+
+
+def api_audio_model(h: _Handler) -> None:
+    """Switch the speech model: everything is written down again with the new one."""
+    model = str(h.body().get("model") or "")
+    if model not in ai_speech.MODELS:
+        raise ApiError(400, "Unknown model.")
+    app = h.app
+    with app.db() as conn:
+        with transaction(conn):
+            set_setting(conn, "speech_model", model)
+        speech_stage.release()
+        speech_stage.requeue(conn)
+        status = _start_audio(app, conn) if speech_stage.enabled(conn) else "off"
+    h._json({"status": status})
+
+
+def api_audio_cancel(h: _Handler) -> None:
+    h.app.audio_downloader.cancel()
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, "audio", "no")
+    h._json({"ok": True})
+
+
+def api_audio_forget(h: _Handler) -> None:
+    """Delete everything written down and every sound vector, and turn it off."""
+    h.app.indexer.stop(wait=10)
+    with h.app.db() as conn, transaction(conn):
+        conn.execute("DELETE FROM speech")
+        conn.execute("DELETE FROM sound_vectors")
+        conn.execute("DELETE FROM media_audio")
+        conn.execute("UPDATE stage_state SET status='pending', attempts=0, error=NULL WHERE stage IN ('speech', 'sounds')")
+        set_setting(conn, "audio", "no")
+    h._json({"ok": True})
+
+
+def api_audio_remove_models(h: _Handler) -> None:
+    """Free the disk space of the speech and sound models (turns it off)."""
+    h.app.audio_downloader.cancel(wait=5)
+    h.app.indexer.stop(wait=10)
+    speech_stage.release()
+    sounds_stage.release()
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, "audio", "no")
+    for m in (*ai_speech.MODELS.values(), ai_sounds.CLAP):
+        ai_models.remove(h.app.data_dir, m)
+    h._json({"ok": True})
+
+
 def api_people_cancel(h: _Handler) -> None:
     h.app.face_downloader.cancel()
     with h.app.db() as conn, transaction(conn):
@@ -860,4 +973,9 @@ ROUTES = [
     ("POST", r"/api/faces/(\d+)", api_face_change),
     ("GET", r"/face/(\d+)", serve_face),
     ("GET", r"/api/places", api_places),
+    ("POST", r"/api/audio/enable", api_audio_enable),
+    ("POST", r"/api/audio/model", api_audio_model),
+    ("POST", r"/api/audio/cancel", api_audio_cancel),
+    ("POST", r"/api/audio/forget", api_audio_forget),
+    ("POST", r"/api/audio/remove", api_audio_remove_models),
 ]

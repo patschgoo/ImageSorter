@@ -6,7 +6,8 @@ works: the page loads, ExifTool and FFmpeg run, and a small sample folder
 and the text in the picture, and the bundled place names and world map load.
 With --smart it also downloads the search and face models (or uses
 IMAGESORTER_MODELS), checks that smart search finds things and that a face is
-found in a sample portrait.
+found in a sample portrait, and that what is said in a sample video is written
+down and found (Whisper small and CLAP).
 The result is written to check.json in the data folder.
 """
 
@@ -27,6 +28,7 @@ from pathlib import Path
 from imagesorter import __version__, tools
 
 log = logging.getLogger(__name__)
+SAMPLE_SPEECH = Path(__file__).parent / "data" / "sample_speech.ogg"
 
 
 class Report:
@@ -111,6 +113,16 @@ def _make_samples(folder: Path, ffmpeg: str | None) -> list[str]:
                   "-t", "2", "-c:v", "mpeg4", str(out)])
         if r.returncode == 0 and out.exists():
             made.append("video")
+        # Someone speaking (from second 2), then beeps (from second 20): for the speech and sounds check.
+        talk = folder / "VID_20240504_090000.mp4"
+        r = _run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=2",
+                  "-i", str(SAMPLE_SPEECH), "-f", "lavfi", "-i", "sine=frequency=1000:duration=12",
+                  "-filter_complex", ("[1:a]aresample=48000,adelay=2000:all=1,apad=whole_dur=20[s];"
+                                      "[2:a]aresample=48000,volume='if(lt(mod(t,1),0.3),0.3,0)':eval=frame[b];"
+                                      "[s][b]concat=n=2:v=0:a=1[a]"),
+                  "-map", "0:v", "-map", "[a]", "-t", "32", "-c:v", "mpeg4", "-c:a", "aac", str(talk)])
+        if r.returncode == 0 and talk.exists():
+            made.append("video with speech")
     return made
 
 
@@ -209,6 +221,8 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
         if smart:
             _check_smart(rep, server, client, data_dir, timeout, photo["id"] if photo else None)
             _check_faces(rep, server, client, data_dir, timeout)
+            if "video with speech" in made:
+                _check_audio(rep, server, client, data_dir, timeout)
     except Exception as e:  # noqa: BLE001
         log.exception("self-check failed")
         rep.add("sample folder", False, repr(e))
@@ -391,3 +405,43 @@ def _check_faces(rep: Report, server, client: _Client, data_dir: Path, timeout: 
     rep.add("faces step", state["items_done"] == state["items_total"] > 0 and not snap["problems"],
             f"{state['items_done']} of {state['items_total']} looked at, {state['faces']} faces; "
             f"{snap['problems'][:3]} {_step_errors(server, 'faces')}")
+
+
+def _check_audio(rep: Report, server, client: _Client, data_dir: Path, timeout: float) -> None:
+    """Speech and sounds: download Whisper small and CLAP, write down the sample video, search it."""
+    from imagesorter.ai import models as ai_models
+    from imagesorter.ai import sounds as ai_sounds
+    from imagesorter.ai import speech as ai_speech
+
+    specs = (ai_speech.SMALL, ai_sounds.CLAP)
+    started = time.time()
+    try:
+        for spec in specs:
+            if not ai_models.is_ready(data_dir, spec):
+                ai_models.Downloader(data_dir).download(spec)
+        rep.add("speech and sound models", all(ai_models.is_ready(data_dir, s) for s in specs),
+                f"{', '.join(s.id for s in specs)} ({time.time() - started:.0f} s)")
+    except Exception as e:  # noqa: BLE001
+        rep.add("speech and sound models", False, f"download failed: {e!r}")
+        return
+    client.post("/api/audio/model", {"model": ai_speech.SMALL.id})
+    status, body = client.post("/api/audio/enable", {"on": True})
+    if not rep.add("turn on speech and sounds", status == 200 and body.get("status") == "on", json.dumps(body)):
+        return
+    started = time.time()
+    snap = _wait_idle(server, timeout)
+    st = client.get("/api/state")["audio"]
+    rep.add("speech and sounds steps",
+            st["speech_done"] == st["speech_total"] > 0 and st["sounds_done"] == st["sounds_total"] > 0 and not snap["problems"],
+            f"{st['speech_done']} of {st['speech_total']} videos written down, {st['lines']} lines, "
+            f"{st['sounds_done']} listened to, in {time.time() - started:.0f} s; "
+            f"{snap['problems'][:3]} {_step_errors(server, 'speech')} {_step_errors(server, 'sounds')}")
+    q = urllib.parse.quote("apostle of the middle classes")
+    items = client.get(f"/api/media?q={q}").get("items", [])
+    top = items[0] if items else {}
+    rep.add("search what is said", "said" in top.get("why", []) and 1.0 <= (top.get("at") or 0) <= 4.0,
+            f"{top.get('said')!r} at {top.get('at')}")
+    items = client.get("/api/media?q=beeping").get("items", [])
+    heard = [i for i in items if "sound" in i.get("why", [])]
+    rep.add("search what is heard", len(heard) == 1 and (heard[0].get("at") or 0) >= 20,
+            f"{len(heard)} video(s), at {[i.get('at') for i in heard]}")

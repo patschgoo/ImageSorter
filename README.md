@@ -58,8 +58,20 @@ Under it, **milestone 1 (skeleton)**:
   countries and towns
 - Names and places combine with the rest of a search: `Anna in Lisbon`, `dog Munich`
 
-Next: milestone 3, audio (search what is said and heard in videos); see
-[docs/RESEARCH.md](docs/RESEARCH.md), section 10.
+**Milestone 3 (speech and sounds)** completes search in videos:
+
+- **What is said** (turn on once): every video's speech is written down with the second it was said,
+  in about 100 languages (Whisper large-v3-turbo; Silero VAD skips the quiet parts). Search
+  `happy birthday` or `wo ist der Schlüssel` and the video opens where it is said; the viewer shows
+  the whole transcript, click a line to jump there. A smaller "Fast" model is a choice in Settings
+- **What is heard**: every 10 seconds of sound get a CLAP vector, so `dog barking`, `applause` or
+  `waves` find the moment. A clip must fit the search better than 61 everyday sounds, and only
+  searches that name something audible are compared, so names and places do not find random videos
+- Runs on the graphics card with DirectML when there is one, otherwise on the processor (about twice
+  as fast as the video plays). One download of about 1.4 GB, checked and resumable; nothing is uploaded
+
+Next: milestone 4, understanding (clip summaries by a local language model, tags), or 6, MCP
+(search from Claude Desktop); see [docs/RESEARCH.md](docs/RESEARCH.md), section 10.
 
 Development:
 

@@ -37,6 +37,17 @@ Face models (not included; downloaded when "People" is turned on, from huggingfa
   SFace face recognizer, Apache-2.0. https://huggingface.co/opencv/face_recognition_sface
   Both from the OpenCV Zoo: https://github.com/opencv/opencv_zoo
 
+Speech and sound models (not included; downloaded when "Search what is said and heard"
+is turned on, from huggingface.co)
+  Whisper large-v3-turbo (MIT License) and Whisper small (Apache-2.0) by OpenAI.
+    https://huggingface.co/openai/whisper-large-v3-turbo, https://huggingface.co/openai/whisper-small
+    ONNX conversions by onnx-community: https://huggingface.co/onnx-community/whisper-large-v3-turbo,
+    https://huggingface.co/onnx-community/whisper-small
+  Silero VAD (finds where someone speaks), MIT License. https://github.com/snakers4/silero-vad
+    ONNX file from https://huggingface.co/onnx-community/silero-vad
+  CLAP (larger_clap_general) by LAION, Apache-2.0. https://huggingface.co/laion/larger_clap_general
+    ONNX conversion by Xenova: https://huggingface.co/Xenova/larger_clap_general
+
 Data included with the app
   Town names (imagesorter\data\places.tsv.gz): GeoNames, https://www.geonames.org,
     licensed under Creative Commons Attribution 4.0 (CC BY 4.0). Converted to a
@@ -47,3 +58,7 @@ Data included with the app
     borders, public domain, https://www.naturalearthdata.com. Simplified.
   Sample portrait for the self-check (imagesorter\data\sample_face.jpg): NASA,
     public domain (photos by NASA are not subject to copyright in the US).
+  Sample speech for the self-check (imagesorter\data\sample_speech.ogg): two sentences
+    from LibriSpeech (dev-clean 1272-128104-0000 and -0001), Panayotov et al. 2015,
+    https://www.openslr.org/12/, licensed CC BY 4.0; read for LibriVox (public domain).
+    Re-encoded as Opus.

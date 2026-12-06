@@ -12,7 +12,8 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     env:
-      # The smart search and face models, for the tests that run the real models; kept in the Actions cache.
+      # The smart search, face, speech (Whisper small) and sound models, for the tests that run the real models;
+      # kept in the Actions cache.
       IMAGESORTER_MODELS: ${{ github.workspace }}/.models
     steps:
       - uses: actions/checkout@v4
@@ -22,9 +23,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .models
-          key: models-${{ runner.os }}-siglip2-base-256-d1114256-faces-yunet-sface
-      - name: Download the smart search and face models (once, then from the cache)
-        run: uv run python -c "from imagesorter.ai import models as m, faces as f; d = m.Downloader('.'); d.download(m.STANDARD); d.download(f.FACES)"
+          key: models-${{ runner.os }}-siglip2-base-256-d1114256-faces-yunet-sface-whisper-small-36050c46-clap-d78c3994
+      - name: Download the models (once, then from the cache)
+        run: uv run python -c "from imagesorter.ai import models as m, faces as f; from imagesorter.ai import speech as s, sounds as so; d = m.Downloader('.'); [d.download(x) for x in (m.STANDARD, f.FACES, s.SMALL, so.CLAP)]"
       - name: Install ExifTool and FFmpeg (Windows)
         if: runner.os == 'Windows'
         run: choco install -y --no-progress exiftool ffmpeg

@@ -8,6 +8,8 @@
 - Names: a named person or a place in the library ("Anna", "Lisbon",
   "Italien") becomes a filter, and the rest of the text ranks the pictures
   ("Anna at the lake").
+- Sound: words said in a video (transcripts) and sounds that fit the text
+  (CLAP) rank videos too, and open them at that second (imagesorter.audiosearch).
 - Results below the model's own "probably not a match" line are hidden; if
   nothing is left, the closest few are shown and marked as weak.
 """
@@ -23,8 +25,9 @@ from pathlib import Path
 
 import numpy as np
 
-from imagesorter import library, places
+from imagesorter import audiosearch, library, places
 from imagesorter.ai import models as ai_models
+from imagesorter.ai import sounds as ai_sounds
 from imagesorter.ai.runtime import get_embedder
 from imagesorter.db import setting_bool
 from imagesorter.stages.visual import active_model
@@ -32,6 +35,9 @@ from imagesorter.stages.visual import active_model
 log = logging.getLogger(__name__)
 
 WORD_BONUS = 0.05      # name, folder, app, date or text in the picture matches every word
+SAID_BONUS = 0.10      # the words are said in the video (times the share of words, 1.2 for the exact phrase)
+SOUND_SCALE = 0.5      # a sound score of HEARD ranks like a picture just at the line; 0.45 like a clear picture
+BOTH_BONUS = 0.02      # it looks and sounds like the description
 WEAK_SHOWN = 30        # closest results shown when nothing is a clear match
 # "Find similar": unrelated pictures already score about 0.5 with each other, so
 # a fixed line does not work. A result has to stand out from this picture's
@@ -112,7 +118,8 @@ class Hit:
     content_id: str
     score: float
     at: float | None = None        # best second in a video
-    why: list[str] = field(default_factory=list)  # "picture", "words"
+    why: list[str] = field(default_factory=list)  # "picture", "words", "said", "sound", "person", "place"
+    said: str | None = None        # the line where the words are said
 
 
 class VectorIndex:
@@ -120,7 +127,8 @@ class VectorIndex:
 
     CHUNK = 65536
 
-    def __init__(self) -> None:
+    def __init__(self, table: str = "vectors") -> None:
+        self.table = table
         self.lock = threading.Lock()
         self.model: str | None = None
         self.signature: tuple | None = None
@@ -136,7 +144,7 @@ class VectorIndex:
 
     def refresh(self, conn: sqlite3.Connection, model: str) -> None:
         sig = tuple(conn.execute(
-            "SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM vectors WHERE model=?", (model,)
+            f"SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM {self.table} WHERE model=?", (model,)
         ).fetchone())
         with self.lock:
             if self.model == model and self.signature == sig:
@@ -148,7 +156,7 @@ class VectorIndex:
 
     def _rows(self, conn, model: str, extra: str, args: tuple):
         return conn.execute(
-            f"SELECT rowid, content_id, t, vec FROM vectors WHERE model=? {extra} ORDER BY content_id, t",
+            f"SELECT rowid, content_id, t, vec FROM {self.table} WHERE model=? {extra} ORDER BY content_id, t",
             (model, *args),
         ).fetchall()
 
@@ -156,7 +164,7 @@ class VectorIndex:
         rows = self._rows(conn, model, extra, args)
         self.mat, self.times, self.cids, self.starts, self.pos = self._arrays(rows)
         self.max_rowid = max((r[0] for r in rows), default=0)
-        log.info("search index: %d items, %d vectors (%s)", len(self.cids), len(rows), model)
+        log.info("search index: %d items, %d vectors (%s, %s)", len(self.cids), len(rows), self.table, model)
 
     def _append(self, conn, model: str, sig: tuple) -> bool:
         rows = self._rows(conn, model, "AND rowid > ?", (self.max_rowid,))
@@ -190,6 +198,21 @@ class VectorIndex:
                 cids.append(r[1])
                 starts.append(i)
         return mat, times, cids, np.array(starts, dtype=np.int64), {c: i for i, c in enumerate(cids)}
+
+    def best_where(self, q: np.ndarray, keep) -> dict[str, tuple[float, float]]:
+        """Best (score, second) per item among the rows keep(rows, scores) accepts."""
+        out: dict[str, tuple[float, float]] = {}
+        with self.lock:
+            q = q.astype(np.float32)
+            for i in range(0, len(self.mat), self.CHUNK):
+                rows = self.mat[i:i + self.CHUNK].astype(np.float32)
+                s = rows @ q
+                for r in np.flatnonzero(keep(rows, s)):
+                    row = i + int(r)
+                    cid = self.cids[int(np.searchsorted(self.starts, row, side="right")) - 1]
+                    if cid not in out or s[r] > out[cid][0]:
+                        out[cid] = (float(s[r]), float(self.times[row]))
+        return out
 
     def scores(self, q: np.ndarray) -> np.ndarray:
         out = np.empty(len(self.mat), np.float32)
@@ -229,6 +252,8 @@ class Search:
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
         self.index = VectorIndex()
+        self.sound_index = VectorIndex("sound_vectors")
+        self.sound_check = audiosearch.SoundCheck()
         self._qcache: OrderedDict[tuple, np.ndarray] = OrderedDict()
         self._rcache: OrderedDict[tuple, tuple[list[Hit], bool]] = OrderedDict()
         self._lock = threading.Lock()
@@ -236,6 +261,39 @@ class Search:
     # -- state -------------------------------------------------------------------
     def ready(self, conn) -> bool:
         return ai_models.is_ready(self.data_dir, active_model(conn))
+
+    def hearing(self, conn) -> bool:
+        """Videos can be found by what is said or heard in them."""
+        return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM speech) OR EXISTS (SELECT 1 FROM sound_vectors)").fetchone()[0])
+
+    def ranks(self, conn) -> bool:
+        """A search text gets ranked results (not just a filtered timeline)."""
+        return self.ready(conn) or self.hearing(conn)
+
+    def _clap(self, conn):
+        if not ai_models.is_ready(self.data_dir, ai_sounds.CLAP):
+            return None
+        from imagesorter.stages.sounds import get_model
+
+        return get_model(ai_models.model_dir(self.data_dir, ai_sounds.CLAP), gpu=setting_bool(conn, "search_gpu", True))
+
+    def _heard(self, conn, text: str, allowed: set[str]) -> dict[str, tuple[float, float]]:
+        """Videos with a sound that fits the text: content id -> (CLAP score, second)."""
+        clap = self._clap(conn)
+        if clap is None or not audiosearch.sounds_like(text):
+            return {}
+        self.sound_index.refresh(conn, ai_sounds.CLAP.id)
+        if not len(self.sound_index):
+            return {}
+        key = ("clap", text.lower().strip())
+        with self._lock:
+            q = self._qcache.get(key)
+        if q is None:
+            q = clap.embed_texts([ai_sounds.QUERY.format(text.strip())])[0]
+            with self._lock:
+                self._qcache[key] = q
+        found = self.sound_index.best_where(q, lambda rows, _s: self.sound_check.heard(clap, q, rows))
+        return {cid: v for cid, v in found.items() if cid in allowed}
 
     def warm_up(self, conn) -> None:
         """Load the vectors and the text model now, so the first search is quick."""
@@ -285,7 +343,8 @@ class Search:
         if ready:
             self.index.refresh(conn, spec.id)
         key = (spec.id, ready, self.index.signature, (text or "").strip().lower(), like, tuple(sorted(filters.items())),
-               conn.execute("SELECT COALESCE(MAX(rowid),0) FROM media_text").fetchone()[0], _names_signature(conn))
+               conn.execute("SELECT COALESCE(MAX(rowid),0) FROM media_text").fetchone()[0], _names_signature(conn),
+               _audio_signature(conn))
         with self._lock:
             if key in self._rcache:
                 self._rcache.move_to_end(key)
@@ -309,21 +368,44 @@ class Search:
         best = times = None
         cids: list[str] = []
         pos: dict[str, int] = {}
+        floor = spec.floor
+        allowed: set[str] | None = None
         if ready and len(self.index) and text.strip():
             best, times, cids, pos = self.index.best_per_item(self._text_vector(conn, spec, text))
             allowed = self._allowed(conn, filters)
-            floor = spec.floor
             for i in np.flatnonzero(best >= floor):
                 cid = cids[i]
                 if cid in allowed:
                     hits[cid] = Hit(cid, float(best[i]), _moment(times[i]), ["picture"])
-        for cid in words:
+
+        def base(cid: str) -> Hit:
             h = hits.get(cid)
             if h is None:
                 i = pos.get(cid) if best is not None else None
-                base = max(float(best[i]), spec.floor) if i is not None else spec.floor
-                at = _moment(times[i]) if i is not None else None
-                h = hits[cid] = Hit(cid, base, at, [])
+                score = max(float(best[i]), floor) if i is not None else floor
+                h = hits[cid] = Hit(cid, score, _moment(times[i]) if i is not None else None, [])
+            return h
+
+        if text.strip() and self.hearing(conn):
+            if allowed is None:
+                allowed = self._allowed(conn, filters)
+            for cid, sd in audiosearch.said(conn, text, allowed).items():
+                h = base(cid)
+                h.score += SAID_BONUS * sd.strength
+                h.at, h.said = round(sd.at, 2), sd.text
+                h.why.append("said")
+            for cid, (cos, t) in self._heard(conn, text, allowed).items():
+                sound = floor + (cos - ai_sounds.HEARD) * SOUND_SCALE
+                h = hits.get(cid)
+                if h is None:
+                    hits[cid] = Hit(cid, sound, round(t, 2), ["sound"])
+                    continue
+                if sound > h.score and "said" not in h.why:
+                    h.at = round(t, 2)
+                h.score = max(h.score, sound) + (BOTH_BONUS if "picture" in h.why else 0.0)
+                h.why.append("sound")
+        for cid in words:
+            h = base(cid)
             h.score += WORD_BONUS
             h.why.append("words")
         ranked = sorted(hits.values(), key=lambda h: -h.score)
@@ -384,6 +466,14 @@ class Search:
             "SELECT COUNT(DISTINCT content_id) FROM vectors WHERE model=?", (spec.id,)
         ).fetchone()[0]
         return {"model": spec.id, "ready": ai_models.is_ready(self.data_dir, spec), "items": counts}
+
+
+def _audio_signature(conn) -> tuple:
+    """Changes when lines are written down or sound vectors are added."""
+    return tuple(conn.execute(
+        "SELECT (SELECT COALESCE(MAX(line_id), 0) || ':' || COUNT(*) FROM speech),"
+        " (SELECT COALESCE(MAX(rowid), 0) FROM sound_vectors)"
+    ).fetchone())
 
 
 def _names_signature(conn) -> tuple:

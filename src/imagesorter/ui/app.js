@@ -51,6 +51,7 @@ function icon(name) {
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     similar: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M15 3h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4"/>',
     spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+    sound: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" style="stroke:currentColor;fill:none;stroke-width:2.4"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   };
   const span = document.createElement("span");
@@ -235,6 +236,7 @@ function tileLabel(it) {
   if (d) parts.push(d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }));
   if (it.source && it.source !== "camera") parts.push(sourceLabel(it.source));
   if (!it.online) parts.push("drive not connected");
+  if (it.said) parts.push(`says “${it.said}”`);
   return parts.join(", ");
 }
 
@@ -255,9 +257,13 @@ function makeTile(it, index) {
     placeholder(tile, it);
   }
   if (it.kind === "video") {
-    tile.append(it.at !== undefined && it.at !== null
-      ? h("span", { class: "vid at", title: "The matching moment" }, icon("play"), `at ${fmtDuration(it.at)}`)
-      : h("span", { class: "vid" }, icon("play"), it.duration ? fmtDuration(it.duration) : ""));
+    const why = it.why || [];
+    const how = why.includes("said") ? "said at" : why.includes("sound") && !why.includes("picture") ? "heard at" : "at";
+    const label = it.at !== undefined && it.at !== null
+      ? h("span", { class: "vid at", title: "The matching moment" }, icon(how === "heard at" ? "sound" : "play"), `${how} ${fmtDuration(it.at)}`)
+      : h("span", { class: "vid" }, icon("play"), it.duration ? fmtDuration(it.duration) : "");
+    // What was said where the video matched, so the right one can be told apart without opening it.
+    tile.append(it.said ? h("span", { class: "said-box" }, label, h("span", { class: "q" }, `“${it.said}”`)) : label);
   }
   if (it.source && it.source !== "camera" && SOURCES[it.source]) {
     tile.append(h("span", { class: "src", style: `background:${SOURCES[it.source].color}`, title: sourceLabel(it.source) }));
@@ -601,6 +607,7 @@ function renderPanel(panel, it, d) {
   add("Type", (d.kind === "video" ? "Video" : "Photo") + (d.mime ? ` · ${d.mime.split("/")[1].toUpperCase()}` : ""));
   add("Size", [d.width && d.height ? `${d.width} × ${d.height}` : "", fmtBytes(d.size)].filter(Boolean).join(" · "));
   if (d.kind === "video") add("Length", fmtDuration(d.duration));
+  add("Sound", audioRow(d));
   add("Camera", [d.make, d.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 "));
   add("From", sourceLabel(d.source));
   if (d.place && d.place.city) {
@@ -623,6 +630,7 @@ function renderPanel(panel, it, d) {
         },
       }, icon("similar"), d.kind === "video" ? "Find similar (this moment)" : "Find similar")));
   }
+  if (d.speech && d.speech.length) panel.append(speechInPanel(d, it));
   if (d.text) {
     const pre = h("div", { class: "ocr-text" }, d.text);
     panel.append(h("div", {},
@@ -781,6 +789,7 @@ async function renderSettings() {
     toggle("skip_cloud_only", "Skip cloud-only files", "OneDrive and Dropbox files that are not downloaded are skipped, so nothing is downloaded by accident.")));
   view.append(renderSearchSettings(st, toggle));
   view.append(renderPeopleSettings(st));
+  view.append(renderAudioSettings(st));
   view.append(h("div", { class: "card" }, h("h2", {}, "Helper programs"),
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "ExifTool"),
       h("span", {}, "Reads dates, places and cameras from your files."),
@@ -927,6 +936,7 @@ function renderBanner(st) {
       h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/search/dismiss"); pollSoon(); } }, "Not now")));
   }
   peopleBanner(st, box);
+  audioBanner(st, box);
   const problems = st.indexer.problems || [];
   if (problems.length && !st.indexer.running && sessionStorage.getItem("hideProblems") !== String(st.indexer.finished_at)) {
     const list = h("ul", { hidden: true }, problems.slice(0, 12).map((p) => h("li", {}, p)));
@@ -945,7 +955,8 @@ async function poll() {
   try {
     onState(await api("GET", "/state"));
   } catch { /* server restarting or closing */ }
-  const busy = S.state?.indexer.running || S.state?.search?.download.running || S.state?.people?.download.running;
+  const busy = S.state?.indexer.running || S.state?.search?.download.running || S.state?.people?.download.running ||
+    S.state?.audio?.download.running;
   pollTimer = setTimeout(poll, busy ? 1000 : 3000);
 }
 
@@ -968,6 +979,7 @@ function onState(st) {
   }
   $("#nav-count").textContent = st.library.media ? fmtNum(st.library.media) : "";
   onPeopleState(prev, st);
+  onAudioState(prev, st);
   const changed = !prev || prev.indexer.phase !== st.indexer.phase || prev.indexer.running !== st.indexer.running ||
     prev.library.roots !== st.library.roots;
   if (changed) {

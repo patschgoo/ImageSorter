@@ -27,6 +27,8 @@ PHASE_LABELS = {
     "visual": "Understanding pictures",
     "text": "Reading text in pictures",
     "faces": "Finding faces",
+    "speech": "Listening to what is said",
+    "sounds": "Listening to sounds",
 }
 
 
@@ -156,7 +158,7 @@ class Indexer:
                         if self._stop.is_set():
                             raise Stopped
 
-                    rs = jobs.run_stage(conn, stage, progress=progress)
+                    rs = jobs.run_stage(conn, stage, progress=progress, should_stop=self._stop.is_set)
                     summary[stage.name] = {"done": rs.done, "failed": rs.failed}
                 if stage.after and not self._stop.is_set():
                     self._set(phase=stage.name + "_after", label=stage.after_title or stage.title, done=0, total=0)
@@ -166,7 +168,7 @@ class Indexer:
                         log.exception("%s failed", stage.after_title)
                         problems.append(f"{stage.after_title or stage.name}: {e}")
             self._set(skipped_steps=skipped)
-        except Stopped:
+        except (Stopped, jobs.Interrupted):
             summary["stopped"] = True
         except Exception as e:  # noqa: BLE001 - keep the app alive, show the problem
             log.exception("indexing failed")

@@ -1,0 +1,18 @@
+Read-aloud speech for the speech tests. Both recordings are LibriVox audiobooks
+(public domain), as cut and transcribed by the datasets below, which are
+licensed CC BY 4.0. They were re-encoded (Opus, 16 kHz, mono) for the tests.
+
+de_mls.ogg
+    Multilingual LibriSpeech (German), utterance 4705_13109_000000:
+    "denken sie soeben weilten meine gedanken bei ihnen in adelaide ..."
+    from "Wunderwelten" (1911), LibriVox.
+    Pratap et al., "MLS: A Large-Scale Multilingual Dataset for Speech Research"
+    (2020), https://www.openslr.org/94/ - CC BY 4.0
+
+../../../src/imagesorter/data/sample_speech.ogg   (also used by the app's self-check)
+    LibriSpeech dev-clean, utterances 1272-128104-0000 and 1272-128104-0001:
+    "Mister Quilter is the apostle of the middle classes and we are glad to
+    welcome his gospel. Nor is Mister Quilter's manner less interesting than
+    his matter."
+    Panayotov et al., "LibriSpeech: an ASR corpus based on public domain audio
+    books" (2015), https://www.openslr.org/12/ - CC BY 4.0

@@ -9,6 +9,7 @@ the rest waits until the drive is back.
 from __future__ import annotations
 
 import sqlite3
+import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
@@ -23,6 +24,21 @@ RETRY_DELAY = 10 * 60   # a failed item waits this long before its next try
 class StepOff(RuntimeError):
     """A step's check() raises this when the step is turned off or not possible on
     this PC (no search model yet, no Windows OCR). Not an error: it is skipped."""
+
+
+class Interrupted(BaseException):
+    """Raised inside a step (see check_stop) when indexing is paused in the middle of
+    a long item; the batch is handed back and done again later."""
+
+
+_local = threading.local()
+
+
+def check_stop() -> None:
+    """For steps that take long per item (speech): stop now if indexing is being paused."""
+    should_stop = getattr(_local, "should_stop", None)
+    if should_stop is not None and should_stop():
+        raise Interrupted
 
 
 @dataclass(frozen=True)
@@ -203,9 +219,22 @@ def run_stage(
     *,
     limit: int | None = None,
     progress: Callable[[Stage, RunStats], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> RunStats:
-    """Run one stage until nothing reachable is left (or `limit` items are processed)."""
+    """Run one stage until nothing reachable is left (or `limit` items are processed).
+
+    should_stop lets a step stop in the middle of an item (see check_stop).
+    """
     stats = RunStats()
+    _local.should_stop = should_stop
+    try:
+        _run_batches(conn, stage, stats, limit, progress)
+    finally:
+        _local.should_stop = None
+    return stats
+
+
+def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progress) -> None:
     while limit is None or stats.done + stats.failed < limit:
         size = stage.batch_size if limit is None else min(stage.batch_size, limit - stats.done - stats.failed)
         batch = claim(conn, stage, size)
@@ -228,7 +257,6 @@ def run_stage(
         stats.batches += 1
         if progress:
             progress(stage, stats)
-    return stats
 
 
 def progress_table(conn: sqlite3.Connection) -> list[sqlite3.Row]:

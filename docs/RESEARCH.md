@@ -4,10 +4,10 @@ Research notes and a recommended design for a semantic photo and video indexer, 
 pipeline in the reference video, built for **one Windows PC**. An **Android phone** is the
 companion, and a **NAS is an optional future step**.
 
-Status (December 2026): **milestones 1, 1.5, 2 and 5 are built**: scanner, index, job queue,
-metadata, the Windows app, smart search with text in pictures, and people and places (see
-[GETTING_STARTED.md](GETTING_STARTED.md), section 10.1 for milestone 2 and 10.2 for milestone 5).
-Milestones 3, 4, 6 and 7 are still design.
+Status (December 2026): **milestones 1, 1.5, 2, 3 and 5 are built**: scanner, index, job queue,
+metadata, the Windows app, smart search with text in pictures, speech and sounds in videos, and
+people and places (see [GETTING_STARTED.md](GETTING_STARTED.md), and sections 10.1 for milestone
+2, 10.2 for milestone 5 and 10.3 for milestone 3). Milestones 4, 6 and 7 are still design.
 VRAM figures and throughput numbers are estimates. Measure them on a ~10 GB sample folder first.
 
 **Built for anyone, not one PC.** The target machine below is the first one it must run well on.
@@ -379,7 +379,7 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | 1. Skeleton (**built**, CLI) | Volume-aware scanner, content IDs, ExifTool metadata, file-name dates and sources for messaging apps, SQLite, job queue | A ~10 GB sample folder indexed, resumable, survives a USB drive changing letter |
 | 1.5 Desktop app (**built**) | `ImageSorter.exe`: own window (Edge WebView2 via pywebview), add folders, background indexing with progress, previews (WebP thumbnails; HEIC, RAW and video frames), timeline with filters, viewer. ExifTool and FFmpeg included. Built and self-tested on Windows in GitHub Actions | A non-technical user can install, add a folder and browse by date and source |
 | 2. Smart search (**built**) | SigLIP 2 (ONNX Runtime, DirectML or CPU), video keyframes every 2 s, Windows OCR into FTS5, hybrid ranking, find similar, model download in the app (10.1). RAM++ tags and two-pass sampling moved to milestone 4 | "Running in the forest" returns the right seconds |
-| 3. Audio | Whisper, PANNs/BEATs, CLAP; speech and sound search | "My boot is full of water" finds the clip |
+| 3. Audio (**built**) | Whisper large-v3-turbo with Silero VAD (transcripts with times, FTS5), CLAP every 10 s for sounds, both on ONNX Runtime (10.3). PANNs/BEATs tags not needed: CLAP covers them | "My boot is full of water" finds the clip |
 | 4. Understanding | Qwen3.5-9B clip summaries (JSON), RAM++ tags, two-pass sampling, model-swapping scheduler | Long, specific queries work; VRAM never overflows |
 | 5. People + places (**built**) | Faces (YuNet + SFace, ONNX Runtime on the CPU) grouped into people with corrections that stick; offline town names (GeoNames); camera files borrow the phone's place; offline world map (10.2). Clock-offset fix and full-res re-read later | People and Places screens |
 | 6. MCP + Ask | MCP server with privacy switches; local agent mode | The boot example works from Claude Desktop |
@@ -480,6 +480,50 @@ demo library with GPS (December 2026).
 - **Map**: Natural Earth 1:50m land and borders (public domain, 454 KB) drawn on a canvas with
   Web Mercator; photos cluster on a 64-pixel grid. No map tiles, no internet. "Show on map"
   (OpenStreetMap in the browser) is still offered for files with their own GPS.
+
+### 10.3 Milestone 3 as built, and where it differs from the plan
+
+Measured in December 2026 on a 4-core cloud processor (no graphics card): 20 LibriSpeech
+dev-clean clips (English) and 20 Multilingual LibriSpeech clips (German), 400 ESC-50 clips (50
+kinds of sound), and two NASA videos (public domain).
+
+- **Speech: Whisper, our own decoding on ONNX Runtime** (no PyTorch, no transformers). The
+  onnx-community exports (encoder, and a decoder with a key-value cache), pinned and checked. The
+  log-mel input and OpenAI's decoding rules (timestamps, suppressed tokens, the first timestamp at
+  most 1 s in, no-speech probability, compression ratio over 2.4 = a repetition loop) are
+  reimplemented; the features match the reference exactly.
+
+  | Model (download) | Wrong words, English | German | Speed on the processor (× real time) |
+  |---|---|---|---|
+  | large-v3-turbo, int8 (1.09 GB) **Standard** | 4.7 % | 10.1 % | 1.6 to 2.2 |
+  | large-v3-turbo, fp16 encoder for the graphics card (1.72 GB) | 4.7 % | 10.3 % | 0.7 (meant for the GPU) |
+  | small, int8 (254 MB) **Fast** | 8.3 % | 19.7 % | 3.5 to 4.2 |
+  | base (for comparison) | 10.7 % | 28.8 % | 8.5 to 11 |
+
+  The language is detected once per video, on its longest stretch of speech (0 of 40 wrong). Given
+  the wrong language Whisper translates instead of writing down, so one language per video is
+  safer than one per window. A 9-minute radio call with the ISS (crackly, several speakers) took
+  3.5 minutes with the standard model and was nearly word-perfect after the first noisy seconds.
+- **Silero VAD v5** (MIT, 2 MB) finds where someone speaks; only those parts go to Whisper, in
+  windows of up to 30 seconds. Silence costs almost nothing and Whisper cannot invent text there.
+- **Sounds: LAION CLAP (larger_clap_general**, Apache-2.0), audio half in fp16 (143 MB, same
+  results as full precision), text half int8. One vector per 10 seconds of sound, silent parts
+  skipped, long videos decoded piece by piece. On ESC-50: the right kind first for 91 % of clips.
+  A clip counts at a score of 0.30 *and* when it fits the search better than 61 everyday sounds
+  (speech, music, traffic, ...): 81 % of clips found, 87 % of what is found right.
+- **Names are not sounds.** CLAP reads a name like "Owen" or "Hamburg" as "someone speaking" and
+  matched read-aloud speech above any reference sound. A bigger reference list (the 540 AudioSet
+  classes) cut those mistakes but also cut recall to 65 %. So only searches with a word that names
+  something audible (about 400 words: animals, vehicles, instruments, weather, household, human
+  sounds) are compared with sounds at all. What people say is found through the transcripts.
+- **Search**: transcript lines go into FTS5 (accents folded). A line counts when it holds all the
+  words of a short search, or three quarters of a longer one; the next line is read with it,
+  because Whisper splits sentences. It adds to the picture score, so a video where it is said and
+  also seen ranks first. Searching works without smart search too.
+- **Not yet**: speed on a graphics card (DirectML) is unmeasured; sound search in German (CLAP
+  understands English only); who is speaking (speaker names); "people talking" as a sound (CLAP
+  scores speech poorly, the transcript covers it). Pausing stops even in the middle of a long
+  video; that video is then done again from its start, which could later resume where it stopped.
 
 ---
 

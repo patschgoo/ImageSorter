@@ -24,8 +24,8 @@ def terms_of(text: str | None) -> list[str]:
 def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     """WHERE clause for the timeline filters (kind, source, year) and words.
 
-    Every word must match the file or folder name, camera, app, date, or the
-    text found in the picture.
+    Every word must match the file or folder name, camera, app, date, the
+    text found in the picture or what is said in the video.
     """
     where = [PRESENT]
     args: list = []
@@ -74,12 +74,14 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
             " OR m.make LIKE ? ESCAPE '\\' OR m.model LIKE ? ESCAPE '\\' OR m.source_app LIKE ? ESCAPE '\\'"
             " OR m.taken_sort LIKE ? ESCAPE '\\'"
             " OR m.content_id IN (SELECT content_id FROM media_text WHERE media_text MATCH ?)"
+            " OR m.content_id IN (SELECT s.content_id FROM speech_text JOIN speech s ON s.line_id=speech_text.rowid"
+            "  WHERE speech_text MATCH ?)"
             " OR m.content_id IN (SELECT fc.content_id FROM faces fc JOIN persons ps USING (person_id)"
             "  WHERE ps.name LIKE ? ESCAPE '\\')"
             " OR m.content_id IN (SELECT content_id FROM media_place"
             "  WHERE city LIKE ? ESCAPE '\\' OR region LIKE ? ESCAPE '\\' OR country LIKE ? ESCAPE '\\'))"
         )
-        args += [p] * 5 + [fts_term(term)] + [p] * 4
+        args += [p] * 5 + [fts_term(term)] * 2 + [p] * 4
     return " AND ".join(where), args
 
 

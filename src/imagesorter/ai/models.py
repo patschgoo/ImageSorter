@@ -157,13 +157,16 @@ class Downloader:
         with self._lock:
             return dict(self._state)
 
-    def start(self, spec: ModelSpec) -> bool:
+    def start(self, spec: ModelSpec, *more: ModelSpec) -> bool:
+        """Download one model, or several one after the other with one progress bar."""
+        specs = (spec, *more)
         with self._lock:
             if self._thread and self._thread.is_alive():
                 return False
             self._cancel.clear()
-            self._state.update(running=True, model=spec.id, done=0, total=spec.download_bytes, error=None, finished=None)
-            self._thread = threading.Thread(target=self._run, args=(spec,), name="model-download", daemon=True)
+            self._state.update(running=True, model=spec.id, done=0, total=sum(s.download_bytes for s in specs),
+                               error=None, finished=None)
+            self._thread = threading.Thread(target=self._run, args=specs, name="model-download", daemon=True)
             self._thread.start()
             return True
 
@@ -180,10 +183,15 @@ class Downloader:
         with self._lock:
             self._state.update(kw)
 
-    def _run(self, spec: ModelSpec) -> None:
+    def _run(self, spec: ModelSpec, *more: ModelSpec) -> None:
         error = None
         try:
-            self.download(spec)
+            offset = 0
+            for s in (spec, *more):
+                if not is_ready(self.data_dir, s):
+                    self.download(s, offset)
+                offset += s.download_bytes
+                self._set(done=offset)
         except Cancelled:
             error = None
         except Exception as e:
@@ -194,14 +202,14 @@ class Downloader:
         if error is None and not self._cancel.is_set() and self.on_finished:
             self.on_finished(spec)
 
-    def download(self, spec: ModelSpec) -> None:
+    def download(self, spec: ModelSpec, offset: int = 0) -> None:
         target = model_dir(self.data_dir, spec)
         target.mkdir(parents=True, exist_ok=True)
         (target / "ready.json").unlink(missing_ok=True)
         free = shutil.disk_usage(target).free
         if free < spec.download_bytes + (200 << 20):
             raise OSError(f"Not enough free disk space: {spec.download_bytes / 1e9:.1f} GB needed")
-        done_before = 0
+        done_before = offset
         for f in spec.files:
             self._fetch(spec, f, target, done_before)
             done_before += f.size

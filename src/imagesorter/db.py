@@ -11,7 +11,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -153,6 +153,44 @@ CREATE TABLE IF NOT EXISTS media_place (
 );
 CREATE INDEX IF NOT EXISTS media_place_city ON media_place(place_id);
 CREATE INDEX IF NOT EXISTS media_place_cc ON media_place(cc);
+
+-- Speech: what is said in videos, one line per phrase, with when it was said (seconds).
+CREATE TABLE IF NOT EXISTS speech (
+    line_id     INTEGER PRIMARY KEY,
+    content_id  TEXT NOT NULL,
+    t0          REAL NOT NULL,
+    t1          REAL NOT NULL,
+    text        TEXT NOT NULL,
+    lang        TEXT
+);
+CREATE INDEX IF NOT EXISTS speech_media ON speech(content_id, t0);
+CREATE VIRTUAL TABLE IF NOT EXISTS speech_text USING fts5(
+    text, content = 'speech', content_rowid = 'line_id', tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS speech_added AFTER INSERT ON speech BEGIN
+    INSERT INTO speech_text(rowid, text) VALUES (new.line_id, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS speech_removed AFTER DELETE ON speech BEGIN
+    INSERT INTO speech_text(speech_text, rowid, text) VALUES ('delete', old.line_id, old.text);
+END;
+
+-- Sounds: one vector per 10 seconds of a video's sound (t = where the 10 seconds start).
+CREATE TABLE IF NOT EXISTS sound_vectors (
+    content_id  TEXT NOT NULL,
+    model       TEXT NOT NULL,
+    t           REAL NOT NULL,
+    vec         BLOB NOT NULL,           -- float16, normalized (CLAP)
+    PRIMARY KEY (content_id, model, t)
+);
+
+-- Per video: whether it has sound, how much of it is speech and in which language.
+CREATE TABLE IF NOT EXISTS media_audio (
+    content_id    TEXT PRIMARY KEY,
+    has_audio     INTEGER NOT NULL,
+    speech_s      REAL,                  -- seconds where someone speaks
+    lang          TEXT,                  -- the language spoken most
+    speech_model  TEXT                   -- the model that wrote the lines down
+);
 """
 
 

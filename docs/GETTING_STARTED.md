@@ -84,6 +84,25 @@ groups the faces into people. Nothing leaves your PC. Then:
 - Search with names: `Anna`, `Anna beach`, `Anna Tom` (photos with both).
 - **Settings → People** turns it off again or forgets every face and name.
 
+**What is said and heard in videos.** Turn it on from the banner or in **Settings → Speech and
+sounds**. It downloads the speech and sound models once (about 1.4 GB; 2 GB with a graphics card),
+then two steps listen to every video: *Listening to what is said* writes down the speech with the
+second it was said, in the language spoken (German, English and about 100 more), and *Listening to
+sounds* notes what can be heard every 10 seconds. Nothing leaves your PC. Then:
+
+- Search for words someone says: `happy birthday`, `Wo ist der Schlüssel`, `my boot is full of
+  water`. The video opens a moment before it is said, and the result shows the sentence.
+- Search for sounds in English: `dog barking`, `applause`, `waves`, `church bells`, `fireworks`.
+  Only searches that name something you can hear are compared with the sounds, so a search for a
+  name or a place never finds random videos by their sound.
+- In the viewer, *Said in this video* lists everything that was said; click a line to play the
+  video from there. **Copy** copies the whole transcript.
+- On the processor, writing down speech takes a little under half as long as the video plays
+  (a 9-minute video took 3½ minutes in a test). **Fast** in Settings uses a smaller model: about twice as quick,
+  with twice as many wrong words. With a graphics card the large model runs there.
+- **Settings → Speech and sounds** turns it off, forgets everything that was written down, or
+  removes the models.
+
 **Places.** Photos with GPS (most phone photos) get the name of their town and country, from a
 list of towns built into the app, so nothing is looked up online. Photos from a camera without GPS
 take the place of a phone photo taken within two hours; the viewer marks those as *Probably*.
@@ -94,7 +113,7 @@ photos to see them) and a list of countries and towns. Search for places by name
 
 **Viewer.** Click a picture or video. On the right you see the date and *where the date came from*
 (the camera, the file name, ...), the camera, the size and length, the place (click the town to see all photos from there; **Show on map** for files with their own GPS), the people in it,
-and every copy of the file. **Open** opens it in your usual photo app, **Show in Explorer** shows
+what is said in a video, and every copy of the file. **Open** opens it in your usual photo app, **Show in Explorer** shows
 the file. Keys: ← and → for previous and next, Esc to close.
 
 **Show on map** opens OpenStreetMap in your browser with the photo's coordinates. That is the only
