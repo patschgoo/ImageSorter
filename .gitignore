@@ -5,7 +5,3 @@ __pycache__/
 dist/
 build/
 *.egg-info/
-
-# Windows app build output
-/build/
-/dist/
