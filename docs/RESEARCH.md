@@ -13,8 +13,10 @@ estimates. Measure them on a 1% sample of the library first.
 
 | Part | Value | What it means for the design |
 |---|---|---|
-| GPU | **NVIDIA RTX 3060 Ti, 8 GB** (Ampere) | Every model fits, but **one at a time**. The clip model must be ~4B (or 9B with fewer frames). CUDA, so the easy path for every tool |
-| RAM | **32 GB DDR4** | Plenty for the database, caches and llama.cpp CPU offload in a pinch |
+| GPU | **NVIDIA RTX 3060 Ti, 8 GB** (Ampere; to be confirmed with `nvidia-smi`) | Every model fits, but **one at a time**. The clip model must be ~4B (or 9B with fewer frames). CUDA, so the easy path for every tool |
+| CPU | **AMD Ryzen 7 5800X**, 8 cores / 16 threads, **no integrated graphics** | Strong enough to run a second "CPU lane" next to the GPU (6.10) and to software-decode the files NVDEC can't. The monitor runs on the 3060 Ti, so the desktop keeps ~0.5–1 GB of VRAM: plan on **~7 GB usable** |
+| RAM | **32 GB DDR4**, but only ~10 GB free during normal use | Fine for the database and caches. Don't plan on offloading big models to RAM; let the heavy batch run overnight when apps are closed, and cap Docker/WSL2 memory (`.wslconfig`) if Immich is tried |
+| Board / OS | ASUS ROG Strix B550-A (PCIe 4.0, 2× M.2), Windows 11 Pro (Insider build 26300) | Put the index and frame cache on an M.2 SSD. WSL2/Docker work (virtualisation is on). If CUDA or WSL misbehave, the Insider build is a suspect |
 | Storage | Local and USB drives (no NAS yet) | Index on the SSD. Files on HDDs and USB drives that may be unplugged or change drive letter |
 | Phone | Android | Backup, GPS log and search client. It does no indexing |
 
@@ -94,8 +96,9 @@ estimates. Measure them on a 1% sample of the library first.
 - **The search service never needs the big GPU models.** The SigLIP 2 *text* encoder runs on the CPU
   through ONNX (tens to a few hundred ms per query), so search stays fast while the indexer uses
   the card.
-- **Tip:** if the CPU has integrated graphics, plugging the monitor into the motherboard frees the
-  ~0.5–1 GB of VRAM the Windows desktop otherwise uses.
+- **No integrated graphics on the 5800X**, so the desktop always shares the card. Budget ~7 GB.
+  For the 9B quality pass, keep llama.cpp's vision projector on the CPU (`--no-mmproj-offload`)
+  and send at most 6–8 frames. Closing the browser and games before the run also returns VRAM.
 
 ---
 
@@ -201,6 +204,22 @@ that stage. Jobs are idempotent and resume after a crash, a reboot or a gaming p
 Store blur, exposure and an aesthetic score per frame, so "best shots of X" and burst
 de-duplication work.
 
+### 6.10 Two lanes: GPU and Ryzen side by side
+The 5800X can do real work while the GPU runs models. A CPU lane runs at the same time as the GPU
+lane:
+
+| CPU lane (Ryzen 7 5800X) | GPU lane (RTX 3060 Ti) |
+|---|---|
+| Scanning, hashing, ExifTool | NVDEC decode + frame sampling |
+| Audio extraction + **Silero VAD**: find where people speak | Whisper, only on the speech parts the VAD found |
+| Sound labels (PANNs) and CLAP audio vectors | RAM++, Florence-2 OCR, SigLIP 2 |
+| Software decode for 4:2:2 10-bit / ProRes | InsightFace |
+| JPEG encoding of the frame cache, clustering (HDBSCAN), geocoding | Clip model (Qwen3.5) |
+| SigLIP 2 text encoder for live searches (ONNX) | |
+
+Whisper itself stays on the GPU. On the CPU it runs only a few times faster than real time, which
+is too slow for a big backlog.
+
 ---
 
 ## 7. MCP and privacy
@@ -295,7 +314,8 @@ LanceDB tables: frame_vectors(frame_id, siglip[1152] fp16),
 - **Which drives?** Internal HDD/SSD and USB drives. Is any drive usually unplugged?
 - **Which cameras?** Any 10-bit 4:2:2 or ProRes files, which need CPU decoding? Any RAW photos,
   which need LibRaw/`rawpy` previews?
-- **Which CPU?** Does it have integrated graphics (frees VRAM and helps decode fallback)?
+- **GPU confirmed?** `nvidia-smi` in a terminal shows the exact card and its memory. A plain
+  RTX 3060 has 12 GB, which allows Qwen3.5-9B with 10–12 frames as the default.
 - **Frames to Claude:** OK to send small frames, or text-only plus the local model?
 
 ---
