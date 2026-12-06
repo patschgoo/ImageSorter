@@ -179,9 +179,11 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
         if not rep.add("add folder", status == 200, json.dumps(body)[:300]):
             return rep
         snap = _wait_idle(server, timeout)
-        rep.add("indexing", not snap["running"] and not snap["problems"],
+        failed = {k: v["failed"] for k, v in snap["summary"].items() if isinstance(v, dict) and v.get("failed")}
+        rep.add("indexing", not snap["running"] and not snap["problems"] and not failed,
                 json.dumps({"summary": snap["summary"], "problems": snap["problems"][:5],
-                            "skipped": snap["skipped_steps"]})[:600])
+                            "skipped": snap["skipped_steps"],
+                            "errors": {k: _step_errors(server, k) for k in failed}})[:1200])
 
         media = client.get("/api/media?limit=10")
         items = media.get("items", [])
@@ -200,7 +202,7 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
             if exiftool:
                 detail = client.get(f"/api/media/{photo['id']}")
                 rep.add("camera name", detail.get("model") == "Self-check camera", str(detail.get("model")))
-        _check_text(rep, client, snap, frozen)
+        _check_text(rep, server, client, snap, frozen)
         if smart:
             _check_smart(rep, server, client, data_dir, timeout, photo["id"] if photo else None)
     except Exception as e:  # noqa: BLE001
@@ -212,7 +214,13 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
     return rep
 
 
-def _check_text(rep: Report, client: _Client, snap: dict, frozen: bool) -> None:
+def _step_errors(server, stage: str) -> list[str]:
+    with server.db() as conn:
+        return [r[0] for r in conn.execute(
+            "SELECT error FROM stage_state WHERE stage=? AND error IS NOT NULL LIMIT 3", (stage,))]
+
+
+def _check_text(rep: Report, server, client: _Client, snap: dict, frozen: bool) -> None:
     """Text in pictures: Windows OCR read the sample screenshot and its words are searchable."""
     from imagesorter.paths import IS_WINDOWS
 
@@ -235,7 +243,7 @@ def _check_text(rep: Report, client: _Client, snap: dict, frozen: bool) -> None:
     found = client.get("/api/media?q=4711")
     items = found.get("items", [])
     read = client.get(f"/api/media/{items[0]['id']}").get("text") if items else None
-    rep.add("text in pictures", found.get("total") == 1, f"read: {read!r}")
+    rep.add("text in pictures", found.get("total") == 1, f"read: {read!r} {_step_errors(server, 'text')}")
 
 
 def _check_smart(rep: Report, server, client: _Client, data_dir: Path, timeout: float, photo_id: str | None) -> None:
@@ -290,7 +298,8 @@ def _check_smart(rep: Report, server, client: _Client, data_dir: Path, timeout: 
     snap = _wait_idle(server, timeout)
     state = client.get("/api/state")["search"]
     rep.add("understanding pictures", state["ready"] and state["items_done"] == state["items_total"] > 0
-            and not snap["problems"], f"{state['items_done']} of {state['items_total']}; {snap['problems'][:3]}")
+            and not snap["problems"],
+            f"{state['items_done']} of {state['items_total']}; {snap['problems'][:3]} {_step_errors(server, 'visual')}")
     found = client.get("/api/media?q=" + urllib.parse.quote("a blue picture"))
     items = found.get("items", [])
     rep.add("smart search", found.get("mode") == "ranked" and bool(items) and items[0]["kind"] == "photo"

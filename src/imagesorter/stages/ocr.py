@@ -7,6 +7,7 @@ The text goes into a full-text index that smart search also looks at.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sqlite3
 import threading
@@ -43,23 +44,42 @@ def _windows_engine():
     return engine
 
 
+def _max_dimension() -> int:
+    """Largest picture side Windows OCR accepts (a static property of OcrEngine)."""
+    from winrt.windows.media.ocr import OcrEngine
+
+    try:
+        return int(OcrEngine.max_image_dimension) or OCR_PX
+    except Exception:  # noqa: BLE001 - older projections: use our own limit
+        return OCR_PX
+
+
+def _wait(op):
+    """Block until a WinRT async operation finishes (worker threads only)."""
+    if hasattr(op, "get"):
+        return op.get()
+
+    async def wait():
+        return await op
+
+    return asyncio.run(wait())
+
+
 def windows_ocr(img: Image.Image) -> str:
-    from winrt.windows.graphics.imaging import (
-        BitmapAlphaMode,
-        BitmapPixelFormat,
-        SoftwareBitmap,
-    )
+    from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
+    from winrt.windows.storage.streams import DataWriter
 
     engine = _windows_engine()
-    limit = int(engine.max_image_dimension or OCR_PX)
+    limit = min(_max_dimension(), OCR_PX)
     if max(img.size) > limit:
         img = img.copy()
         img.thumbnail((limit, limit), Image.Resampling.BILINEAR)
-    data = img.convert("RGBA").tobytes("raw", "BGRA")
+    writer = DataWriter()
+    writer.write_bytes(img.convert("RGBA").tobytes("raw", "BGRA"))
     bitmap = SoftwareBitmap.create_copy_from_buffer(
-        data, BitmapPixelFormat.BGRA8, img.width, img.height, BitmapAlphaMode.PREMULTIPLIED,
+        writer.detach_buffer(), BitmapPixelFormat.BGRA8, img.width, img.height, BitmapAlphaMode.PREMULTIPLIED,
     )
-    result = engine.recognize_async(bitmap).get()
+    result = _wait(engine.recognize_async(bitmap))
     return "\n".join(line.text for line in result.lines).strip()
 
 

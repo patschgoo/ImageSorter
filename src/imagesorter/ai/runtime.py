@@ -24,6 +24,9 @@ from imagesorter.paths import IS_WINDOWS
 log = logging.getLogger(__name__)
 
 DML = "DmlExecutionProvider"
+# onnxruntime-directml 1.24 (the newest DirectML build) fails to load the fp16
+# picture model when this fusion runs; without it the results are identical.
+DISABLED_OPTIMIZERS = ["SimplifiedLayerNormFusion"]
 
 
 def _ort():
@@ -73,7 +76,8 @@ def _session(path: Path, gpu: bool):
         so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         for options in ({"device_filter": "gpu", "performance_preference": "high_performance"}, {"device_id": "0"}):
             try:
-                s = ort.InferenceSession(str(path), so, providers=[(DML, options), "CPUExecutionProvider"])
+                s = ort.InferenceSession(str(path), so, providers=[(DML, options), "CPUExecutionProvider"],
+                                         disabled_optimizers=DISABLED_OPTIMIZERS)
                 if DML in s.get_providers():
                     return s, "gpu"
             except Exception as e:  # noqa: BLE001 - try the next way, then the CPU
@@ -81,7 +85,8 @@ def _session(path: Path, gpu: bool):
     so = ort.SessionOptions()
     so.log_severity_level = 3
     so.intra_op_num_threads = max(1, (os.cpu_count() or 4) - 2)  # leave room for the app
-    return ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"]), "cpu"
+    s = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"], disabled_optimizers=DISABLED_OPTIMIZERS)
+    return s, "cpu"
 
 
 def prepare(img: Image.Image, size: int) -> np.ndarray:

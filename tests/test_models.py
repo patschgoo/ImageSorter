@@ -82,6 +82,7 @@ def web():
                 self.wfile.write(body[i:i + 65536])
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    httpd.handle_error = lambda request, address: None  # a cancelled download breaks the pipe: expected
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
 
