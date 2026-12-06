@@ -49,7 +49,7 @@ def scan_options(conn, data_dir: Path, allow_empty: bool = False) -> ScanOptions
 def reachable_pending(conn, stage: str) -> int:
     return conn.execute(
         "SELECT COUNT(*) FROM stage_state s WHERE s.stage=? AND s.status IN ('pending','running')"
-        " AND (s.lease_until IS NULL OR s.lease_until < ?) AND EXISTS"
+        " AND (s.lease_until IS NULL OR s.lease_until <= ?) AND EXISTS"
         " (SELECT 1 FROM files f JOIN volumes v USING (volume_id)"
         "  WHERE f.content_id=s.content_id AND f.status='present' AND v.is_online=1)",
         (stage, time.time()),

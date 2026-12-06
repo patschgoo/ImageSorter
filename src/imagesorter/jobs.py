@@ -122,7 +122,7 @@ def claim(conn: sqlite3.Connection, stage: Stage, limit: int, lease_s: float = L
                      ORDER BY f.file_id LIMIT 1) AS loc
               FROM stage_state s JOIN media m USING (content_id)
              WHERE s.stage = ?
-               AND s.status IN ('pending', 'running') AND (s.lease_until IS NULL OR s.lease_until < ?)
+               AND s.status IN ('pending', 'running') AND (s.lease_until IS NULL OR s.lease_until <= ?)
                AND NOT EXISTS (SELECT 1 FROM stage_state r
                                 WHERE r.content_id = s.content_id AND r.stage IN ({req})
                                   AND r.status <> 'done')
