@@ -53,8 +53,9 @@ def video_with_sound(path: Path, wav: Path | None, seconds: float = 4) -> Path:
     """A grey video with the given sound (or none)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     picture = ["-f", "lavfi", "-i", f"color=c=gray:s=64x64:d={seconds}:r=5"]
-    sound = ["-i", str(wav), "-shortest", "-c:a", "aac"] if wav else []
-    ffmpeg(*picture, *sound, "-c:v", "mpeg4", str(path))
+    sound = ["-i", str(wav), "-c:a", "aac"] if wav else []
+    # A fixed length, not -shortest: FFmpeg 9.1 on Windows hung with -shortest when both were 4 s.
+    ffmpeg(*picture, *sound, "-t", str(seconds), "-c:v", "mpeg4", str(path))
     return path
 
 
