@@ -82,7 +82,9 @@ HAS_FFMPEG = shutil.which("ffmpeg") is not None
 
 
 def ffmpeg(*args: str) -> None:
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *args], check=True)
+    # No console input and a time limit: on Windows a waiting FFmpeg would otherwise hang the run.
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", *args], check=True,
+                   stdin=subprocess.DEVNULL, timeout=120)
 
 
 def exiftool(*args: str) -> None:

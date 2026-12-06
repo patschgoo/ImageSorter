@@ -45,4 +45,6 @@ packages = ["src/imagesorter"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# A test still running after 5 minutes prints where every thread is waiting.
+faulthandler_timeout = 300
 markers = ["real_model: uses the downloaded search model (IMAGESORTER_MODELS)"]
