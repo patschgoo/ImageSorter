@@ -5,7 +5,7 @@ pipeline in the reference video, built for **one Windows PC**. An **Android phon
 companion, and a **NAS is an optional future step**.
 
 Status: research and design only (December 2026). VRAM figures and every throughput number are
-estimates. Measure them on a 1% sample of the library first.
+estimates. Measure them on a ~10 GB sample folder first.
 
 ---
 
@@ -13,9 +13,10 @@ estimates. Measure them on a 1% sample of the library first.
 
 | Part | Value | What it means for the design |
 |---|---|---|
-| GPU | **NVIDIA RTX 3060 Ti, 8 GB** (Ampere; to be confirmed with `nvidia-smi`) | Every model fits, but **one at a time**. The clip model must be ~4B (or 9B with fewer frames). CUDA, so the easy path for every tool |
+| Library | **~250 GB** (photo/video mix to be confirmed) | Small: the whole first pass fits in **one night**. Time is cheap, so choose quality over speed (5.1) |
+| GPU | **NVIDIA RTX 3060 Ti, 8 GB** (Ampere; to be confirmed with `nvidia-smi`) | Every model fits, but **one at a time**. Clip model: Qwen3.5-9B with 6–8 frames (4B as fallback). CUDA, so the easy path for every tool |
 | CPU | **AMD Ryzen 7 5800X**, 8 cores / 16 threads, **no integrated graphics** | Strong enough to run a second "CPU lane" next to the GPU (6.10) and to software-decode the files NVDEC can't. The monitor runs on the 3060 Ti, so the desktop keeps ~0.5–1 GB of VRAM: plan on **~7 GB usable** |
-| RAM | **32 GB DDR4**, but only ~10 GB free during normal use | Fine for the database and caches. Don't plan on offloading big models to RAM; let the heavy batch run overnight when apps are closed, and cap Docker/WSL2 memory (`.wslconfig`) if Immich is tried |
+| RAM | **32 GB DDR4**; ~10 GB free with Chrome and other apps open, most of it free once they are closed | Plenty. The overnight run gets most of the 32 GB. During the day the indexer checks free RAM and pauses or shrinks its batches rather than competing with the browser. Cap Docker/WSL2 memory (`.wslconfig`) if Immich is tried |
 | Board / OS | ASUS ROG Strix B550-A (PCIe 4.0, 2× M.2), Windows 11 Pro (Insider build 26300) | Put the index and frame cache on an M.2 SSD. WSL2/Docker work (virtualisation is on). If CUDA or WSL misbehave, the Insider build is a suspect |
 | Storage | Local and USB drives (no NAS yet) | Index on the SSD. Files on HDDs and USB drives that may be unplugged or change drive letter |
 | Phone | Android | Backup, GPS log and search client. It does no indexing |
@@ -37,8 +38,10 @@ estimates. Measure them on a 1% sample of the library first.
 - **SigLIP 2, Qwen3-VL/Qwen3.5 and Whisper** already run on Windows.
 - **8 GB of VRAM is the one real constraint.** The design handles it by:
   - running **one model on the GPU at a time**: each stage clears its queue, then hands over the card;
-  - using **Qwen3.5-4B** as the default clip model, with 9B as an optional slower quality pass;
-  - sending **8–10 frames** per clip instead of 16.
+  - using **Qwen3.5-9B** as the clip model with **6–8 frames** per clip instead of 16, with 4B as a
+    fallback if memory runs short.
+- **~250 GB indexes in one night**, so there is room for the slower, better options everywhere
+  (section 5.1).
 - **Recommended:** a custom pipeline on the PC (Option B, section 4). The index lives on the SSD, and
   a small local search service feeds the Windows app, the phone (over Tailscale) and Claude (over
   MCP). A NAS can take over storage and the search service later without a redesign.
@@ -69,17 +72,17 @@ estimates. Measure them on a 1% sample of the library first.
 | Shot cuts | **TransNetV2** (PyTorch/ONNX port) | <0.5 GB | PySceneDetect `AdaptiveDetector` |
 | Tags (replaces Apple Vision) | **RAM++** (~4.5k tags, open-set), fp16 | ~1.5–2 GB | Zero-shot tags from SigLIP 2 vectors against a vocabulary, at no extra cost |
 | Text in frame | **Florence-2-base** `<OCR>` (MIT), only on frames likely to hold text | ~1 GB | RapidOCR / PaddleOCR (ONNX) |
-| Speech | **faster-whisper large-v3-turbo**, `int8_float16`, VAD on, word timestamps | ~1.5 GB | whisper.cpp |
+| Speech | **faster-whisper large-v3**, `int8_float16`, VAD on, word timestamps | ~2–3 GB | large-v3-turbo if speed ever matters; whisper.cpp |
 | Sound labels | **PANNs CNN14** or **BEATs** (AudioSet, 527 classes) | <1 GB | EfficientAT |
 | Sound search | **CLAP** audio vectors (LAION-CLAP or newer) | ~1 GB | Makes "waves crashing" a text→audio search |
 | Image↔text vectors | **SigLIP 2 so400m-patch14-384** (1152-d), fp16 | ~2–3 GB with batching | SigLIP 2 base (768-d) if speed matters more |
-| Clip understanding | **Qwen3.5-4B** (Q5_K_M GGUF + mmproj) in **llama.cpp `llama-server`**, 8–10 frames as separate images, strict JSON out | ~4.5–5.5 GB | **Qwen3.5-9B** Q4_K_M with ≤8 frames and a quantized KV cache (~7–7.5 GB, tight) as a quality pass; Qwen3-VL-4B/8B |
+| Clip understanding | **Qwen3.5-9B** (Q4_K_M GGUF + mmproj) in **llama.cpp `llama-server`**, 6–8 frames as separate images, strict JSON out | ~6–7 GB (projector on CPU if tight) | **Qwen3.5-4B** Q5 (~4.5–5.5 GB) as a fallback; Qwen3-VL-4B/8B |
 | Re-ranking (optional) | Qwen3-VL-Reranker-2B on the top ~30 results, only when the GPU is free | ~3 GB at 8-bit | Skip at first |
 | Faces | **InsightFace** SCRFD + ArcFace (`buffalo_l`) via ONNX Runtime GPU; HDBSCAN | ~1 GB | **YuNet + SFace** or **AuraFace** (Apache-2.0) if this is ever shared or sold. InsightFace *models* are non-commercial |
 | Metadata | **ExifTool** (Windows exe) | n/a | MediaInfo |
 | Places | Phone GPS fixes + optional GPS log, camera clock-offset fix, **offline reverse geocoding** (GeoNames, `reverse_geocoder`) | n/a | See 6.4 |
 | Local agent (optional) | **Qwen3.5-9B** text-only with tool calling, through llama.cpp | ~6 GB | For "Ask" without the cloud |
-| Database | **SQLite** (WAL) + **FTS5** for metadata and keywords; **LanceDB** for vectors (embedded, on disk) | n/a | No server to install. PostgreSQL + pgvector if it ever becomes multi-user on a NAS |
+| Database | **One SQLite file**: metadata, **FTS5** keyword search and **sqlite-vec** vectors | n/a | No server; one file to back up or move. ~100k vectors searched exhaustively in milliseconds. LanceDB if it ever grows past ~1M frames; PostgreSQL + pgvector if it moves to a NAS for several users |
 | API + MCP | **FastAPI** + **Python MCP SDK** | n/a | One backend for app, phone and Claude |
 | App | Web UI (React or Svelte) in a **Tauri** window with a tray icon; the same UI as a PWA for the phone | n/a | Electron |
 
@@ -97,8 +100,9 @@ estimates. Measure them on a 1% sample of the library first.
   through ONNX (tens to a few hundred ms per query), so search stays fast while the indexer uses
   the card.
 - **No integrated graphics on the 5800X**, so the desktop always shares the card. Budget ~7 GB.
-  For the 9B quality pass, keep llama.cpp's vision projector on the CPU (`--no-mmproj-offload`)
-  and send at most 6–8 frames. Closing the browser and games before the run also returns VRAM.
+  If Qwen3.5-9B doesn't fit with 6–8 frames, first keep llama.cpp's vision projector on the CPU
+  (`--no-mmproj-offload`), then drop to 4B. Closing Chrome and games before the run also returns
+  VRAM (Chrome uses the GPU too).
 
 ---
 
@@ -112,22 +116,39 @@ estimates. Measure them on a 1% sample of the library first.
 
 ---
 
-## 5. Throughput on a 3060 Ti (rough; measure first)
+## 5. Throughput for ~250 GB on a 3060 Ti (rough; measure first)
 
-| Work | Estimate |
-|---|---|
-| Reading files from an HDD (internal or USB 3) | 150–250 MB/s → **1–2 h per TB** |
-| Frames kept by adaptive sampling | ~1,200–1,800 per hour of footage |
-| Tags + vectors + faces (stage by stage) | ~90–190 frames/s per stage → **well under a minute of GPU time per hour of footage** |
-| Whisper turbo (with VAD) | ~25–40× real time → 1.5–2.5 min per hour of speech-heavy footage |
-| Clip model, Qwen3.5-4B, 8–10 frames | ~4–8 s per clip → **1–2 h per 1,000 clips** |
-| Clip model, Qwen3.5-9B quality pass | ~8–15 s per clip → 2–4 h per 1,000 clips |
+| Work | Per unit | For ~250 GB |
+|---|---|---|
+| Reading files | HDD 150–250 MB/s, SSD much faster | **~20–30 min** from an HDD |
+| Footage in 250 GB | 20–100 Mbit/s depending on camera | ~5–25 h of video if it is mostly video |
+| Frames kept (denser sampling, 5.1) | ~2,000–2,500 per hour of footage | ~10–60k video frames, plus every photo |
+| Tags + vectors + faces + OCR | ~90–190 frames/s per stage | **~30–60 min** for everything visual |
+| Whisper large-v3 (with VAD) | ~10–15× real time | **~30–90 min** |
+| Clip model, Qwen3.5-9B, 6–8 frames | ~10–20 s per clip | **~3–11 h** for 1,000–2,500 clips |
+| (fallback) Qwen3.5-4B | ~4–8 s per clip | ~1–5 h |
 
-**Hypothetical example:** 5 TB with 20,000 clips and 150,000 photos is roughly 1.5–3 days for the
-first full pass, mostly disk reads and the clip model. After that, nightly runs take minutes.
+**All together: one night** for the first full pass, whatever the photo/video mix. After that,
+nightly runs take minutes. Re-indexing everything after a pipeline change is just another night, so
+you can experiment freely.
 
-If the clip summaries are ever the limit, the one upgrade worth it is a **16–24 GB GPU**. It allows
-Qwen3.5-9B/27B with 16 frames and keeps several models resident.
+### 5.1 What a small library buys you
+- **The 9B clip model as default** instead of 4B: better descriptions and moments.
+- **Denser sampling:** at least one frame every 2–3 s on static shots instead of every 10 s.
+- **Whisper large-v3** instead of turbo: a little more accurate, especially outside English.
+- **OCR on every frame**, not just the ones that look like they hold text.
+- **Shot-level captions** for clips with several shots, so "the moment she empties her boot" gets
+  its own description, not just the clip.
+- **Captions for photos too**, in the background over a few nights (~2–5 s per photo), so photos
+  get the same rich search text as videos.
+- **Always-on re-ranking** of the top results, and optional **Qwen3-VL-Embedding-2B** clip vectors.
+- **Bigger frame cache** (768 px): sharper frames for Claude and for face re-checks, even when a USB
+  drive is unplugged.
+- **A NAS is even less urgent:** 250 GB fits on one SSD. Do keep a backup copy on another drive.
+  The indexer never changes the originals.
+
+If the clip summaries ever feel weak, the one upgrade worth it is a **16–24 GB GPU**. It allows
+Qwen3.5-27B or 9B with 16 frames, and keeps several models resident.
 
 ---
 
@@ -149,7 +170,7 @@ Index per frame and per shot, and aggregate per video only for display. Results 
 at the right second.
 
 ### 6.3 Hybrid search
-- Run SigLIP 2 vector search (LanceDB) and keyword search (SQLite FTS5 over tags, captions,
+- Run SigLIP 2 vector search (sqlite-vec) and keyword search (SQLite FTS5 over tags, captions,
   transcripts, OCR text, place names, people) side by side. Fuse them with **Reciprocal Rank
   Fusion**, then filter by date, person, place, device, type and duration.
 - Extra search modes:
@@ -277,8 +298,8 @@ persons(id PK, name, cover_face_id)
 stage_runs(content_id, stage, model, version, params_hash, finished_at, error)
 search_fts  -- FTS5 over tags, captions, transcripts, OCR, place, people
 
-LanceDB tables: frame_vectors(frame_id, siglip[1152] fp16),
-                audio_vectors(segment_id, clap[512]), face_vectors(face_id, arcface[512])
+sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
+                   audio_vectors(segment_id, clap float[512]), face_vectors(face_id, arcface float[512])
 ```
 
 ---
@@ -288,10 +309,10 @@ LanceDB tables: frame_vectors(frame_id, siglip[1152] fp16),
 | Milestone | Scope | Done when |
 |---|---|---|
 | 0. Optional quick win | Immich in Docker Desktop with CUDA, external read-only library | Photo search and faces work this week |
-| 1. Skeleton | Volume-aware scanner, content IDs, ExifTool, SQLite, job queue, tray app | 1% sample indexed, resumable, survives a USB drive changing letter |
-| 2. Visual search | Two-pass sampling, SigLIP 2, RAM++, OCR, LanceDB, hybrid search API, minimal web UI | "Running in the forest" returns the right seconds |
+| 1. Skeleton | Volume-aware scanner, content IDs, ExifTool, SQLite, job queue, tray app | A ~10 GB sample folder indexed, resumable, survives a USB drive changing letter |
+| 2. Visual search | Two-pass sampling, SigLIP 2, RAM++, OCR, sqlite-vec, hybrid search API, minimal web UI | "Running in the forest" returns the right seconds |
 | 3. Audio | Whisper, PANNs/BEATs, CLAP; speech and sound search | "My boot is full of water" finds the clip |
-| 4. Understanding | Qwen3.5-4B clip summaries (JSON), model-swapping scheduler | Long, specific queries work; VRAM never overflows |
+| 4. Understanding | Qwen3.5-9B clip summaries (JSON), model-swapping scheduler | Long, specific queries work; VRAM never overflows |
 | 5. People + places | Faces with full-res re-read; GPS matching with clock-offset fix; map | People and Places screens |
 | 6. MCP + Ask | MCP server with privacy switches; local agent mode | The boot example works from Claude Desktop |
 | 7. Phone | Syncthing folder, GPS log import, PWA over Tailscale | Search from the phone away from home |
@@ -302,7 +323,7 @@ LanceDB tables: frame_vectors(frame_id, siglip[1152] fp16),
 - PyTorch (CUDA) and ONNX Runtime GPU
 - FFmpeg full build with NVDEC, ExifTool
 - llama.cpp (CUDA release build)
-- SQLite + LanceDB
+- SQLite (FTS5 + sqlite-vec)
 - FastAPI and the MCP Python SDK
 - React or Svelte in Tauri
 
@@ -310,7 +331,7 @@ LanceDB tables: frame_vectors(frame_id, siglip[1152] fp16),
 
 ## 11. Open questions
 
-- **How big is the library?** Roughly how many TB, how many videos vs photos?
+- **Photo/video mix of the ~250 GB?** Mostly videos, mostly photos, or both?
 - **Which drives?** Internal HDD/SSD and USB drives. Is any drive usually unplugged?
 - **Which cameras?** Any 10-bit 4:2:2 or ProRes files, which need CPU decoding? Any RAW photos,
   which need LibRaw/`rawpy` previews?
