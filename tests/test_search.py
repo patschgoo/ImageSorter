@@ -401,3 +401,18 @@ def test_api_words_only_without_a_model(tmp_path, resolver, monkeypatch):
         assert not call(srv, "GET", "/api/state")[1]["search"]["ready"]
     finally:
         srv.stop()
+
+
+def test_virtual_display_adapters_are_not_graphics_cards(monkeypatch):
+    from imagesorter.ai import runtime
+
+    cases = {
+        ("Microsoft Hyper-V Video",): None,
+        ("Microsoft Basic Display Adapter", "Microsoft Remote Display Adapter"): None,
+        ("Intel(R) UHD Graphics 750", "NVIDIA GeForce RTX 3060 Ti"): "NVIDIA GeForce RTX 3060 Ti",
+        ("AMD Radeon RX 7800 XT",): "AMD Radeon RX 7800 XT",
+        ("Intel(R) Iris(R) Xe Graphics",): "Intel(R) Iris(R) Xe Graphics",
+    }
+    for names, best in cases.items():
+        monkeypatch.setattr(runtime, "gpu_names", lambda names=names: names)
+        assert runtime.best_gpu_name() == best, names

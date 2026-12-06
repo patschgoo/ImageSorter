@@ -27,6 +27,10 @@ DML = "DmlExecutionProvider"
 # onnxruntime-directml 1.24 (the newest DirectML build) fails to load the fp16
 # picture model when this fusion runs; without it the results are identical.
 DISABLED_OPTIMIZERS = ["SimplifiedLayerNormFusion"]
+# Display adapters that are not a graphics card to compute on.
+NOT_A_GPU = re.compile(r"basic|hyper-v|remote|virtual|vmware|parallels|citrix|parsec|indirect|mirage", re.IGNORECASE)
+
+last_gpu_error: str | None = None  # why the graphics card could not be used, for the self-check
 
 
 def _ort():
@@ -38,7 +42,7 @@ def _ort():
 
 @lru_cache(maxsize=1)
 def gpu_names() -> tuple[str, ...]:
-    """Names of the graphics cards (Windows), for showing in Settings."""
+    """Names of the display adapters (Windows), for showing in Settings."""
     if not IS_WINDOWS:
         return ()
     try:
@@ -53,7 +57,8 @@ def gpu_names() -> tuple[str, ...]:
 
 
 def best_gpu_name() -> str | None:
-    names = [n for n in gpu_names() if "basic" not in n.lower()]
+    """The graphics card to use, or None (virtual and remote-desktop adapters don't count)."""
+    names = [n for n in gpu_names() if not NOT_A_GPU.search(n)]
     for n in names:
         if re.search(r"nvidia|geforce|quadro|rtx|radeon|amd|arc", n, re.IGNORECASE):
             return n
@@ -61,31 +66,51 @@ def best_gpu_name() -> str | None:
 
 
 def gpu_available() -> bool:
+    """DirectML is installed and there is a real graphics card for it."""
     try:
-        return DML in _ort().get_available_providers()
+        has_dml = DML in _ort().get_available_providers()
     except ImportError:
         return False
+    return has_dml and best_gpu_name() is not None
 
 
-def _session(path: Path, gpu: bool):
-    ort = _ort()
+def _options(ort, dml: bool, level=None):
     so = ort.SessionOptions()
     so.log_severity_level = 3
-    if gpu and DML in ort.get_available_providers():
+    if level is not None:
+        so.graph_optimization_level = level
+    if dml:
         so.enable_mem_pattern = False  # required by DirectML
         so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    else:
+        so.intra_op_num_threads = max(1, (os.cpu_count() or 4) - 2)  # leave room for the app
+    return so
+
+
+def _session(path: Path, gpu: bool, force_gpu: bool = False):
+    """A model session on the graphics card if wanted and possible, else on the CPU.
+
+    force_gpu tries DirectML even without a known graphics card (self-check).
+    """
+    global last_gpu_error
+    ort = _ort()
+    if gpu and (gpu_available() or (force_gpu and DML in ort.get_available_providers())):
+        last_gpu_error = None
         for options in ({"device_filter": "gpu", "performance_preference": "high_performance"}, {"device_id": "0"}):
-            try:
-                s = ort.InferenceSession(str(path), so, providers=[(DML, options), "CPUExecutionProvider"],
-                                         disabled_optimizers=DISABLED_OPTIMIZERS)
-                if DML in s.get_providers():
-                    return s, "gpu"
-            except Exception as e:  # noqa: BLE001 - try the next way, then the CPU
-                log.warning("DirectML with %s failed: %s", options, e)
-    so = ort.SessionOptions()
-    so.log_severity_level = 3
-    so.intra_op_num_threads = max(1, (os.cpu_count() or 4) - 2)  # leave room for the app
-    s = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"], disabled_optimizers=DISABLED_OPTIMIZERS)
+            # Full graph optimization first; if it trips over the model, basic
+            # optimization (DirectML fuses operators itself anyway).
+            for level in (None, ort.GraphOptimizationLevel.ORT_ENABLE_BASIC):
+                try:
+                    s = ort.InferenceSession(str(path), _options(ort, True, level),
+                                             providers=[(DML, options), "CPUExecutionProvider"],
+                                             disabled_optimizers=DISABLED_OPTIMIZERS)
+                    if DML in s.get_providers():
+                        return s, "gpu"
+                except Exception as e:  # noqa: BLE001 - try the next way, then the CPU
+                    last_gpu_error = f"{options}, level {level}: {e}"
+                    log.warning("DirectML with %s (optimization %s) failed: %s", options, level, e)
+    s = ort.InferenceSession(str(path), _options(ort, False), providers=["CPUExecutionProvider"],
+                             disabled_optimizers=DISABLED_OPTIMIZERS)
     return s, "cpu"
 
 
@@ -114,10 +139,11 @@ def _normalize(v: np.ndarray) -> np.ndarray:
 class Embedder:
     """Turns pictures and search text into vectors that can be compared."""
 
-    def __init__(self, spec: ModelSpec, folder: Path, gpu: bool = True) -> None:
+    def __init__(self, spec: ModelSpec, folder: Path, gpu: bool = True, force_gpu: bool = False) -> None:
         self.spec = spec
         self.folder = Path(folder)
         self.want_gpu = gpu
+        self.force_gpu = force_gpu
         self._vision = None
         self._text = None
         self._tok = None
@@ -131,7 +157,7 @@ class Embedder:
 
     def _load_vision(self):
         if self._vision is None:
-            self._vision, self.device = _session(self.folder / "vision.onnx", self.want_gpu)
+            self._vision, self.device = _session(self.folder / "vision.onnx", self.want_gpu, self.force_gpu)
             inp = self._vision.get_inputs()[0]
             self._vin = inp.name
             self._vtype = np.float16 if "float16" in inp.type else np.float32

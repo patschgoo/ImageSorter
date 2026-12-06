@@ -261,8 +261,9 @@ def _check_smart(rep: Report, server, client: _Client, data_dir: Path, timeout: 
     except Exception as e:  # noqa: BLE001
         rep.add("onnxruntime", False, repr(e))
         return
+    gpu = runtime.best_gpu_name()
     rep.add("directml", (runtime.DML in providers) if IS_WINDOWS else None,
-            f"graphics cards: {', '.join(runtime.gpu_names()) or 'none found'}")
+            f"display adapters: {', '.join(runtime.gpu_names()) or 'none found'}; graphics card to use: {gpu or 'none'}")
 
     spec = ai_models.STANDARD
     started = time.time()
@@ -289,8 +290,27 @@ def _check_smart(rep: Report, server, client: _Client, data_dir: Path, timeout: 
     s = txt @ img.T
     ok = bool(np.all(np.argmax(s, axis=1) == [0, 1, 2]))
     rep.add("picture model", ok,
-            f"runs on {emb.device} ({runtime.best_gpu_name() or 'no graphics card'}); loading {first:.1f} s, "
+            f"runs on {emb.device} ({gpu or 'no graphics card'}); loading {first:.1f} s, "
             f"{per_picture * 1000:.0f} ms per picture; scores {[[round(float(x), 3) for x in row] for row in s]}")
+
+    # DirectML on whatever adapter there is, compared with the result above. It
+    # must work when there is a graphics card; on a machine without one (like
+    # the build server) it is tried anyway and only reported.
+    if IS_WINDOWS and runtime.DML in providers:
+        try:
+            dml = runtime.Embedder(spec, ai_models.model_dir(data_dir, spec), gpu=True, force_gpu=True)
+            started = time.time()
+            vec = dml.embed_images(pics)
+            dml.embed_images(pics * 11)
+            took = (time.time() - started) / 36
+            same = float(np.min(np.sum(vec * img, axis=1)))
+            ok = dml.device == "gpu" and same > 0.99
+            detail = (f"on {dml.device}, {took * 1000:.0f} ms per picture, agreement {same:.4f}"
+                      + (f"; {runtime.last_gpu_error}" if dml.device != "gpu" else ""))
+            dml.close()
+        except Exception as e:  # noqa: BLE001
+            ok, detail = False, repr(e)
+        rep.add("directml model", ok if ok or gpu else None, detail[:600])
 
     status, body = client.post("/api/search/model", {"model": spec.id})
     if not rep.add("turn on smart search", status == 200 and body.get("status") == "ready", json.dumps(body)):
