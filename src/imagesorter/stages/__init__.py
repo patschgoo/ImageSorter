@@ -4,9 +4,10 @@ metadata (dates, places) and thumbs (previews) make the library browsable;
 visual (smart search vectors) and text (words in pictures) make it searchable.
 faces (people) groups faces into people.
 speech (what is said) and sounds (what can be heard) make videos searchable by ear.
-Tags and captions follow (docs/RESEARCH.md, section 10).
+understand (what happens) describes videos and photos and gives them tags.
 """
 
-from imagesorter.stages import faces, metadata, ocr, sounds, speech, thumbs, visual
+from imagesorter.stages import faces, metadata, ocr, sounds, speech, thumbs, understand, visual
 
-ALL_STAGES = [metadata.STAGE, thumbs.STAGE, visual.STAGE, ocr.STAGE, faces.STAGE, speech.STAGE, sounds.STAGE]
+ALL_STAGES = [metadata.STAGE, thumbs.STAGE, visual.STAGE, ocr.STAGE, faces.STAGE, speech.STAGE, sounds.STAGE,
+              understand.STAGE]

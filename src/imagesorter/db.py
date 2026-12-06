@@ -183,6 +183,38 @@ CREATE TABLE IF NOT EXISTS sound_vectors (
     PRIMARY KEY (content_id, model, t)
 );
 
+-- Understanding: what a photo shows or what happens in a video, written by a local
+-- vision-language model. t0 IS NULL for the whole photo or video; a longer video
+-- also gets one row per part (scene), from t0 to t1 seconds.
+CREATE TABLE IF NOT EXISTS descriptions (
+    desc_id     INTEGER PRIMARY KEY,
+    content_id  TEXT NOT NULL,
+    t0          REAL,
+    t1          REAL,
+    text        TEXT NOT NULL,
+    tags        TEXT NOT NULL DEFAULT '',   -- the part's tags, comma-separated
+    model       TEXT
+);
+CREATE INDEX IF NOT EXISTS descriptions_media ON descriptions(content_id, t0);
+CREATE VIRTUAL TABLE IF NOT EXISTS description_text USING fts5(
+    text, tags, content = 'descriptions', content_rowid = 'desc_id',
+    tokenize = 'porter unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS description_added AFTER INSERT ON descriptions BEGIN
+    INSERT INTO description_text(rowid, text, tags) VALUES (new.desc_id, new.text, new.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS description_removed AFTER DELETE ON descriptions BEGIN
+    INSERT INTO description_text(description_text, rowid, text, tags) VALUES ('delete', old.desc_id, old.text, old.tags);
+END;
+
+-- Tags of a photo or video (from its description), for chips and the tag filter.
+CREATE TABLE IF NOT EXISTS media_tags (
+    content_id  TEXT NOT NULL,
+    tag         TEXT NOT NULL,
+    PRIMARY KEY (content_id, tag)
+);
+CREATE INDEX IF NOT EXISTS media_tags_tag ON media_tags(tag);
+
 -- Per video: whether it has sound, how much of it is speech and in which language.
 CREATE TABLE IF NOT EXISTS media_audio (
     content_id    TEXT PRIMARY KEY,

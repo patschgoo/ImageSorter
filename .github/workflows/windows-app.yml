@@ -21,9 +21,10 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
-      # The smart search (504 MB), face (39 MB), speech (254 MB) and sound (272 MB) models, downloaded once
+      # The smart search (504 MB), face (39 MB), speech (254 MB), sound (272 MB) and describing (1.8 GB)
+      # models, downloaded once
       # and then kept in the Actions cache.
       IMAGESORTER_MODELS: ${{ github.workspace }}/.models
     steps:
@@ -34,14 +35,14 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .models
-          key: models-${{ runner.os }}-siglip2-base-256-d1114256-faces-yunet-sface-whisper-small-36050c46-clap-d78c3994
+          key: models-${{ runner.os }}-siglip2-base-256-d1114256-faces-yunet-sface-whisper-small-36050c46-clap-d78c3994-qwen3.5-2b-315216e8
       - name: Install Inno Setup
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - name: Build ImageSorter.exe, the zip and the installer
         run: ./packaging/build_windows.ps1
-      - name: Self-test the packaged app (sample folder, text in pictures, places, smart search, faces, speech and sounds, window)
-        timeout-minutes: 20
+      - name: Self-test the packaged app (sample folder, text in pictures, places, smart search, faces, speech and sounds, describing videos, window)
+        timeout-minutes: 30
         run: |
           $data = Join-Path $env:RUNNER_TEMP "check"
           $p = Start-Process -FilePath "dist\ImageSorter\ImageSorter.exe" -ArgumentList @("--check", "--smart", "--data-dir", $data) -Wait -PassThru

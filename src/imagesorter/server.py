@@ -31,6 +31,7 @@ from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
 from imagesorter.ai import sounds as ai_sounds
 from imagesorter.ai import speech as ai_speech
+from imagesorter.ai import vlm as ai_vlm
 from imagesorter.db import connect, get_setting, set_setting, setting_bool, transaction
 from imagesorter.imaging import BROWSER_IMAGE_EXTS, open_photo, save_webp, video_frame
 from imagesorter.indexer import Indexer
@@ -41,6 +42,7 @@ from imagesorter.stages import faces as faces_stage
 from imagesorter.stages import ocr as ocr_stage
 from imagesorter.stages import sounds as sounds_stage
 from imagesorter.stages import speech as speech_stage
+from imagesorter.stages import understand as understand_stage
 from imagesorter.stages import visual
 from imagesorter.stages.thumbs import thumb_path
 from imagesorter.volumes import default_resolver, describe, refresh_volumes
@@ -75,6 +77,8 @@ class AppServer:
         self.face_downloader.on_finished = lambda spec: self.indexer.start()
         self.audio_downloader = ai_models.Downloader(self.data_dir)
         self.audio_downloader.on_finished = lambda spec: self.indexer.start()
+        self.understand_downloader = ai_models.Downloader(self.data_dir)
+        self.understand_downloader.on_finished = lambda spec: self.indexer.start()
         self.hardware: dict = {"checked": False, "gpu": False, "gpu_name": None, "ocr": None}
         self.setup = {"installing": False, "message": None}
         self._pool: queue.LifoQueue = queue.LifoQueue()
@@ -102,6 +106,7 @@ class AppServer:
         self.downloader.cancel(wait=5)
         self.face_downloader.cancel(wait=5)
         self.audio_downloader.cancel(wait=5)
+        self.understand_downloader.cancel(wait=5)
         self.indexer.stop(wait=10)
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -367,11 +372,13 @@ def api_state(h: _Handler) -> None:
         search = _search_state(app, conn)
         people_state = _people_state(app, conn)
         audio_state = _audio_state(app, conn)
+        understand_state = _understand_state(app, conn)
         placed = conn.execute(f"SELECT COUNT(*) FROM media_place mp WHERE {places.PRESENT_PLACE}").fetchone()[0]
     h._json({
         "search": search,
         "people": people_state,
         "audio": audio_state,
+        "understand": understand_state,
         "places": {"items": placed},
         "version": __version__,
         "indexer": app.indexer.snapshot(),
@@ -469,7 +476,7 @@ def api_media(h: _Handler) -> None:
     similar = q.get("similar")
     with h.app.db() as conn:
         smart = h.app.search.ready(conn)
-        if similar or (text and (smart or h.app.search.hearing(conn))):
+        if similar or (text and h.app.search.ranks(conn)):
             return _ranked(h, conn, text, similar, offset, limit, smart)
         filters, terms, names = q, library.terms_of(text), []
         if text:
@@ -502,7 +509,7 @@ def _ranked(h: _Handler, conn, text: str, similar: str | None, offset: int, limi
     tiles = library.tiles_for(conn, [x.content_id for x in page])
     items = [
         {**tiles[x.content_id], "score": round(x.score, 4), "at": x.at, "why": x.why,
-         **({"said": x.said} if x.said else {})}
+         **({"said": x.said} if x.said else {}), **({"seen": x.seen} if x.seen else {})}
         for x in page if x.content_id in tiles
     ]
     names = h.app.search.understand(conn, text) if text and not similar else []
@@ -520,9 +527,14 @@ def api_facets(h: _Handler) -> None:
             f"SELECT COALESCE(substr(taken_sort,1,4),'unknown') AS y, COUNT(*) AS n FROM media m WHERE {base}"
             " GROUP BY y ORDER BY y DESC"
         ).fetchall()
+        tags = conn.execute(
+            f"SELECT t.tag, COUNT(*) AS n FROM media_tags t JOIN media m USING (content_id) WHERE {base}"
+            " GROUP BY t.tag HAVING n >= 2 ORDER BY n DESC, t.tag LIMIT 40"
+        ).fetchall()
     h._json({
         "sources": [{"key": r["s"], "count": r["n"]} for r in sources],
         "years": [{"key": r["y"], "count": r["n"]} for r in years],
+        "tags": [{"key": r["tag"], "count": r["n"]} for r in tags],
     })
 
 
@@ -544,6 +556,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         said = speech_stage.lines_of(conn, m["content_id"]) if m["kind"] == "video" else []
         heard = conn.execute("SELECT has_audio, speech_s, lang FROM media_audio WHERE content_id=?",
                              (m["content_id"],)).fetchone()
+        understood = understand_stage.of(conn, m["content_id"])
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -561,6 +574,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
         "faces": faces, "place": place,
         "speech": said,
+        "understood": understood,
         "audio": {"has_audio": bool(heard["has_audio"]), "speech_s": heard["speech_s"], "lang": heard["lang"]}
         if heard else None,
     })
@@ -872,6 +886,107 @@ def api_audio_remove_models(h: _Handler) -> None:
     h._json({"ok": True})
 
 
+def _understand_state(app: AppServer, conn) -> dict:
+    spec = understand_stage.model(conn)
+    done, total, described = conn.execute(
+        "SELECT SUM(s.status='done'), COUNT(*), (SELECT COUNT(DISTINCT content_id) FROM descriptions)"
+        " FROM stage_state s WHERE s.stage='understand'"
+        " AND (s.content_id IN (SELECT content_id FROM media WHERE kind='video') OR ?)",
+        (int(understand_stage.photos_too(conn)),),
+    ).fetchone()
+    ready = ai_models.is_ready(app.data_dir, spec)
+    return {
+        "enabled": understand_stage.enabled(conn),
+        "ready": ready,
+        "photos": understand_stage.photos_too(conn),
+        "model": spec.id,
+        "models": [{"id": m.id, "title": m.title, "blurb": m.blurb, "bytes": m.download_bytes,
+                    "ready": ai_models.is_ready(app.data_dir, m)} for m in ai_vlm.MODELS.values()],
+        "bytes": 0 if ready else spec.download_bytes,
+        "download": app.understand_downloader.snapshot(),
+        "done": done or 0, "total": total or 0, "described": described or 0,
+        "tags": conn.execute("SELECT COUNT(DISTINCT tag) FROM media_tags").fetchone()[0],
+    }
+
+
+def _start_understand(app: AppServer, conn) -> str:
+    spec = understand_stage.model(conn)
+    if not ai_models.is_ready(app.data_dir, spec):
+        if not app.understand_downloader.is_running():
+            app.understand_downloader.start(spec)
+        return "downloading"
+    app.indexer.start()
+    return "on"
+
+
+def api_understand_enable(h: _Handler) -> None:
+    on = bool(h.body().get("on", True))
+    app = h.app
+    with app.db() as conn:
+        with transaction(conn):
+            set_setting(conn, "understand", "yes" if on else "no")
+        if not on:
+            understand_stage.release()
+        h._json({"status": _start_understand(app, conn) if on else "off"})
+
+
+def api_understand_photos(h: _Handler) -> None:
+    """Describe photos too (or not). Turning it on queues the photos without a description."""
+    on = bool(h.body().get("on", True))
+    with h.app.db() as conn:
+        with transaction(conn):
+            set_setting(conn, "understand_photos", "yes" if on else "no")
+        if on:
+            understand_stage.requeue(conn, "photo")
+            if understand_stage.enabled(conn):
+                h.app.indexer.start()
+    h._json({"ok": True})
+
+
+def api_understand_model(h: _Handler) -> None:
+    """Switch the model: everything is described again with the new one."""
+    model = str(h.body().get("model") or "")
+    if model not in ai_vlm.MODELS:
+        raise ApiError(400, "Unknown model.")
+    app = h.app
+    with app.db() as conn:
+        with transaction(conn):
+            set_setting(conn, "understand_model", model)
+        understand_stage.release()
+        understand_stage.requeue(conn)
+        status = _start_understand(app, conn) if understand_stage.enabled(conn) else "off"
+    h._json({"status": status})
+
+
+def api_understand_cancel(h: _Handler) -> None:
+    h.app.understand_downloader.cancel()
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, "understand", "no")
+    h._json({"ok": True})
+
+
+def api_understand_forget(h: _Handler) -> None:
+    """Delete every description and tag, and turn it off."""
+    h.app.indexer.stop(wait=10)
+    with h.app.db() as conn:
+        understand_stage.forget(conn)
+        with transaction(conn):
+            set_setting(conn, "understand", "no")
+    h._json({"ok": True})
+
+
+def api_understand_remove(h: _Handler) -> None:
+    """Free the disk space of the models (turns it off; the descriptions stay)."""
+    h.app.understand_downloader.cancel(wait=5)
+    h.app.indexer.stop(wait=10)
+    understand_stage.release()
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, "understand", "no")
+    for m in ai_vlm.MODELS.values():
+        ai_models.remove(h.app.data_dir, m)
+    h._json({"ok": True})
+
+
 def api_people_cancel(h: _Handler) -> None:
     h.app.face_downloader.cancel()
     with h.app.db() as conn, transaction(conn):
@@ -993,4 +1108,10 @@ ROUTES = [
     ("POST", r"/api/audio/cancel", api_audio_cancel),
     ("POST", r"/api/audio/forget", api_audio_forget),
     ("POST", r"/api/audio/remove", api_audio_remove_models),
+    ("POST", r"/api/understand/enable", api_understand_enable),
+    ("POST", r"/api/understand/photos", api_understand_photos),
+    ("POST", r"/api/understand/model", api_understand_model),
+    ("POST", r"/api/understand/cancel", api_understand_cancel),
+    ("POST", r"/api/understand/forget", api_understand_forget),
+    ("POST", r"/api/understand/remove", api_understand_remove),
 ]

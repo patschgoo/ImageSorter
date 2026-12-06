@@ -52,6 +52,15 @@ is turned on, from huggingface.co)
   CLAP (larger_clap_general) by LAION, Apache-2.0. https://huggingface.co/laion/larger_clap_general
     ONNX conversion by Xenova: https://huggingface.co/Xenova/larger_clap_general
 
+Models that describe videos and photos (not included; downloaded when "Describe videos"
+is turned on, from huggingface.co)
+  Qwen3-VL-2B-Instruct by the Qwen team, Alibaba Cloud, Apache-2.0.
+    https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct
+    ONNX conversion by onnx-community: https://huggingface.co/onnx-community/Qwen3-VL-2B-Instruct-ONNX
+  Qwen3.5-2B by the Qwen team, Alibaba Cloud, Apache-2.0 (a choice in Settings).
+    https://huggingface.co/Qwen/Qwen3.5-2B
+    ONNX conversion by onnx-community: https://huggingface.co/onnx-community/Qwen3.5-2B-ONNX
+
 Data included with the app
   Town names (imagesorter\data\places.tsv.gz): GeoNames, https://www.geonames.org,
     licensed under Creative Commons Attribution 4.0 (CC BY 4.0). Converted to a

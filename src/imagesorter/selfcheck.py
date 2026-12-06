@@ -7,7 +7,8 @@ and the text in the picture, and the bundled place names and world map load.
 With --smart it also downloads the search and face models (or uses
 IMAGESORTER_MODELS), checks that smart search finds things and that a face is
 found in a sample portrait, and that what is said in a sample video is written
-down and found (Whisper small and CLAP).
+down and found (Whisper small and CLAP), and that the sample videos are
+described and the description is found (Qwen3.5 2B without a graphics card).
 The result is written to check.json in the data folder.
 """
 
@@ -223,6 +224,8 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
             _check_faces(rep, server, client, data_dir, timeout)
             if "video with speech" in made:
                 _check_audio(rep, server, client, data_dir, timeout)
+            if "video" in made:
+                _check_understand(rep, server, client, data_dir)
     except Exception as e:  # noqa: BLE001
         log.exception("self-check failed")
         rep.add("sample folder", False, repr(e))
@@ -445,3 +448,45 @@ def _check_audio(rep: Report, server, client: _Client, data_dir: Path, timeout: 
     heard = [i for i in items if "sound" in i.get("why", [])]
     rep.add("search what is heard", len(heard) == 1 and (heard[0].get("at") or 0) >= 20,
             f"{len(heard)} video(s), at {[i.get('at') for i in heard]}")
+
+
+def _check_understand(rep: Report, server, client: _Client, data_dir: Path, timeout: float = 1200) -> None:
+    """Describing videos: download the model for this PC, describe the sample videos, find them by their tags and words."""
+    from imagesorter.ai import models as ai_models
+    from imagesorter.stages import understand as understand_stage
+
+    with server.db() as conn:
+        spec = understand_stage.model(conn)     # the one for this PC: Qwen3.5 on a test machine
+    started = time.time()
+    try:
+        if not ai_models.is_ready(data_dir, spec):
+            ai_models.Downloader(data_dir).download(spec)
+        rep.add("describing model", ai_models.is_ready(data_dir, spec), f"{spec.id} ({time.time() - started:.0f} s)")
+    except Exception as e:  # noqa: BLE001
+        rep.add("describing model", False, f"download failed: {e!r}")
+        return
+    client.post("/api/understand/photos", {"on": False})    # photos take long on a processor
+    status, body = client.post("/api/understand/enable", {"on": True})
+    if not rep.add("turn on describing", status == 200 and body.get("status") == "on", json.dumps(body)):
+        return
+    started = time.time()
+    snap = _wait_idle(server, timeout)
+    st = client.get("/api/state")["understand"]
+    rep.add("describing step", st["done"] == st["total"] > 0 and st["described"] >= 1 and not snap["problems"],
+            f"{st['done']} of {st['total']} described, {st['tags']} tags, in {time.time() - started:.0f} s; "
+            f"{snap['problems'][:3]} {_step_errors(server, 'understand')}")
+    videos = [i for i in client.get("/api/media?kind=video").get("items", [])]
+    described = [(i, client.get(f"/api/media/{i['id']}").get("understood")) for i in videos]
+    described = [(i, u) for i, u in described if u and u.get("summary")]
+    rep.add("video descriptions", len(described) == len(videos) > 0,
+            " | ".join(f"{u['summary']} [{', '.join(u['tags'])}]" for _, u in described)[:600])
+    if not described:
+        return
+    item, u = described[0]
+    if u["tags"]:
+        found = client.get(f"/api/media?tag={urllib.parse.quote(u['tags'][0])}").get("items", [])
+        rep.add("filter by tag", any(i["id"] == item["id"] for i in found), f"{u['tags'][0]!r}: {len(found)} item(s)")
+    words = [w for w in u["summary"].replace(".", " ").replace(",", " ").split() if len(w) > 4][:3]
+    found = client.get(f"/api/media?q={urllib.parse.quote(' '.join(words))}").get("items", [])
+    hit = next((i for i in found if i["id"] == item["id"]), {})
+    rep.add("search what is seen", "seen" in hit.get("why", []), f"{' '.join(words)!r}: {hit.get('why')} {hit.get('seen')!r}")

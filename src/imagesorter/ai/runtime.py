@@ -231,6 +231,14 @@ def get_embedder(data_dir: Path, spec: ModelSpec, gpu: bool = True) -> Embedder:
         return emb
 
 
+def release_vision() -> None:
+    """Free the picture models (graphics-card memory); search text keeps working."""
+    with _cache_lock:
+        for e in _cache.values():
+            with e._vlock:
+                e._vision = None
+
+
 def release_all() -> None:
     with _cache_lock:
         for e in _cache.values():

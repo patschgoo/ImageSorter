@@ -4,6 +4,25 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## 0.4.0
+
+Milestone 4: what happens in your videos.
+
+**Descriptions and tags** (turn on once in the banner or in Settings → What happens in videos)
+
+- Every video gets a short description of what happens, part by part where the picture changes,
+  plus one sentence for the whole video. The viewer shows them under *What happens*; click a part
+  to play the video from there
+- Videos (and, if you like, photos) get tags such as "beach", "birthday" or "bowling". Click a tag
+  in the viewer, or pick one of your most used tags above the library, to see everything with it
+- Search finds the words of the descriptions too: `kids opening presents`, `boat trip`. The result
+  opens at the part that matches and shows its description
+- A local vision-language model does this on your PC; nothing is uploaded. It is a one-time
+  download: Qwen3-VL 2B (1.5 GB) when there is a graphics card, otherwise Qwen3.5 2B (1.8 GB),
+  which gave shorter, more exact answers on the processor. Either can be chosen in Settings
+- Photos are described only if you turn on "Describe photos too" (on at first when there is a
+  graphics card)
+
 ## 0.3.0 (first release)
 
 The first version with an installer. It contains milestones 1, 2, 3 and 5.

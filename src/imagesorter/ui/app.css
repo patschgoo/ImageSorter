@@ -297,3 +297,12 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .transcript .line.hit { background: #2A2416; color: var(--text-strong); }
 .transcript .line.now { box-shadow: inset 3px 0 0 var(--accent); color: var(--text-strong); }
 .card h3 { margin: 18px 0 8px; font-size: 12px; letter-spacing: 0.5px; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+
+/* What happens in a video */
+.tile .said-box.seen .q { font-style: italic; color: #E4E7EE; }
+.chips#tags:empty { display: none; }
+.chip.tag { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+.chip.tag.small { min-height: 26px; }
+.understood .summary { margin: 0 0 8px; color: var(--text-strong); line-height: 1.5; }
+.understood .chips.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.transcript.parts { max-height: 220px; }

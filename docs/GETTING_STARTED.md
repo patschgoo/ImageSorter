@@ -109,6 +109,27 @@ sounds* notes what can be heard every 10 seconds. Nothing leaves your PC. Then:
 - **Settings → Speech and sounds** turns it off, forgets everything that was written down, or
   removes the models.
 
+**What happens in videos.** Turn it on from the banner or in **Settings → What happens in
+videos**. It downloads a small vision-language model once (Qwen3-VL 2B, 1.5 GB, with a graphics
+card; Qwen3.5 2B, 1.8 GB, without one), then the step
+*Describing videos and photos* looks at every video. A video is cut into parts where the picture
+changes (at most 12); each part gets a sentence or two and tags, and the whole video gets a short
+summary. Nothing leaves your PC. Then:
+
+- Search what happens: `kids opening presents`, `boat trip`, `someone bowling`. The video opens
+  at the part that matches, and the result shows its description.
+- In the viewer, *What happens* shows the summary and the parts; click a part to play the video
+  from there. Click a tag to see everything with that tag. Your most used tags are also shown
+  above the library.
+- Descriptions and tags are in English, come only from the pictures (not the sound) and can be
+  wrong; they never name people (use **People** for that).
+- **Describe photos too** adds photos. It is on at first only with a graphics card, because on the
+  processor alone it takes several seconds per photo.
+- On the processor (4 cores), a part of a video takes about 25 seconds; a graphics card should
+  be much faster.
+- **Settings → What happens in videos** turns it off, switches to the other model, forgets
+  every description and tag, or removes the model.
+
 **Places.** Photos with GPS (most phone photos) get the name of their town and country, from a
 list of towns built into the app, so nothing is looked up online. Photos from a camera without GPS
 take the place of a phone photo taken within two hours; the viewer marks those as *Probably*.
@@ -119,7 +140,7 @@ photos to see them) and a list of countries and towns. Search for places by name
 
 **Viewer.** Click a picture or video. On the right you see the date and *where the date came from*
 (the camera, the file name, ...), the camera, the size and length, the place (click the town to see all photos from there; **Show on map** for files with their own GPS), the people in it,
-what is said in a video, and every copy of the file. **Open** opens it in your usual photo app, **Show in Explorer** shows
+what happens and what is said in a video, and every copy of the file. **Open** opens it in your usual photo app, **Show in Explorer** shows
 the file. Keys: ← and → for previous and next, Esc to close.
 
 **Show on map** opens OpenStreetMap in your browser with the photo's coordinates. That is the only

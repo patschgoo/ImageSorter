@@ -380,7 +380,7 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | 1.5 Desktop app (**built**) | `ImageSorter.exe`: own window (Edge WebView2 via pywebview), add folders, background indexing with progress, previews (WebP thumbnails; HEIC, RAW and video frames), timeline with filters, viewer. ExifTool and FFmpeg included. Built and self-tested on Windows in GitHub Actions | A non-technical user can install, add a folder and browse by date and source |
 | 2. Smart search (**built**) | SigLIP 2 (ONNX Runtime, DirectML or CPU), video keyframes every 2 s, Windows OCR into FTS5, hybrid ranking, find similar, model download in the app (10.1). RAM++ tags and two-pass sampling moved to milestone 4 | "Running in the forest" returns the right seconds |
 | 3. Audio (**built**) | Whisper large-v3-turbo with Silero VAD (transcripts with times, FTS5), CLAP every 10 s for sounds, both on ONNX Runtime (10.3). PANNs/BEATs tags not needed: CLAP covers them | "My boot is full of water" finds the clip |
-| 4. Understanding | Qwen3.5-9B clip summaries (JSON), RAM++ tags, two-pass sampling, model-swapping scheduler | Long, specific queries work; VRAM never overflows |
+| 4. Understanding (**built**) | A 2B vision-language model on ONNX Runtime (Qwen3-VL with a graphics card, Qwen3.5 on the processor) describes every part of a video and gives tags; parts cut where the smart-search vectors change; models unloaded to make room on the card (10.4). RAM++ and a 9B model dropped | Long, specific queries work; VRAM never overflows |
 | 5. People + places (**built**) | Faces (YuNet + SFace, ONNX Runtime on the CPU) grouped into people with corrections that stick; offline town names (GeoNames); camera files borrow the phone's place; offline world map (10.2). Clock-offset fix and full-res re-read later | People and Places screens |
 | 6. MCP + Ask | MCP server with privacy switches; local agent mode | The boot example works from Claude Desktop |
 | 7. Phone | Syncthing folder, GPS log import, PWA over Tailscale | Search from the phone away from home |
@@ -524,6 +524,51 @@ kinds of sound), and two NASA videos (public domain).
   understands English only); who is speaking (speaker names); "people talking" as a sound (CLAP
   scores speech poorly, the transcript covers it). Pausing stops even in the middle of a long
   video; that video is then done again from its start, which could later resume where it stopped.
+
+### 10.4 Milestone 4 as built, and where it differs from the plan
+
+Measured in December 2026 on a 4-core cloud processor (no graphics card): 30 MSR-VTT test clips
+(YouTube, with human captions) and 14 Kinetics clips (archery, bowling, kite flying, high jump,
+marching), 6 frames per clip at 448×256, about 800 prompt tokens.
+
+- **No llama.cpp, no PyTorch.** The plan was a 9B model in llama.cpp. A 2B model in the 4-bit
+  onnx-community exports runs on the ONNX Runtime the app already ships (DirectML or the
+  processor), with our own prompt building (the Qwen processor's 32-pixel resizing, 2×2 patch
+  merging and 3-D "M-RoPE" positions) and greedy decoding, like Whisper's in 10.3. A 9B model would
+  need about 6 GB of video memory next to the other models and would take minutes per video on the
+  processor; for one or two sentences per part, 2B is enough.
+- **Two models, chosen by hardware:**
+
+  | Model (download) | Valid JSON | Seconds per clip on the processor (pictures + prompt + answer) | Answer |
+  |---|---|---|---|
+  | Qwen3.5 2B, 4-bit (1.8 GB) **without a graphics card** | 44 of 44 | 24 (8.0 + 9.7 + 6.3), 69 new tokens | Short and exact; clean tags |
+  | Qwen3-VL 2B Instruct, 4-bit (1.5 GB) **with a graphics card** | 43 of 44 (one cut off; its summary is still read) | 31 (8.9 + 6.9 + 15.0), 104 new tokens | Longer, more guessing ("possibly a kite", "injury"); often copies the words of the prompt as tags |
+
+  On the Kinetics clips Qwen3.5 named 12 of 14 activities (it missed two of three kite clips),
+  Qwen3-VL 11 or 12 (all kites, but two high jumps became a pole vault and a long jump). Qwen3.5's layers are mostly linear
+  attention, which the export runs as If/Scan loops; DirectML may hand those to the processor.
+  Qwen3-VL is an ordinary transformer (GroupQueryAttention, 4-bit MatMulNBits), which suits
+  DirectML, so it is the choice with a graphics card. **Neither has been timed on a graphics card
+  yet**; that is the first thing to measure on the 3060 Ti.
+- **Parts, not fixed sampling:** a video is cut where its smart-search vectors (every 2 s) move away
+  from the running mean of the part (cosine under 0.72), parts of 6 to 60 s, at most 12 per
+  video; without vectors, every 30 s. Each part gets 6 frames with their times in the prompt, and
+  a video with several parts gets one more, text-only call for a summary of the whole. In a test
+  video made of two clips the cut fell at 9.96 s, where the second clip starts at 10 s.
+- **Tags from the same answer**, not RAM++ or SigLIP zero-shot against a fixed list (that gave too
+  many confident wrong tags). Tags are cleaned: lower case, simple plurals, no words that fit
+  nearly any picture ("person", "outdoor", colours, clothing) or that echo the prompt ("place",
+  "activities"). The library shows tags used at least twice as filters.
+- **Search:** descriptions go into FTS5 with the Porter stemmer ("candle" finds "candles"). A
+  description counts when it holds most of the words of the search; it adds to the picture score
+  and the result opens at its part. The stemmer also joins words that only look alike: "bowling"
+  finds "a bowl" (ranked below the real match).
+- **Room on the graphics card:** before loading, the step unloads the speech, sound and smart-search
+  models, which load again when needed; the model is unloaded after each round of indexing.
+- **Not yet:** speed on a graphics card; German descriptions (the models write English; search in
+  German still finds pictures through smart search); naming people in descriptions (the prompt
+  forbids guessing names; well-known characters like "Minnie Mouse" are still named); using what
+  is said (the transcript) in the description.
 
 ---
 

@@ -183,7 +183,7 @@ const hasNative = () => !!(window.pywebview && window.pywebview.api);
 // ---------------------------------------------------------------------------
 const S = {
   view: "library",
-  filters: { q: "", kind: "", source: "", year: "", person: "", place: "", country: "", bbox: "" },
+  filters: { q: "", kind: "", source: "", year: "", person: "", place: "", country: "", bbox: "", tag: "" },
   scope: null,    // { kind: "person" | "place" | "country" | "area", ... } while showing one person or place
   names: [],      // people and places the search text was taken to mean
   similar: null,  // { id, t, thumb, kind } while showing "similar to"
@@ -237,7 +237,14 @@ function tileLabel(it) {
   if (it.source && it.source !== "camera") parts.push(sourceLabel(it.source));
   if (!it.online) parts.push("drive not connected");
   if (it.said) parts.push(`says “${it.said}”`);
+  else if (it.seen) parts.push(it.seen);
   return parts.join(", ");
+}
+
+function quoteBox(it, label) {
+  if (it.said) return h("span", { class: "said-box" }, label, h("span", { class: "q" }, `“${it.said}”`));
+  if (it.seen) return h("span", { class: "said-box seen" }, label, h("span", { class: "q" }, it.seen));
+  return null;
 }
 
 function placeholder(tile, it) {
@@ -258,12 +265,14 @@ function makeTile(it, index) {
   }
   if (it.kind === "video") {
     const why = it.why || [];
-    const how = why.includes("said") ? "said at" : why.includes("sound") && !why.includes("picture") ? "heard at" : "at";
+    const how = why.includes("said") ? "said at" : why.includes("sound") && !why.includes("picture") && !why.includes("seen") ? "heard at" : "at";
     const label = it.at !== undefined && it.at !== null
       ? h("span", { class: "vid at", title: "The matching moment" }, icon(how === "heard at" ? "sound" : "play"), `${how} ${fmtDuration(it.at)}`)
       : h("span", { class: "vid" }, icon("play"), it.duration ? fmtDuration(it.duration) : "");
-    // What was said where the video matched, so the right one can be told apart without opening it.
-    tile.append(it.said ? h("span", { class: "said-box" }, label, h("span", { class: "q" }, `“${it.said}”`)) : label);
+    // What was said or seen where the video matched, so the right one can be told apart without opening it.
+    tile.append(quoteBox(it, label) || label);
+  } else if (it.seen) {
+    tile.append(quoteBox(it, null));
   }
   if (it.source && it.source !== "camera" && SOURCES[it.source]) {
     tile.append(h("span", { class: "src", style: `background:${SOURCES[it.source].color}`, title: sourceLabel(it.source) }));
@@ -372,7 +381,7 @@ grid.addEventListener("click", (e) => {
 
 function renderResultLine() {
   const f = S.filters;
-  const filtered = f.q || f.kind || f.source || f.year || S.similar || f.person || f.place || f.country || f.bbox;
+  const filtered = f.q || f.kind || f.source || f.year || S.similar || f.person || f.place || f.country || f.bbox || f.tag;
   const line = $("#result-line");
   line.innerHTML = "";
   if (S.similar) {
@@ -387,13 +396,14 @@ function renderResultLine() {
   if (S.mode === "ranked" && f.q) {
     line.append(S.weak
       ? `No clear matches for “${f.q}”, showing the closest`
-      : `${plural(S.total, "match", "matches")} for “${f.q}”, best first`);
+      : `${plural(S.total, "match", "matches")} for “${f.q}”${f.tag ? ` tagged “${f.tag}”` : ""}, best first`);
     if (understood) line.append(" · ", understood);
     line.append(" · ", h("button", { type: "button", class: "link", onclick: clearFilters }, "Clear"));
     return;
   }
   if (!S.total && !filtered) return;
   line.append(filtered ? `${plural(S.total, "result")}` : `${plural(S.total, "item")}`);
+  if (f.tag) line.append(" tagged ", h("span", { class: "name-tag" }, f.tag));
   if (understood) line.append(" · ", understood);
   if (filtered) {
     line.append(" · ");
@@ -418,7 +428,7 @@ function renderLibraryEmpty() {
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing similar found"),
       h("p", {}, "Smart search may still be looking at your pictures. Try again later."),
       h("button", { type: "button", class: "btn", onclick: clearSimilar }, "Back to all")));
-  } else if (f.q || f.kind || f.source || f.year || f.person || f.place || f.country || f.bbox) {
+  } else if (f.q || f.kind || f.source || f.year || f.person || f.place || f.country || f.bbox || f.tag) {
     const ss = st?.search;
     const learning = ss && ss.ready && ss.items_done < ss.items_total;
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing matches"),
@@ -452,7 +462,7 @@ function findSimilar(it, t) {
 }
 
 function clearFilters() {
-  S.filters = { q: "", kind: "", source: "", year: "", person: "", place: "", country: "", bbox: "" };
+  S.filters = { q: "", kind: "", source: "", year: "", person: "", place: "", country: "", bbox: "", tag: "" };
   S.similar = null;
   S.scope = null;
   renderScope();
@@ -502,6 +512,7 @@ function renderFacets() {
   sel.append(h("option", { value: "" }, "All years"));
   for (const y of fc.years) sel.append(h("option", { value: y.key }, `${y.key === "unknown" ? "Date unknown" : y.key} (${fmtNum(y.count)})`));
   sel.value = S.filters.year;
+  renderTagFacets(fc);
 }
 
 // ---------------------------------------------------------------------------
@@ -630,6 +641,7 @@ function renderPanel(panel, it, d) {
         },
       }, icon("similar"), d.kind === "video" ? "Find similar (this moment)" : "Find similar")));
   }
+  if (d.understood) panel.append(understoodInPanel(d, it));
   if (d.speech && d.speech.length) panel.append(speechInPanel(d, it));
   if (d.text) {
     const pre = h("div", { class: "ocr-text" }, d.text);
@@ -790,6 +802,7 @@ async function renderSettings() {
   view.append(renderSearchSettings(st, toggle));
   view.append(renderPeopleSettings(st));
   view.append(renderAudioSettings(st));
+  view.append(renderUnderstandSettings(st));
   view.append(h("div", { class: "card" }, h("h2", {}, "Helper programs"),
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "ExifTool"),
       h("span", {}, "Reads dates, places and cameras from your files."),
@@ -971,6 +984,7 @@ function renderBanner(st) {
   }
   peopleBanner(st, box);
   audioBanner(st, box);
+  understandBanner(st, box);
   const problems = st.indexer.problems || [];
   if (problems.length && !st.indexer.running && sessionStorage.getItem("hideProblems") !== String(st.indexer.finished_at)) {
     const list = h("ul", { hidden: true }, problems.slice(0, 12).map((p) => h("li", {}, p)));
@@ -1014,6 +1028,7 @@ function onState(st) {
   $("#nav-count").textContent = st.library.media ? fmtNum(st.library.media) : "";
   onPeopleState(prev, st);
   onAudioState(prev, st);
+  onUnderstandState(prev, st);
   const changed = !prev || prev.indexer.phase !== st.indexer.phase || prev.indexer.running !== st.indexer.running ||
     prev.library.roots !== st.library.roots;
   if (changed) {

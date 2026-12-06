@@ -73,8 +73,19 @@ Under it, **milestone 1 (skeleton)**:
 - Runs on the graphics card with DirectML when there is one, otherwise on the processor (about twice
   as fast as the video plays). One download of about 1.4 GB, checked and resumable; nothing is uploaded
 
-Next: milestone 4, understanding (clip summaries by a local language model, tags), or 6, MCP
-(search from Claude Desktop); see [docs/RESEARCH.md](docs/RESEARCH.md), section 10.
+**Milestone 4 (understanding)** describes what happens:
+
+- **What happens in videos** (turn on once): a local vision-language model (Qwen3-VL 2B with a
+  graphics card, Qwen3.5 2B on the processor; 4-bit on ONNX Runtime, one download of 1.5 to
+  1.8 GB) writes a sentence or two for every part of a video (cut where the picture changes,
+  using the smart-search vectors) and a summary of the whole
+- **Tags** from the same answers ("beach", "birthday", "bowling"): filter the library by tag, or
+  click one in the viewer
+- Search finds the descriptions (`kids opening presents`) and opens the video at the matching part;
+  photos can be described too (Settings)
+
+Next: milestone 6, MCP (search from Claude Desktop); see [docs/RESEARCH.md](docs/RESEARCH.md),
+section 10.
 
 Development:
 
@@ -87,8 +98,8 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1   # build I
 
 Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-test
 (`ImageSorter.exe --check --smart`: indexes a sample photo, video and screenshot, reads the text in
-the screenshot, looks up a town, runs smart search, face finding, speech and sound search with the
-real models and opens the window), then installs the setup, starts the installed app, installs
+the screenshot, looks up a town, runs smart search, face finding, speech and sound search and
+describes the sample videos with the real models and opens the window), then installs the setup, starts the installed app, installs
 again over it (an update) and uninstalls it, and offers the app and the setup as downloads.
 
 **Releasing a version:** set the version in `pyproject.toml` and `src/imagesorter/__init__.py`

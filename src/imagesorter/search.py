@@ -9,7 +9,10 @@
   "Italien") becomes a filter, and the rest of the text ranks the pictures
   ("Anna at the lake").
 - Sound: words said in a video (transcripts) and sounds that fit the text
+- Seen: the words are in the description of a photo or of a part of a video
   (CLAP) rank videos too, and open them at that second (imagesorter.audiosearch).
+- Seen: the words are in the description of a photo or of a part of a video
+  (stages/understand.py); a video opens where that part starts.
 - Results below the model's own "probably not a match" line are hidden; if
   nothing is left, the closest few are shown and marked as weak.
 """
@@ -17,6 +20,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import threading
 from collections import OrderedDict
@@ -26,6 +30,7 @@ from pathlib import Path
 import numpy as np
 
 from imagesorter import audiosearch, library, places
+from imagesorter.library import fts_term
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import sounds as ai_sounds
 from imagesorter.ai.runtime import get_embedder
@@ -36,6 +41,8 @@ log = logging.getLogger(__name__)
 
 WORD_BONUS = 0.05      # name, folder, app, date or text in the picture matches every word
 SAID_BONUS = 0.10      # the words are said in the video (times the share of words, 1.2 for the exact phrase)
+SEEN_BONUS = 0.08      # the description of the photo or a part of the video has the words (times their share)
+SEEN_ENOUGH = 0.6      # share of the words a description needs (all of them for one or two words)
 SOUND_SCALE = 0.5      # a sound score of HEARD ranks like a picture just at the line; 0.45 like a clear picture
 BOTH_BONUS = 0.02      # it looks and sounds like the description
 WEAK_SHOWN = 30        # closest results shown when nothing is a clear match
@@ -48,7 +55,11 @@ SIMILAR_SMALL = 0.62   # libraries too small to measure a background (under 20 i
 SIMILAR_SHOWN = 300
 
 
-FILTER_KEYS = ("kind", "source", "year", "person", "place", "country", "bbox")
+FILTER_KEYS = ("kind", "source", "year", "person", "place", "country", "bbox", "tag")
+# Words that say nothing about what is in a picture: not looked for in descriptions.
+DESCRIPTION_STOP = {"a", "an", "the", "is", "are", "was", "of", "in", "on", "at", "with", "and", "or", "to", "for",
+                    "from", "by", "my", "our", "his", "her", "their", "some", "photo", "photos", "picture",
+                    "pictures", "video", "videos", "clip", "where", "when", "who", "what", "that", "this"}
 # Left over when names are taken out ("Anna in Lisbon"): not worth a picture search on their own.
 FILLER = {"in", "at", "on", "the", "a", "an", "and", "with", "of", "from", "to", "near", "by", "&",
           "im", "am", "auf", "bei", "beim", "mit", "und", "der", "die", "das", "den", "dem", "von", "vom",
@@ -120,6 +131,7 @@ class Hit:
     at: float | None = None        # best second in a video
     why: list[str] = field(default_factory=list)  # "picture", "words", "said", "sound", "person", "place"
     said: str | None = None        # the line where the words are said
+    seen: str | None = None        # the description that has the words
 
 
 class VectorIndex:
@@ -266,9 +278,13 @@ class Search:
         """Videos can be found by what is said or heard in them."""
         return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM speech) OR EXISTS (SELECT 1 FROM sound_vectors)").fetchone()[0])
 
+    def describing(self, conn) -> bool:
+        """Photos and videos can be found by their description."""
+        return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM descriptions)").fetchone()[0])
+
     def ranks(self, conn) -> bool:
         """A search text gets ranked results (not just a filtered timeline)."""
-        return self.ready(conn) or self.hearing(conn)
+        return self.ready(conn) or self.hearing(conn) or self.describing(conn)
 
     def _clap(self, conn):
         if not ai_models.is_ready(self.data_dir, ai_sounds.CLAP):
@@ -404,6 +420,16 @@ class Search:
                     h.at = round(t, 2)
                 h.score = max(h.score, sound) + (BOTH_BONUS if "picture" in h.why else 0.0)
                 h.why.append("sound")
+        if text.strip() and self.describing(conn):
+            if allowed is None:
+                allowed = self._allowed(conn, filters)
+            for cid, sn in seen(conn, text, allowed).items():
+                h = base(cid)
+                h.score += SEEN_BONUS * sn.share
+                h.seen = sn.text
+                if sn.at is not None and "said" not in h.why:
+                    h.at = round(sn.at, 2)
+                h.why.append("seen")
         for cid in words:
             h = base(cid)
             h.score += WORD_BONUS
@@ -469,11 +495,54 @@ class Search:
 
 
 def _audio_signature(conn) -> tuple:
-    """Changes when lines are written down or sound vectors are added."""
+    """Changes when lines are written down, sound vectors are added or descriptions written."""
     return tuple(conn.execute(
         "SELECT (SELECT COALESCE(MAX(line_id), 0) || ':' || COUNT(*) FROM speech),"
-        " (SELECT COALESCE(MAX(rowid), 0) FROM sound_vectors)"
+        " (SELECT COALESCE(MAX(rowid), 0) FROM sound_vectors),"
+        " (SELECT COALESCE(MAX(desc_id), 0) || ':' || COUNT(*) FROM descriptions)"
     ).fetchone())
+
+
+@dataclass
+class Seen:
+    share: float           # of the search words that the description has
+    at: float | None       # where the part starts (None: the whole photo or video)
+    text: str
+
+
+def seen(conn, text: str, allowed: set[str] | None = None) -> dict[str, Seen]:
+    """Photos and videos whose description has the words: content id -> best description.
+
+    The descriptions are English and stemmed (Porter), so "dogs" finds "dog" and
+    "swimming" finds "swims".
+    """
+    q = [w for w in dict.fromkeys(re.findall(r"\w+", text.lower())) if w not in DESCRIPTION_STOP and len(w) > 1][:8]
+    if not q:
+        return {}
+    matched: dict[int, int] = {}
+    for w in q:
+        for (rowid,) in conn.execute("SELECT rowid FROM description_text WHERE description_text MATCH ? LIMIT 5000",
+                                     (fts_term(w),)):
+            matched[rowid] = matched.get(rowid, 0) + 1
+    need = 1.0 if len(q) <= 2 else SEEN_ENOUGH
+    good = {rid: n / len(q) for rid, n in matched.items() if n / len(q) >= need}
+    if not good:
+        return {}
+    out: dict[str, Seen] = {}
+    ids = list(good)
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        for rid, cid, t0, desc in conn.execute(
+                f"SELECT desc_id, content_id, t0, text FROM descriptions WHERE desc_id IN ({','.join('?' * len(chunk))})",
+                chunk):
+            if allowed is not None and cid not in allowed:
+                continue
+            share = good[rid]
+            best = out.get(cid)
+            # The part of a video wins over its whole summary when they match as well (it has a time).
+            if best is None or share > best.share or (share == best.share and best.at is None and t0 is not None):
+                out[cid] = Seen(share, t0, desc)
+    return out
 
 
 def _names_signature(conn) -> tuple:
