@@ -289,6 +289,8 @@ Under it, **milestone 1 (skeleton)**:
 - **Upload from any phone** on the phone page (see above)
 - **Français, Español, Italiano and Nederlands** besides English and Deutsch (Settings →
   Appearance → Language), on the PC, the phone page and the NAS login page
+- **Travel**: your trips by year, worked out from where and when photos were taken, with the home
+  town they start from
 
 Next: measuring all of this on a graphics card (see [docs/RESEARCH.md](docs/RESEARCH.md),
 section 10).

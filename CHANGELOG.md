@@ -20,6 +20,12 @@ how to install.
   Windows or the phone. The phone page follows the same setting
 - **The NAS login page speaks your language** too (the one set in ImageSorter, or the browser's)
 - Two German gaps filled: "just now" and "never" in the sidebar
+- **Travel** (new page under Places): your trips, worked out from where and when photos were
+  taken. Days with photos more than 50 km from home make a trip (a day without photos in between
+  does not end it, a day back home does), listed by year with the towns and countries, how many
+  photos and videos and how far. Click a trip to see its days in the library. Home is the town
+  with photos on the most days; **Home: …** sets another. Day trips are hidden until you ask for
+  them. Places you pin to visit (with the globe) are listed there too, with your photos from nearby
 
 ## 0.8.0
 

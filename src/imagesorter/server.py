@@ -56,6 +56,7 @@ from imagesorter import (
     tailscale,
     tools,
     trash,
+    trips,
     updates,
 )
 from imagesorter.ai import faces as ai_faces
@@ -1613,6 +1614,29 @@ def api_places_find(h: _Handler) -> None:
     h._json({"places": places.gazetteer().find(str(h.query.get("q") or ""))})
 
 
+# -- travel --------------------------------------------------------------------
+
+def api_travel(h: _Handler) -> None:
+    with h.app.db() as conn:
+        h._json(trips.trips(conn))
+
+
+def api_travel_home(h: _Handler) -> None:
+    """{"home": a place from /api/places/find} or {"home": null} for automatic."""
+    home = h.body().get("home")
+    if isinstance(home, dict) and home.get("lat") is None and home.get("id") is not None:
+        town = places.gazetteer().by_id.get(int(home["id"])) if str(home["id"]).isdigit() else None
+        if town is None:
+            raise ApiError(400, "Pick a town as home.")
+        home = {"lat": town.lat, "lon": town.lon, "name": town.name, "cc": town.cc}
+    with h.app.db() as conn:
+        try:
+            trips.set_home(conn, home if isinstance(home, dict) else None)
+        except ValueError as e:
+            raise ApiError(400, str(e)) from None
+        h._json({"home": trips.get_home(conn)})
+
+
 def _place_scope(conn, cid: str, scope: str) -> list[str]:
     """This item, or every item in its folder (on its day)."""
     if scope not in ("day", "folder"):
@@ -2760,6 +2784,8 @@ ROUTES = [
     ("GET", r"/face/(\d+)", serve_face),
     ("GET", r"/api/places", api_places),
     ("GET", r"/api/places/find", api_places_find),
+    ("GET", r"/api/travel", api_travel),
+    ("POST", r"/api/travel/home", api_travel_home),
     ("GET", rf"/api/media/{HEX}/place", api_media_place_scope),
     ("POST", rf"/api/media/{HEX}/place", api_media_place),
     ("POST", r"/api/audio/enable", api_audio_enable),

@@ -278,7 +278,8 @@ async function calendarYears(body) {
 async function renderDateHead() {
   const box = $("#date-head");
   const f = S.filters;
-  if (!hasDateFilter() || S.view !== "library") { box.hidden = true; box.innerHTML = ""; return; }
+  // A trip's days are in its own header (Travel), with the way back.
+  if (!hasDateFilter() || S.view !== "library" || S.scope?.kind === "trip") { box.hidden = true; box.innerHTML = ""; return; }
   const close = h("button", { type: "button", class: "btn small", onclick: () => setDates({}), "aria-label": "All dates" }, icon("close"), "All dates");
   const a = f.from || f.to, b = f.to || f.from;
   let title = dateLabel(), nav = null, extra = null;

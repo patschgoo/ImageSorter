@@ -46,6 +46,7 @@ function icon(name) {
     right: '<path d="m9 5 7 7-7 7"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+    trip: '<rect x="3.5" y="7" width="17" height="12.5" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M8 7v12.5M16 7v12.5"/>',
     pin: '<path d="M12 21s-6.5-6.1-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.9 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.4"/>',
     open: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -239,7 +240,7 @@ const S = {
 // Navigation
 // ---------------------------------------------------------------------------
 function showView(view) {
-  const VIEWS = ["library", "people", "places", "albums", "cleanup", "folders", "settings", "help"];
+  const VIEWS = ["library", "people", "places", "travel", "albums", "cleanup", "folders", "settings", "help"];
   if (!VIEWS.includes(view)) view = "library";
   if (view !== "places" && S.view === "places") stopMap();
   S.view = view;
@@ -251,6 +252,7 @@ function showView(view) {
   if (view === "settings") renderSettings();
   if (view === "people") renderPeople();
   if (view === "places") renderPlaces();
+  if (view === "travel") renderTravel();
   if (view === "albums") renderAlbums();
   if (view === "cleanup") renderCleanup();
   if (view === "help") renderHelp();

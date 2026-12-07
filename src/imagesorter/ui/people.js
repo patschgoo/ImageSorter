@@ -10,12 +10,14 @@ const faceUrl = (id) => withToken(`/face/${id}`);
 // ---------------------------------------------------------------------------
 function openScope(scope, filters) {
   closeViewer();
-  S.filters = { ...S.filters, q: "", person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "", made: "", ...filters };
+  S.filters = { ...S.filters, q: "", person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "", made: "",
+    ...(S.scope?.kind === "trip" ? { from: "", to: "" } : {}), ...filters };
   S.similar = null;
   S.scope = scope;
   $("#q").value = "";
   showView("library");
   renderScope();
+  renderDateButton();
   $("#main").scrollTop = 0;
   loadMore(true);
 }
@@ -33,9 +35,11 @@ function openPlace(kind, id, label, sub) {
 }
 
 function leaveScope() {
+  const trip = S.scope?.kind === "trip";   // a trip is its dates
   S.scope = null;
-  S.filters = { ...S.filters, person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "", made: "" };
+  S.filters = { ...S.filters, person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "", made: "", ...(trip ? { from: "", to: "" } : {}) };
   renderScope();
+  renderDateButton();
   loadMore(true);
 }
 
@@ -48,7 +52,7 @@ async function renderScope() {
   const close = h("button", { type: "button", class: "btn small", onclick: leaveScope, "aria-label": "Back to everything" }, icon("close"), "All photos");
   if (sc.kind === "album" || sc.kind === "fav") { renderCollectScope(box, sc, close); return; }   // collect.js
   if (sc.kind !== "person") {
-    box.append(h("span", { class: "pin" }, icon("pin")),
+    box.append(h("span", { class: "pin" }, icon(sc.kind === "trip" ? "trip" : "pin")),
       h("div", { class: "who" }, h("strong", {}, sc.name), sc.sub ? h("span", {}, sc.sub) : null),
       h("div", { class: "tools" }, close));
     return;

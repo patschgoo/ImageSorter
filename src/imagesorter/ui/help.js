@@ -50,6 +50,7 @@ const HELP = [
   ["places", "Places", [
     "Every photo with GPS gets its town and country without the internet. Photos without GPS get a place from the phone photos taken around them, from the photos before and after, from the folder’s name (“2019 Mallorca”) or from the photos in the same folder. The viewer says where a place came from.",
     "The Places screen shows a world map and a list of countries, towns and islands; click one to see its photos.",
+    "Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.",
     "No GPS in your camera? Add a GPS log at the bottom of the Places screen: a GPX file, or your Google location history (Takeout or the Timeline export from the phone). Photos taken within 15 minutes of a point get its place; the times are compared in the local time of the place.",
   ]],
   ["cleanup", "Clean up", [
