@@ -95,7 +95,7 @@ const HELP = [
   ]],
   ["appearance", "Appearance and language", [
     "Settings → Appearance: Light or Dark, or Like Windows. The phone page follows the same choice.",
-    "Language: English or Deutsch, or Automatic, which follows Windows (and the phone’s language on the phone page). Descriptions of videos have their own language setting.",
+    "Language: English, Deutsch, Français, Español, Italiano or Nederlands, or Automatic, which follows Windows (and the phone’s language on the phone page). Descriptions of videos have their own language setting.",
   ]],
   ["privacy", "Privacy", [
     "Everything runs on this PC. Nothing is uploaded. ImageSorter goes on the internet only to download an AI model when you turn a feature on (from Hugging Face), to check for updates when you click or with the weekly check (GitHub), and when you use Ask Claude.",

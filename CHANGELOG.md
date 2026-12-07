@@ -15,6 +15,11 @@ how to install.
 - **Tips on the phone:** iPhone: **Options** → **Current** in the photo picker keeps HEIC instead
   of a JPEG copy. Android: the gallery picker drops where a photo was taken, so **Choose files** →
   `DCIM/Camera` keeps it
+- **French, Spanish, Italian and Dutch:** Settings → Appearance → Language now offers Français,
+  Español, Italiano and Nederlands besides English and Deutsch, and Automatic picks them from
+  Windows or the phone. The phone page follows the same setting
+- **The NAS login page speaks your language** too (the one set in ImageSorter, or the browser's)
+- Two German gaps filled: "just now" and "never" in the sidebar
 
 ## 0.8.0
 

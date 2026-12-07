@@ -88,7 +88,7 @@ PREVIEW_PX = 1600
 HEX = r"([0-9a-f]{32})"
 VIDEO_MIME = {".mts": "video/mp2t", ".m2ts": "video/mp2t", ".mkv": "video/x-matroska", ".3gp": "video/3gpp"}
 # Switches in Settings, with what they are until changed.
-CHOICE_SETTINGS = {"theme": ("system", "light", "dark"), "language": ("auto", "en", "de")}   # the first is the default
+CHOICE_SETTINGS = {"theme": ("system", "light", "dark"), "language": ("auto", "en", "de", "fr", "es", "it", "nl")}   # the first is the default
 BOOL_SETTINGS = {"honor_nomedia": True, "skip_cloud_only": True, "search_gpu": True,
                  "check_hourly": True, "update_weekly": False}
 HOUR = 3600
@@ -622,7 +622,7 @@ class _Handler(BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype.endswith(("javascript", "json", "svg+xml")):
             ctype += "; charset=utf-8"
         data = target.read_bytes()
-        if rel in ("index.html", "m.html"):
+        if rel in ("index.html", "m.html", "login.html"):
             # The theme and the language, so the page is drawn in them from the start (i18n.js).
             with self.app.db() as conn:
                 theme, lang = _choice(conn, "theme"), _choice(conn, "language")

@@ -284,6 +284,12 @@ Under it, **milestone 1 (skeleton)**:
 - **Videos**: a trimmed copy is stacked with the full video; the same video re-encoded (sent on,
   made smaller) is in **Look the same**. Both need smart search
 
+**Coming next** (not released yet):
+
+- **Upload from any phone** on the phone page (see above)
+- **Français, Español, Italiano and Nederlands** besides English and Deutsch (Settings →
+  Appearance → Language), on the PC, the phone page and the NAS login page
+
 Next: measuring all of this on a graphics card (see [docs/RESEARCH.md](docs/RESEARCH.md),
 section 10).
 
@@ -302,7 +308,7 @@ Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-
 the screenshot, looks up a town, runs smart search, face finding, speech and sound search and
 describes the sample videos with the real models, answers Claude's tools through
 `ImageSorter-mcp.exe`, pairs a phone with the phone page and stars a photo from it, reads a GPS
-log with its time zone, checks the German texts and opens the window), then installs the setup, starts the installed app, installs
+log with its time zone, checks the translations and opens the window), then installs the setup, starts the installed app, installs
 again over it (an update) and uninstalls it, and offers the app and the setup as downloads.
 
 **Releasing a version:** set the version in `pyproject.toml` and `src/imagesorter/__init__.py`

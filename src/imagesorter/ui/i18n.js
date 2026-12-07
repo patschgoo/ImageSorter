@@ -1,15 +1,19 @@
 "use strict";
 // Language and theme, before anything is drawn. Loaded first by index.html and m.html.
 //
-// Language: the texts are written in English in the code; with German on (Settings → Appearance,
-// or "Automatic" and Windows / the phone in German), every text goes through tr(), which looks it
-// up in de.js. Texts with numbers or names in them ("{0} photos placed from it") match a pattern;
-// the parts filled in are looked up too. Anything not in de.js stays English.
+// Language: the texts are written in English in the code; with another language on (Settings →
+// Appearance, or "Automatic" and Windows / the phone in that language), every text goes through tr(),
+// which looks it up in that language's dictionary (de.js, fr.js, es.js, it.js, nl.js: only the one
+// in use is loaded). Texts with numbers or names in them ("{0} photos placed from it") match a
+// pattern; the parts filled in are looked up too. Anything not in the dictionary stays English.
 //
 // Theme: "system" follows Windows (or the phone), or "light" / "dark". The PC's server writes the
 // choices into <html data-theme-pref data-lang-pref> when it serves the page.
 
 const UI = { lang: "en", locale: "en-GB", cache: new Map(), patterns: null };
+// The languages ImageSorter speaks besides English: the locale for dates and numbers.
+const UI_LOCALES = { de: "de-DE", fr: "fr-FR", es: "es-ES", it: "it-IT", nl: "nl-NL" };
+const dictionary = () => window["UI_" + UI.lang.toUpperCase()] || {};
 
 function applyTheme(pref) {
   const root = document.documentElement;
@@ -24,31 +28,38 @@ matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => app
 
 (function pickLanguage() {
   const pref = document.documentElement.dataset.langPref || "auto";
-  const de = pref === "de" || (pref === "auto" && /^de\b/i.test(navigator.language || ""));
-  UI.lang = de ? "de" : "en";
-  UI.locale = de ? "de-DE" : "en-GB";
+  const auto = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""])
+    .map((l) => String(l).slice(0, 2).toLowerCase()).find((l) => l === "en" || UI_LOCALES[l]);
+  const lang = pref === "auto" ? auto : pref;
+  UI.lang = UI_LOCALES[lang] ? lang : "en";
+  UI.locale = UI_LOCALES[UI.lang] || "en-GB";
   document.documentElement.lang = UI.lang;
+  // The dictionary, before the page's own scripts (this runs from <head>, while the page is read).
+  if (UI.lang !== "en" && !window["UI_" + UI.lang.toUpperCase()] && document.readyState === "loading" && document.write) {
+    document.write(`<script src="/ui/${UI.lang}.js"><\/script>`);
+  }
 })();
 
 function _patterns() {
   if (UI.patterns) return UI.patterns;
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  UI.patterns = Object.keys(window.UI_DE || {}).filter((k) => /\{\d\}/.test(k)).map((k) => {
+  const dict = dictionary();
+  UI.patterns = Object.keys(dict).filter((k) => /\{\d\}/.test(k)).map((k) => {
     const order = [];
     const re = new RegExp("^" + k.split(/(\{\d\})/).map((part) => {
       const m = /^\{(\d)\}$/.exec(part);
       if (m) { order.push(+m[1]); return "([\\s\\S]*?)"; }
       return esc(part);
     }).join("") + "$");
-    return { re, order, de: window.UI_DE[k], weight: k.replace(/\{\d\}/g, "").length };
+    return { re, order, to: dict[k], weight: k.replace(/\{\d\}/g, "").length };
   }).filter((p) => p.weight >= 2).sort((a, b) => b.weight - a.weight);
   return UI.patterns;
 }
 
-// The German for an English text (or the text itself).
+// An English text in the language in use (or the text itself).
 function tr(s) {
   if (UI.lang === "en" || typeof s !== "string" || !/[A-Za-z]{2}/.test(s)) return s;
-  const dict = window.UI_DE || {};
+  const dict = dictionary();
   if (Object.prototype.hasOwnProperty.call(dict, s)) return dict[s];
   const cached = UI.cache.get(s);
   if (cached !== undefined) return cached;
@@ -62,7 +73,7 @@ function tr(s) {
       if (!m) continue;
       const parts = {};
       p.order.forEach((n, i) => { parts[n] = m[i + 1]; });
-      out = p.de.replace(/\{(\d)\}/g, (_, n) => (parts[n] === undefined ? "" : tr(parts[n])));
+      out = p.to.replace(/\{(\d)\}/g, (_, n) => (parts[n] === undefined ? "" : tr(parts[n])));
       break;
     }
   }
@@ -71,25 +82,78 @@ function tr(s) {
   return out;
 }
 
-// "3 photos" / "3 Fotos": the noun in the right number, then the number in front.
-const DE_NOUNS = {
-  item: ["Eintrag", "Einträge"], photo: ["Foto", "Fotos"], video: ["Video", "Videos"], file: ["Datei", "Dateien"],
-  result: ["Ergebnis", "Ergebnisse"], face: ["Gesicht", "Gesichter"], request: ["Anfrage", "Anfragen"],
-  point: ["Punkt", "Punkte"], place: ["Ort", "Orte"], picture: ["Bild", "Bilder"], person: ["Person", "Personen"],
-  favourite: ["Favorit", "Favoriten"], album: ["Album", "Alben"], tag: ["Tag", "Tags"],
-  "photo and video": ["Foto oder Video", "Fotos und Videos"], "other photo": ["anderes Foto", "andere Fotos"],
-  note: ["Hinweis", "Hinweise"], "named person": ["benannte Person", "benannte Personen"],
-  "more person": ["weitere Person", "weitere Personen"], match: ["Treffer", "Treffer"], day: ["Tag", "Tage"],
-  country: ["Land", "Länder"], folder: ["Ordner", "Ordner"], copy: ["Kopie", "Kopien"], drive: ["Laufwerk", "Laufwerke"],
-  group: ["Gruppe", "Gruppen"], series: ["Serie", "Serien"], minute: ["Minute", "Minuten"], second: ["Sekunde", "Sekunden"],
-  hour: ["Stunde", "Stunden"], phone: ["Handy", "Handys"], scene: ["Szene", "Szenen"], line: ["Zeile", "Zeilen"],
-  question: ["Frage", "Fragen"], screenshot: ["Screenshot", "Screenshots"], download: ["Download", "Downloads"],
+// "3 photos" / "3 Fotos": the noun in the right number (one, many), then the number in front.
+const NOUNS = {
+  de: {
+    item: ["Eintrag", "Einträge"], photo: ["Foto", "Fotos"], video: ["Video", "Videos"], file: ["Datei", "Dateien"],
+    result: ["Ergebnis", "Ergebnisse"], face: ["Gesicht", "Gesichter"], request: ["Anfrage", "Anfragen"],
+    point: ["Punkt", "Punkte"], place: ["Ort", "Orte"], picture: ["Bild", "Bilder"], person: ["Person", "Personen"],
+    favourite: ["Favorit", "Favoriten"], album: ["Album", "Alben"], tag: ["Tag", "Tags"],
+    "photo and video": ["Foto oder Video", "Fotos und Videos"], "other photo": ["anderes Foto", "andere Fotos"],
+    note: ["Hinweis", "Hinweise"], "named person": ["benannte Person", "benannte Personen"],
+    "more person": ["weitere Person", "weitere Personen"], match: ["Treffer", "Treffer"], day: ["Tag", "Tage"],
+    country: ["Land", "Länder"], folder: ["Ordner", "Ordner"], copy: ["Kopie", "Kopien"], drive: ["Laufwerk", "Laufwerke"],
+    group: ["Gruppe", "Gruppen"], series: ["Serie", "Serien"], minute: ["Minute", "Minuten"], second: ["Sekunde", "Sekunden"],
+    hour: ["Stunde", "Stunden"], phone: ["Handy", "Handys"], scene: ["Szene", "Szenen"], line: ["Zeile", "Zeilen"],
+    question: ["Frage", "Fragen"], screenshot: ["Screenshot", "Screenshots"], download: ["Download", "Downloads"],
+  },
+  fr: {
+    item: ["élément", "éléments"], photo: ["photo", "photos"], video: ["vidéo", "vidéos"], file: ["fichier", "fichiers"],
+    result: ["résultat", "résultats"], face: ["visage", "visages"], request: ["demande", "demandes"],
+    point: ["point", "points"], place: ["lieu", "lieux"], picture: ["image", "images"], person: ["personne", "personnes"],
+    favourite: ["favori", "favoris"], album: ["album", "albums"], tag: ["étiquette", "étiquettes"],
+    "photo and video": ["photo ou vidéo", "photos et vidéos"], "other photo": ["autre photo", "autres photos"],
+    note: ["remarque", "remarques"], "named person": ["personne nommée", "personnes nommées"],
+    "more person": ["autre personne", "autres personnes"], match: ["correspondance", "correspondances"], day: ["jour", "jours"],
+    country: ["pays", "pays"], folder: ["dossier", "dossiers"], copy: ["copie", "copies"], drive: ["lecteur", "lecteurs"],
+    group: ["groupe", "groupes"], series: ["série", "séries"], minute: ["minute", "minutes"], second: ["seconde", "secondes"],
+    hour: ["heure", "heures"], phone: ["téléphone", "téléphones"], scene: ["scène", "scènes"], line: ["ligne", "lignes"],
+    question: ["question", "questions"], screenshot: ["capture d’écran", "captures d’écran"], download: ["téléchargement", "téléchargements"],
+  },
+  es: {
+    item: ["elemento", "elementos"], photo: ["foto", "fotos"], video: ["vídeo", "vídeos"], file: ["archivo", "archivos"],
+    result: ["resultado", "resultados"], face: ["cara", "caras"], request: ["solicitud", "solicitudes"],
+    point: ["punto", "puntos"], place: ["lugar", "lugares"], picture: ["imagen", "imágenes"], person: ["persona", "personas"],
+    favourite: ["favorito", "favoritos"], album: ["álbum", "álbumes"], tag: ["etiqueta", "etiquetas"],
+    "photo and video": ["foto o vídeo", "fotos y vídeos"], "other photo": ["otra foto", "otras fotos"],
+    note: ["aviso", "avisos"], "named person": ["persona con nombre", "personas con nombre"],
+    "more person": ["persona más", "personas más"], match: ["coincidencia", "coincidencias"], day: ["día", "días"],
+    country: ["país", "países"], folder: ["carpeta", "carpetas"], copy: ["copia", "copias"], drive: ["unidad", "unidades"],
+    group: ["grupo", "grupos"], series: ["serie", "series"], minute: ["minuto", "minutos"], second: ["segundo", "segundos"],
+    hour: ["hora", "horas"], phone: ["móvil", "móviles"], scene: ["escena", "escenas"], line: ["línea", "líneas"],
+    question: ["pregunta", "preguntas"], screenshot: ["captura", "capturas"], download: ["descarga", "descargas"],
+  },
+  it: {
+    item: ["elemento", "elementi"], photo: ["foto", "foto"], video: ["video", "video"], file: ["file", "file"],
+    result: ["risultato", "risultati"], face: ["volto", "volti"], request: ["richiesta", "richieste"],
+    point: ["punto", "punti"], place: ["luogo", "luoghi"], picture: ["immagine", "immagini"], person: ["persona", "persone"],
+    favourite: ["preferito", "preferiti"], album: ["album", "album"], tag: ["tag", "tag"],
+    "photo and video": ["foto o video", "foto e video"], "other photo": ["altra foto", "altre foto"],
+    note: ["nota", "note"], "named person": ["persona con nome", "persone con nome"],
+    "more person": ["altra persona", "altre persone"], match: ["corrispondenza", "corrispondenze"], day: ["giorno", "giorni"],
+    country: ["paese", "paesi"], folder: ["cartella", "cartelle"], copy: ["copia", "copie"], drive: ["unità", "unità"],
+    group: ["gruppo", "gruppi"], series: ["serie", "serie"], minute: ["minuto", "minuti"], second: ["secondo", "secondi"],
+    hour: ["ora", "ore"], phone: ["telefono", "telefoni"], scene: ["scena", "scene"], line: ["riga", "righe"],
+    question: ["domanda", "domande"], screenshot: ["screenshot", "screenshot"], download: ["download", "download"],
+  },
+  nl: {
+    item: ["item", "items"], photo: ["foto", "foto’s"], video: ["video", "video’s"], file: ["bestand", "bestanden"],
+    result: ["resultaat", "resultaten"], face: ["gezicht", "gezichten"], request: ["verzoek", "verzoeken"],
+    point: ["punt", "punten"], place: ["plaats", "plaatsen"], picture: ["afbeelding", "afbeeldingen"], person: ["persoon", "personen"],
+    favourite: ["favoriet", "favorieten"], album: ["album", "albums"], tag: ["tag", "tags"],
+    "photo and video": ["foto of video", "foto’s en video’s"], "other photo": ["andere foto", "andere foto’s"],
+    note: ["melding", "meldingen"], "named person": ["persoon met naam", "personen met naam"],
+    "more person": ["andere persoon", "andere personen"], match: ["treffer", "treffers"], day: ["dag", "dagen"],
+    country: ["land", "landen"], folder: ["map", "mappen"], copy: ["kopie", "kopieën"], drive: ["schijf", "schijven"],
+    group: ["groep", "groepen"], series: ["serie", "series"], minute: ["minuut", "minuten"], second: ["seconde", "seconden"],
+    hour: ["uur", "uur"], phone: ["telefoon", "telefoons"], scene: ["scène", "scènes"], line: ["regel", "regels"],
+    question: ["vraag", "vragen"], screenshot: ["screenshot", "screenshots"], download: ["download", "downloads"],
+  },
 };
 function nounFor(n, word, many) {
-  if (UI.lang === "de") {
-    const de = DE_NOUNS[word];
-    if (de) return n === 1 ? de[0] : de[1];
-  }
+  const forms = (NOUNS[UI.lang] || {})[word];
+  // French counts 0 and 1 as one; the others only 1.
+  if (forms) return n === 1 || (UI.lang === "fr" && n === 0) ? forms[0] : forms[1];
   return n === 1 ? word : many || word + "s";
 }
 

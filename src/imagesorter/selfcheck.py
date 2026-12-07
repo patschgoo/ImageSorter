@@ -511,13 +511,16 @@ def _check_gps_log(rep: Report, client: _Client) -> None:
 
 
 def _check_language(rep: Report, client: _Client) -> None:
-    """The German texts and the theme are served with the page."""
+    """The texts of every language and the theme are served with the page."""
     try:
         page, _ = client.get("/", raw=True)
-        de, _ = client.get("/ui/de.js", raw=True)
         i18n, _ = client.get("/ui/i18n.js", raw=True)
-        rep.add("languages", b"data-lang-pref=" in page and b"window.UI_DE" in de and b"function tr(" in i18n,
-                f"German texts {len(de) // 1024} KB")
+        ok, sizes = b"data-lang-pref=" in page and b"function tr(" in i18n, []
+        for lang in ("de", "fr", "es", "it", "nl"):
+            js, _ = client.get(f"/ui/{lang}.js", raw=True)
+            ok = ok and f"window.UI_{lang.upper()}".encode() in js
+            sizes.append(f"{lang} {len(js) // 1024} KB")
+        rep.add("languages", ok, "texts: " + ", ".join(sizes))
     except Exception as e:  # noqa: BLE001
         rep.add("languages", False, repr(e))
 

@@ -937,7 +937,8 @@ function renderAppearanceCard(s) {
     choice("theme", "Theme", "Light or dark, or like Windows. The phone page follows this too.",
       [["system", "Like Windows"], ["light", "Light"], ["dark", "Dark"]], (v) => applyTheme(v)),
     choice("language", "Language", "Of ImageSorter’s texts, here and on the phone page. Automatic follows Windows and the phone.",
-      [["auto", "Automatic"], ["en", "English"], ["de", "Deutsch"]], () => {
+      [["auto", "Automatic"], ["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"],
+        ["it", "Italiano"], ["nl", "Nederlands"]], () => {
         toast("Saved. Reloading…");
         setTimeout(() => location.reload(), 600);
       }));
