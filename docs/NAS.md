@@ -131,8 +131,12 @@ The differences:
   using.
 - **On a phone** open `http://<your NAS>:8642/m` for the phone page (it uses the same password).
   Add it to the home screen to open it like an app.
-- **Ask Claude** (Claude Desktop) is not available yet with the NAS version: Claude Desktop runs on
-  your PC and cannot reach the NAS's index.
+- **Ask Claude** (Claude Desktop): Claude Desktop runs on your PC, so it reaches the NAS with a key.
+  On the NAS: **Settings → Ask Claude**, turn it on and click **Make a key for a PC** (shown once). On the
+  PC: install ImageSorter, then **Settings → Ask Claude → My library is on a NAS**, with
+  `http://<your NAS>:8642` and the key. **Remove** next to a key on the NAS stops that PC.
+- **On a phone**, stars and albums work as on the PC's phone page; HTTPS for installing it as an
+  app comes from your NAS's reverse proxy (see *Away from home*), not from Tailscale.
 - **Text in pictures** (screenshots, receipts, signs) is not read: it uses the text recognition
   built into Windows. File and folder names, smart search, what is said and everything else work.
 - ImageSorter looks for new files once an hour and when you click **Check for new files**.

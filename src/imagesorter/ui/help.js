@@ -12,6 +12,7 @@ const HELP = [
   ["library", "Library and dates", [
     "The library shows everything, newest first, by month. Filter by Photos or Videos, by where it came from (camera, WhatsApp, Telegram…), by kind and by tag.",
     "Kind: ImageSorter tells camera photos and videos from screenshots, screen recordings and pictures downloaded from the internet, also when someone sent them on WhatsApp. Only camera photos hides the rest. The viewer’s Kind line says how it was decided.",
+    "Messenger pictures often carry no sign of what they are. They get the kind of a picture that looks the same (the original screenshot or camera photo), or, with smart search on, one judged from the picture itself. Change… next to Kind sets it by hand.",
     "The date button opens the calendar. Month: the whole month, each day with a picture; click a day, or two days for a range. Year: every day of a year at a glance, brighter where there are more; drag across days for a range. All years: every year and month. Quick picks: This day in other years, Last 30 days, No date.",
     "The years along the right edge (the date rail) jump through the library; hover to see the month.",
     "No date: files that only have the file’s own date (often the day they were copied) come last, under No date, so they do not show up as taken on the day you copied them.",
@@ -29,7 +30,7 @@ const HELP = [
     "Click a photo or video to open it; arrow keys go to the previous and next, Esc closes.",
     "On the right: when and where it was taken and how that is known, the camera, who is in it, what happens and what is said in a video, and text in the picture.",
     "Add to Favourites (the star) and Add to album… keep photos together. Open opens the file in the program Windows uses for it; Show in Explorer shows it in its folder.",
-    "Recycle Bin… moves the file to the Windows Recycle Bin, where you can restore it. ImageSorter never deletes anything for good; USB sticks, memory cards and network drives have no Recycle Bin, so files there are left alone.",
+    "Recycle Bin… moves the file to the Windows Recycle Bin, where you can restore it. USB sticks and memory cards have no Recycle Bin: there the file goes into a folder named “bin” on the drive, and Clean up → Bin on drives puts it back or, after a warning, deletes it for good. Files on network drives are left alone.",
     "Set place… sets a town, island, region or country by hand, for this photo, its day in that folder or the whole folder. It wins over everything else and helps place the photos around it.",
   ]],
   ["select", "Choosing several, albums and favourites", [
@@ -49,11 +50,14 @@ const HELP = [
   ["places", "Places", [
     "Every photo with GPS gets its town and country without the internet. Photos without GPS get a place from the phone photos taken around them, from the photos before and after, from the folder’s name (“2019 Mallorca”) or from the photos in the same folder. The viewer says where a place came from.",
     "The Places screen shows a world map and a list of countries, towns and islands; click one to see its photos.",
+    "No GPS in your camera? Add a GPS log at the bottom of the Places screen: a GPX file, or your Google location history (Takeout or the Timeline export from the phone). Photos taken within 15 minutes of a point get its place; the times are compared in the local time of the place.",
   ]],
   ["cleanup", "Clean up", [
     "Clean up finds Series (bursts and the same shot taken several times), photos that Look the same (a smaller copy from WhatsApp, saved again) and Copies (the same file in more than one place). The best one is marked.",
     "Nothing is deleted for good. Others to the Recycle Bin… moves all but the marked photo to the Windows Recycle Bin; in Copies, Recycle Bin… next to a place moves that copy (the last copy cannot be moved). Restore from the Recycle Bin on the desktop if you change your mind.",
     "Or keep them: Favourite the best, put the others in an album to look at later, or click a photo to see it large.",
+    "Old screenshots and downloads: screenshots, screen recordings and pictures from the internet older than a year, favourites left out, to clear away in one go. Copies also lists drives that are not connected now, such as a backup drive; connect it to put its copies away.",
+    "Bin on drives: what you put away on USB sticks and memory cards. Put back returns it to where it was; Delete for good really deletes it, after a warning.",
   ]],
   ["audio", "Speech, sounds and descriptions", [
     "Settings → What is said: every video’s speech is written down with the second it was said, in about 100 languages. The viewer shows the transcript; click a line to jump there.",
@@ -63,9 +67,11 @@ const HELP = [
   ["claude", "Ask Claude", [
     "Settings → Ask Claude lets Claude Desktop search your library and answer questions about it. It is off until you turn it on, and you choose what Claude may see: text at first, pictures and folders only if you allow them. People you hid are never shared, and Claude can only read.",
     "What Claude gets goes to Anthropic with your chat. Shared with Claude lists every request.",
+    "Library on a NAS: turn on Ask Claude in the NAS’s Settings and make a key there. On the PC with Claude Desktop, open Settings → Ask Claude → My library is on a NAS, and enter the NAS’s address and the key.",
   ]],
   ["phone", "On your phone", [
-    "Settings → Phone: search and look through your library in your phone’s browser, at home and away, through Tailscale (free; it connects only your own devices). Pair the phone once by scanning the QR code. The phone can look, not change anything.",
+    "Settings → Phone: search and look through your library in your phone’s browser, at home and away, through Tailscale (free; it connects only your own devices). Pair the phone once by scanning the QR code. The phone has a map of your places, can star photos and add them to albums (switch that off in Settings → Phone), and changes nothing else.",
+    "Install as an app: with HTTPS turned on for your Tailscale network (once, at login.tailscale.com → DNS), the phone page moves to a secure https address and can be added to the home screen as an app.",
     "New phone photos without cables: let Syncthing copy the phone’s camera folder to a folder on this PC and add that folder to ImageSorter. It is checked every 2 minutes. On Android use Syncthing-Fork from F-Droid (the original app was discontinued); there is no official Syncthing app for iPhone.",
     "Install (Settings → Downloads and space, or Phone) installs Tailscale or Syncthing for you with winget, Windows’ own installer; For the phone… shows QR codes to the phone apps.",
   ]],
@@ -85,6 +91,10 @@ const HELP = [
     "Updates: Settings → About → Check for updates. With the installed app, Update now downloads the new setup, checks it, installs it and opens ImageSorter again. Check once a week (off at first) shows a note when there is a new version; nothing is installed without your click.",
     "Backup of your work (Settings): one small file with people’s names, places you set, favourites, albums and settings. Keep it on another drive. A copy is also saved next to the index every week. Restore adds it to a library, also on a new PC.",
     "Move the index (Settings → Your library index → Move…) to a bigger or faster drive. ImageSorter copies it, starts again from there and then deletes the old copy. Use a drive that is always connected.",
+  ]],
+  ["appearance", "Appearance and language", [
+    "Settings → Appearance: Light or Dark, or Like Windows. The phone page follows the same choice.",
+    "Language: English or Deutsch, or Automatic, which follows Windows (and the phone’s language on the phone page). Descriptions of videos have their own language setting.",
   ]],
   ["privacy", "Privacy", [
     "Everything runs on this PC. Nothing is uploaded. ImageSorter goes on the internet only to download an AI model when you turn a feature on (from Hugging Face), to check for updates when you click or with the weekly check (GitHub), and when you use Ask Claude.",

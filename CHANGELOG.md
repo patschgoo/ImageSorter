@@ -4,6 +4,66 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## 0.7.0
+
+Your phone becomes a full companion, places come from your GPS log, and ImageSorter speaks German.
+
+**On your phone**
+
+- **A map** on the Places tab, like on the PC: pinch to zoom, tap a group of photos to see them
+- **Stars and albums from the phone:** star a photo, add it to an album or take it out, or start
+  a new album. Renaming and deleting albums stays on the PC. Switch it off in Settings → Phone to
+  keep phones look-only
+- **Install as an app:** with HTTPS turned on for your Tailscale network (once, at
+  login.tailscale.com → DNS → HTTPS Certificates), ImageSorter gets a certificate from Tailscale
+  and the phone page moves to a secure `https://` address by itself; then it can be added to the
+  home screen and opens like an app. Settings → Phone says whether HTTPS is ready
+
+**Places from a GPS log**
+
+- No GPS in your camera? Add a GPS log at the bottom of the Places screen: a GPX file from a
+  watch or tracker app, or your Google location history (the Takeout zip, Records.json, Semantic
+  Location History, or the Timeline export from an Android phone or an iPhone)
+- Photos taken within 15 minutes of a point get its place. Times are compared in UTC where the
+  photo knows it, otherwise in the local time of each point's place, worked out offline from the
+  town's time zone. The viewer names the log; removing a log takes its places away again
+- A photo placed from the log lends its place to the photos around it, like a phone photo does
+
+**Kinds for messenger pictures**
+
+- Pictures received on WhatsApp and the like often carry no sign of what they are, so they had no
+  kind. Now they take the kind of a picture that looks the same (the original screenshot or
+  camera photo), and, with smart search on, the rest are judged from the picture itself: a camera
+  photo, a screenshot, or a meme, drawing or graphic from the internet
+- **Change…** next to Kind in the viewer, or **Kind…** for everything selected, sets it by
+  hand; *Let ImageSorter decide* undoes that
+
+**Clean up**
+
+- **Old screenshots and downloads:** screenshots, screen recordings and pictures from the internet
+  older than a year (favourites left out), to clear away in one go
+- **Copies on drives that are not connected** are listed too, such as a backup drive; connect it
+  to put its copies away
+- **A bin folder on USB sticks and memory cards.** They have no Recycle Bin, so ImageSorter moves
+  what you put away there into a folder named `bin` on that drive (with a note explaining it), and
+  it disappears from the library. **Bin on drives** in Clean up lists it: **Put back**, or
+  **Delete for good**, which really deletes after a warning. Network drives are still left alone
+
+**Ask Claude with a library on a NAS**
+
+- Turn on Ask Claude in the NAS's Settings and make a key there (**Make a key for a PC**). On the PC with Claude Desktop:
+  Settings → Ask Claude → *My library is on a NAS*, with the NAS's address and the key. Claude
+  then searches the library on the NAS, with the same choices of what it may see. Keys can be
+  removed in the NAS's Settings at any time
+
+**Appearance and language**
+
+- **Light theme:** Settings → Appearance → Theme: Light, Dark, or Like Windows (follows Windows,
+  and the phone's own setting on the phone page). The viewer stays dark
+- **German:** Settings → Appearance → Language: Deutsch, English, or Automatic, which follows
+  Windows (and the phone). Every screen, message and help topic, also on the phone page; dates and
+  numbers are written the German way
+
 ## 0.6.0
 
 Milestone 7: your library on your phone. And asking questions without the internet.

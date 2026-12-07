@@ -197,6 +197,13 @@ so you choose what it may see:
 - Never: your files themselves, people you hid, and faces you did not name. Claude can only read;
   it cannot change, move or delete anything.
 
+**Library on a NAS.** When ImageSorter runs on a NAS, Claude Desktop on your PC can search it
+too. On the NAS (in the browser): **Settings → Ask Claude**, turn on **Let Claude search my
+library** and click **Make a key for a PC**; the key is shown once. On the PC with Claude Desktop, install
+ImageSorter, open **Settings → Ask Claude → My library is on a NAS**, enter the NAS's address
+(`http://<your NAS>:8642`) and the key, and click **Connect**. The choices of what Claude may see
+are made on the NAS, and **Remove** next to a key there stops that PC at once.
+
 Under **Shared with Claude** every request is listed with what it sent. To stop, turn off **Let
 Claude search my library** (Claude then gets no answers) or click **Remove**. Other apps that
 support MCP can use ImageSorter too: **Set it up by hand** shows the entry to add.
@@ -211,12 +218,22 @@ and on mobile data; nothing is opened to the internet, and ImageSorter answers o
 2. In ImageSorter, turn on **Phone page**. If Windows asks whether ImageSorter may use the
    network, allow it.
 3. Click **Pair a phone** and scan the QR code with the phone's camera. The page opens in the
-   phone's browser; in the browser menu, **Add to Home screen** keeps it like an app.
+   phone's browser.
+4. To install it as an app, turn on HTTPS for your Tailscale network once: at
+   [login.tailscale.com](https://login.tailscale.com) → **DNS** → **HTTPS Certificates** →
+   *Enable HTTPS*. ImageSorter then gets a certificate for the PC's Tailscale name from Tailscale
+   (renewed by itself), and the phone page moves to a secure `https://<pc>.<tailnet>.ts.net`
+   address on its own. **Settings → Phone** shows whether HTTPS is ready. Now **Add to Home
+   screen** in the browser menu (Safari: the Share button) installs it like an app.
 
 On the phone you can search (the same search as on the PC), scroll the timeline, open photos and
 play videos (from the PC, so a long video uses mobile data), see what happens and what is said,
-and browse **People** and **Places**. You can also **Ask** a question if the description model is
-downloaded. Nothing can be changed or deleted from the phone. The PC must be on and ImageSorter
+and browse **People** and **Places**, with a map of your photos (pinch to zoom, tap a group to see
+it). You can also **Ask** a question if the description model is downloaded. In the viewer, the
+star marks a favourite and the album button adds the photo to an album, takes it out, or starts a
+new album. Nothing else can be changed from the phone: albums are renamed and deleted on the PC,
+and nothing is ever deleted. Turn off **Stars and albums from the phone** in Settings → Phone to
+keep phones look-only. The PC must be on and ImageSorter
 open. Each phone is paired once; **Settings → Phone** lists the paired phones and removes one you
 no longer use. If the phone cannot open the page, check that Tailscale is on, on both, and that
 Windows allows ImageSorter on the network (Windows Security → Firewall → Allow an app).
@@ -260,6 +277,21 @@ from. The first of these that works is used:
 5. **Its folder mates:** nearly all the photos with a place in its folder (a folder of one trip, at
    most a month) are in one town or country, and this one is from those days or has no date.
 
+**GPS logs.** If your camera has no GPS, a log of where you were fills the gap. At the bottom of
+the **Places** screen, **Add a GPS log…** reads:
+
+- a **GPX** file from a GPS watch, a bike computer or a tracker app;
+- your **Google location history**: the Takeout zip (or the `Records.json` / *Semantic Location
+  History* files in it), or the Timeline export from Google Maps on an Android phone
+  (`Timeline.json`) or an iPhone (`location-history.json`).
+
+A photo without GPS taken within 15 minutes of a point in the log gets that point's place (before
+rule 2 above; what you set by hand still wins). The time is compared in UTC when the photo knows
+it, otherwise in the local time of the place the point is in, worked out offline from that town's
+time zone, so a camera set to local time on the trip matches too. The viewer says *From your GPS
+log …*, and the photos placed this way lend their place to the ones around them. The log stays on
+your PC; **Remove** takes it and the places it gave away again.
+
 Videos that store their time only in UTC (many cameras) are compared in UTC, and once their place
 is known they show the local time of that place. The **Places** screen shows a world map with your
 photos (scroll or use + and − to zoom, drag to move, click a group of photos to see them) and a
@@ -302,12 +334,23 @@ again) and **Copies** (the very same file in more than one place). The best one 
 sharpest and best lit of a series, the biggest of the look-alikes. **Others to the Recycle Bin…**
 moves the rest to the Windows Recycle Bin; in Copies, **Recycle Bin…** next to a place moves that
 copy (never the last one). Or **Favourite the best**, or put the others in an album to look at later.
+Copies also lists copies on drives that are not connected now, such as a backup drive: pick the
+drive and connect it to put its copies away. **Old screenshots and downloads** lists screenshots,
+screen recordings and pictures from the internet from more than a year ago (favourites left out),
+to clear away in one go. **Bin on drives** is explained below.
 
 **The Recycle Bin.** ImageSorter never deletes a file for good. **Recycle Bin…** (in Clean up, in the
 viewer, and in the bar under **Select**) moves files to the Windows Recycle Bin, where you restore
-them like any file deleted in Explorer. USB sticks, memory cards and network drives have no Recycle
-Bin (Windows would delete for good), so ImageSorter leaves files there alone and says so. Not on a
-NAS.
+them like any file deleted in Explorer. Not on a NAS.
+
+USB sticks and memory cards have no Recycle Bin (Windows would delete for good). There ImageSorter
+moves what you put away into a folder named `bin` at the top of that drive, with a `README.txt`
+explaining it; the files leave the library but are still on the drive. **Clean up → Bin on
+drives** lists them by drive: **Put back** returns a file to where it was, and **Delete for
+good…** deletes it for real, after a warning that says how much and that it cannot be undone. A
+drive that is not connected is listed too; connect it to put back or delete. You can also move
+files out of `bin` yourself in Explorer. Files on network drives are left alone: delete them
+there if you want.
 
 **Kinds.** Next to where a file came from (camera, WhatsApp…), ImageSorter shows what it is: a
 camera photo or video, a **screenshot**, a **screen recording**, or a picture **downloaded** from
@@ -316,7 +359,15 @@ iPhone's `IMG_1234.PNG` with its own screenshot note), the note Windows keeps on
 (with the website), a downloads folder, web formats like WebP and GIF, camera data, and the shape
 of a screen (a PNG exactly the size of a monitor, or a picture as tall as a phone screen without
 camera data). A photo from one of your own cameras in Downloads (a cloud download) stays a camera
-photo. Most pictures received in a messenger have none of these and stay without a kind. The
+photo.
+
+Most pictures received in a messenger (WhatsApp strips everything) have none of these signs. They
+get a kind in two more ways. If a picture in your library looks the same (the original screenshot
+on your PC, or the camera photo that was sent), it takes that one's kind: *Looks the same as
+IMG_1234.jpg, which is a camera photo*. And with smart search on, the rest are judged from the
+picture itself: a photo, a screenshot, or a meme, drawing or graphic from the internet; only clear
+cases get a kind. **Change…** next to *Kind* in the viewer (or **Kind…** in the bar under
+**Select**) sets it by hand; that wins, and **Let ImageSorter decide** undoes it. The
 filters **Only camera photos**, Screenshots, Screen recordings and Downloaded are above the
 library; the viewer's **Kind** line says why. Downloaded pictures get no place and give none to
 other photos, and screenshots give none, so they cannot put your holiday in the wrong town.
@@ -325,6 +376,11 @@ other photos, and screenshots give none, so they cannot put your holiday in the 
 Removing a folder only removes it from ImageSorter; your files are not touched.
 
 **Help** on the left explains every screen, with a box to find a topic.
+
+**Appearance** (Settings): **Theme** Light, Dark or *Like Windows*, and **Language** English,
+Deutsch or *Automatic* (follows Windows). Both apply to the phone page too, where *Like Windows*
+and *Automatic* follow the phone. Descriptions of videos have their own language (Settings → What
+happens in videos).
 
 **Downloads and space** (Settings) lists what comes with ImageSorter (ExifTool, FFmpeg, the towns and
 the world map, Windows' text recognition), what each AI feature downloads, how big it is and about

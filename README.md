@@ -77,14 +77,18 @@ log. Step by step, with the paths to change: [docs/NAS.md](docs/NAS.md).
 ### Phone (Android or iPhone)
 
 There is no app to install: the phone uses a page in its browser, served by ImageSorter on your PC
-(or NAS). It can search, scroll the timeline, play videos and open albums; it changes nothing.
+(or NAS). It can search, scroll the timeline, play videos, show your places on a map, open albums,
+and star photos or add them to albums (that can be switched off); it changes nothing else.
 
 1. Install **Tailscale** (free) on the PC and on the phone, signed in with the same account. It
    connects only your own devices, at home and away. Settings → Phone → **Install** installs it on
    the PC; **For the phone…** shows QR codes to the app stores.
 2. In ImageSorter: Settings → **Phone** → turn it on and scan the QR code with the phone.
-3. In the phone's browser: **Add to Home screen** (Chrome: ⋮ menu; Safari: the Share button), so
-   it opens like an app.
+3. To install it as an app, turn on HTTPS for your Tailscale network once: at
+   [login.tailscale.com](https://login.tailscale.com) → **DNS** → **HTTPS Certificates** → *Enable
+   HTTPS*. ImageSorter then gets a certificate from Tailscale and the phone page moves to a secure
+   `https://` address by itself. In the phone's browser: **Add to Home screen** (Chrome: ⋮ menu;
+   Safari: the Share button), and it opens like an app.
 
 On a NAS, open `http://<your NAS>:8642/m` instead (the same password).
 
@@ -247,8 +251,22 @@ Under it, **milestone 1 (skeleton)**:
   too, and **Move…** the index to another drive
 - **Help** inside the app, screen by screen
 
-Next: a GPS log for cameras without GPS, and measuring all of this on a graphics card (see
-[docs/RESEARCH.md](docs/RESEARCH.md), section 10).
+**Phone, GPS logs and German** (0.7.0):
+
+- On the phone: a **map** of your places, **stars and albums**, and **install as an app** over
+  HTTPS from Tailscale
+- **Places from a GPS log** (GPX, or Google location history from Takeout or the phone) for
+  cameras without GPS, matched in the local time of each place
+- **Kinds for messenger pictures**, from a look-alike original or judged from the picture with
+  smart search; and set by hand with **Kind…**
+- **Clean up**: old screenshots and downloads, copies on drives that are not connected, and a
+  **bin folder** on USB sticks and memory cards (they have no Recycle Bin), with Put back and
+  Delete for good
+- **Ask Claude** with a library on a NAS, with a key made on the NAS
+- **Light theme** and **German** (Settings → Appearance)
+
+Next: measuring all of this on a graphics card (see [docs/RESEARCH.md](docs/RESEARCH.md),
+section 10).
 
 Development:
 
@@ -264,7 +282,8 @@ Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-
 (`ImageSorter.exe --check --smart`: indexes a sample photo, video and screenshot, reads the text in
 the screenshot, looks up a town, runs smart search, face finding, speech and sound search and
 describes the sample videos with the real models, answers Claude's tools through
-`ImageSorter-mcp.exe`, pairs a phone with the phone page and opens the window), then installs the setup, starts the installed app, installs
+`ImageSorter-mcp.exe`, pairs a phone with the phone page and stars a photo from it, reads a GPS
+log with its time zone, checks the German texts and opens the window), then installs the setup, starts the installed app, installs
 again over it (an update) and uninstalls it, and offers the app and the setup as downloads.
 
 **Releasing a version:** set the version in `pyproject.toml` and `src/imagesorter/__init__.py`

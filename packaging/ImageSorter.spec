@@ -3,7 +3,7 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = os.path.dirname(SPECPATH)
 SRC = os.path.join(ROOT, "src")
@@ -23,8 +23,11 @@ a = Analysis(
     # onnxruntime-directml brings DirectML.dll next to its own DLLs.
     binaries=collect_dynamic_libs("onnxruntime"),
     datas=[(os.path.join(SRC, "imagesorter", "ui"), os.path.join("imagesorter", "ui")),
-           (os.path.join(SRC, "imagesorter", "data"), os.path.join("imagesorter", "data"))],
-    hiddenimports=collect_submodules("imagesorter") + ["onnxruntime", "tokenizers", "pystray._win32"] + WINRT,
+           (os.path.join(SRC, "imagesorter", "data"), os.path.join("imagesorter", "data"))]
+          # Time zones for GPS logs: Windows has no zone database, zoneinfo reads it from tzdata.
+          + collect_data_files("tzdata"),
+    hiddenimports=collect_submodules("imagesorter") + collect_submodules("tzdata")
+    + ["onnxruntime", "tokenizers", "pystray._win32"] + WINRT,
     # Optional parts of onnxruntime (model conversion tools) are not needed to run a model.
     excludes=["tkinter", "pytest", "sympy", "torch", "onnxruntime.transformers", "onnxruntime.quantization",
               "onnxruntime.tools", "matplotlib", "IPython"],

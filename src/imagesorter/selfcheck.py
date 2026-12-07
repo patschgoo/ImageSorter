@@ -69,9 +69,9 @@ class _Client:
             body = r.read()
             return (body, r.headers) if raw else json.loads(body)
 
-    def post(self, path: str, body: dict):
+    def post(self, path: str, body: dict | bytes, method: str = "POST"):
         req = urllib.request.Request(
-            self.base + path, method="POST", data=json.dumps(body).encode(),
+            self.base + path, method=method, data=body if isinstance(body, bytes) else json.dumps(body).encode(),
             headers={"X-Token": self.token, "Content-Type": "application/json"},
         )
         try:
@@ -226,6 +226,8 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
                 rep.add("camera name", detail.get("model") == "Self-check camera", str(detail.get("model")))
         _check_text(rep, server, client, snap, frozen)
         _check_places(rep, client)
+        _check_gps_log(rep, client)
+        _check_language(rep, client)
         _check_claude(rep, client, data_dir)
         if "video" in made:
             _check_kept_frames(rep, server, client, timeout)
@@ -476,6 +478,14 @@ def _check_phone(rep: Report, server, client: _Client) -> None:
         rep.add("phone pairing", str(pair.get("qr", "")).startswith("<svg") and page[0] == 200 and b"m.js" in page[1]
                 and key is not None and media[0] == 200 and json.loads(media[1]).get("total", 0) >= 1 and blocked[0] == 404,
                 f"page {page[0]}, pair {status}, search {media[0]}, rest of the API {blocked[0]}")
+        if key and media[0] == 200:     # a star from the phone, taken off again
+            ids = [json.loads(media[1])["items"][0]["id"]]
+            on = phone("POST", "/api/favorite", {"ids": ids, "on": True}, key=key)[0]
+            stars = client.get("/api/media?fav=1&limit=5").get("total")
+            off = phone("POST", "/api/favorite", {"ids": ids, "on": False}, key=key)[0]
+            rename = phone("POST", "/api/albums/1", {"name": "x"}, key=key)[0]
+            rep.add("phone stars", on == 200 and off == 200 and stars == 1 and rename in (403, 404),
+                    f"star {on} (starred: {stars}), unstar {off}, renaming an album {rename}")
         devices = client.get("/api/phone")["devices"]
         for d in devices:
             if d["name"] == "Self-check":
@@ -484,6 +494,32 @@ def _check_phone(rep: Report, server, client: _Client) -> None:
     finally:
         client.post("/api/phone/settings", {"enabled": False})
         server.phone_host = before
+
+
+SAMPLE_GPX = b"""<?xml version="1.0"?><gpx version="1.1" creator="self-check" xmlns="http://www.topografix.com/GPX/1/1">
+<trk><trkseg><trkpt lat="48.1372" lon="11.5756"><time>2024-07-01T10:00:00Z</time></trkpt></trkseg></trk></gpx>"""
+
+
+def _check_gps_log(rep: Report, client: _Client) -> None:
+    """A GPS log: read, and its point's local time from the town's time zone (tzdata in the app)."""
+    status, got = client.post("/api/gps-logs?name=self-check.gpx", SAMPLE_GPX)
+    rep.add("gps log", status == 200 and got.get("points") == 1 and got.get("first") == "2024-07-01T12:00:00",
+            f"{status}: {got.get('points')} point, local time {got.get('first')} (Munich in summer is 12:00)"
+            if status == 200 else json.dumps(got)[:300])
+    if status == 200:
+        client.post(f"/api/gps-logs/{got['id']}", b"", method="DELETE")
+
+
+def _check_language(rep: Report, client: _Client) -> None:
+    """The German texts and the theme are served with the page."""
+    try:
+        page, _ = client.get("/", raw=True)
+        de, _ = client.get("/ui/de.js", raw=True)
+        i18n, _ = client.get("/ui/i18n.js", raw=True)
+        rep.add("languages", b"data-lang-pref=" in page and b"window.UI_DE" in de and b"function tr(" in i18n,
+                f"German texts {len(de) // 1024} KB")
+    except Exception as e:  # noqa: BLE001
+        rep.add("languages", False, repr(e))
 
 
 def _check_places(rep: Report, client: _Client) -> None:

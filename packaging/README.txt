@@ -28,6 +28,14 @@ and away, through Tailscale (tailscale.com; install it on the PC and the
 phone). Pair the phone by scanning the QR code. If Windows asks whether
 ImageSorter may use the network, allow it. New phone photos arrive by
 themselves through a Syncthing folder (Settings > Phone explains how).
+With HTTPS turned on in your Tailscale network, the phone page can be
+installed as an app ("Add to Home screen").
+
+USB sticks and memory cards have no Recycle Bin: what you put away there
+goes into a folder named "bin" on that drive. Clean up > Bin on drives puts
+it back or deletes it for good.
+
+Light theme and German: Settings > Appearance.
 
 Your files are never changed, moved or uploaded. Everything stays on this PC
 (unless you turn on Ask Claude; the phone page only reaches your own phone).
