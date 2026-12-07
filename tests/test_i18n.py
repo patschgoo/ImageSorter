@@ -70,12 +70,13 @@ def test_tr_in_german_and_english():
         vm.runInContext(fs.readFileSync(process.argv[1] + "/de.js", "utf8"), ctx);
         vm.runInContext(fs.readFileSync(process.argv[1] + "/i18n.js", "utf8") + ";this.UIx = UI; this.trx = tr; this.nounx = nounFor;", ctx);
         return { lang: ctx.UIx.lang, theme: html.dataset.theme, settings: ctx.trx("Settings"), padded: ctx.trx(" Settings "),
-                 pattern: ctx.trx("All 12 tags"), nested: ctx.trx("Show everything tagged “beach”"),
+                 pattern: ctx.trx("All 12 tags"), nested: ctx.trx("Show everything tagged \u201cbeach\u201d"),
                  unknown: ctx.trx("Some text nobody wrote"), noun: ctx.nounx(3, "photo"), one: ctx.nounx(1, "album") };
       }
       console.log(JSON.stringify([run("auto"), run("en")]));
     """
-    out = subprocess.run(["node", "-e", script, str(UI)], capture_output=True, text=True, timeout=30, check=True)
+    out = subprocess.run(["node", "-e", script, str(UI)], capture_output=True, text=True, encoding="utf-8",
+                         timeout=30, check=True)
     de, en = json.loads(out.stdout)
     assert de["lang"] == "de" and de["theme"] == "dark"
     assert de["settings"] == "Einstellungen" and de["padded"] == " Einstellungen "
