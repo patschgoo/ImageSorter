@@ -20,6 +20,13 @@ folder chosen in Settings, then that folder is scanned. A file the library alrea
 has (the same content, anywhere) is not saved again. Only new files are written;
 nothing already there is overwritten.
 
+The Android app (android/ in the repository) is the phone page in a window of its own,
+plus a backup: new photos and videos go to the PC by themselves, also when the app is
+closed. It pairs with the same QR code, sends files in pieces (a dropped connection goes
+on where it stopped), asks first which photos the PC already has (by content id, worked
+out on the phone the way content_id.py does), and tells the PC what it backs up, which
+Settings → Phone shows next to the phone.
+
 Syncthing: a folder that Syncthing keeps in step with the phone's camera folder
 has a `.stfolder` folder in it. Such folders are checked for new files every few
 minutes, so new phone photos come into the library by themselves.
@@ -47,6 +54,7 @@ UPLOAD_DIR = "Phone uploads"
 MAX_UPLOAD = 32 * 1024 ** 3  # bytes in one file (a long 4K video fits)
 KEEP_FREE = 1024 ** 3       # an upload never fills the drive to the last gigabyte
 BAD_NAME_CHARS = '<>:"/\\|?*'
+APK_URL = "https://github.com/patschgoo/ImageSorter/releases/latest/download/ImageSorter-android.apk"
 
 
 
@@ -136,7 +144,31 @@ def save_upload(conn: sqlite3.Connection, folder: str, name: str, stream, length
     The file is written under a temporary name first and only renamed once it is complete, so a
     half-sent file (the phone locked, the connection dropped) is never taken into the library.
     "known": the library already has this photo or video (the same content), so it is not kept twice."""
-    from imagesorter import content_id as cid
+    name, target = _checked(folder, name, length)
+    part = target / f".{secrets.token_hex(6)}.upload"
+    left = length
+    try:
+        with open(part, "wb") as f:
+            while left > 0:
+                chunk = stream.read(min(1024 * 1024, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            raise UploadError(400, f"{name} did not arrive completely.")
+        return _finish(conn, part, target, name, mtime)
+    except OSError as e:
+        raise UploadError(507 if e.errno == 28 else 500, f"Could not save {name}: {e.strerror or e}") from e
+    finally:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+
+
+def _checked(folder: str, name: str, length: int) -> tuple[str, Path]:
+    """The safe name and the folder (made if needed) for a file of `length` bytes, or UploadError."""
     from imagesorter.mediatypes import kind_of
     from imagesorter.paths import long_path
 
@@ -155,48 +187,146 @@ def save_upload(conn: sqlite3.Connection, folder: str, name: str, stream, length
         raise UploadError(507 if e.errno == 28 else 403, f"Cannot write to {folder}: {e.strerror or e}") from e
     if free - length < KEEP_FREE:
         raise UploadError(507, f"The drive of {folder} is almost full.")
-    part = target / f".{secrets.token_hex(6)}.upload"
-    left = length
+    return name, target
+
+
+def _finish(conn: sqlite3.Connection, part: Path, target: Path, name: str, mtime: float | None) -> dict:
+    """A complete file under a temporary name: dropped if the library has it, else renamed to its name
+    (or "name (2)", never over another file). Raises OSError; the caller removes `part` if it is left."""
+    from imagesorter import content_id as cid
+
+    if mtime and 0 < mtime < time.time() + 86400:
+        os.utime(part, (mtime, mtime))
+    content = cid.content_id(part)
+    known = conn.execute("SELECT name FROM files WHERE content_id=? AND status='present' LIMIT 1",
+                         (content,)).fetchone()
+    if known is not None:
+        part.unlink()
+        return {"status": "known", "name": name, "as": known["name"]}
+    stem, ext = os.path.splitext(name)
+    final, n = target / name, 2
+    while True:
+        try:
+            os.link(part, final)      # never replaces a file that is there
+            break
+        except FileExistsError:
+            final, n = target / f"{stem} ({n}){ext}", n + 1
+        except OSError:               # no hard links here (FAT, some NAS shares): an exclusive rename
+            if final.exists():
+                final, n = target / f"{stem} ({n}){ext}", n + 1
+                continue
+            os.replace(part, final)
+            break
+    return {"status": "saved", "name": final.name}
+
+
+# -- the app's uploads: in pieces, so a dropped connection goes on where it stopped ----------------
+PART_KEEP_S = 7 * 86400       # a piece-wise upload nobody finished is dropped after a week
+_parts_lock = threading.Lock()
+
+
+def _part_path(target: Path, upload_id: str) -> Path:
+    if not (8 <= len(upload_id) <= 64) or not all(c.isascii() and (c.isalnum() or c in "-_") for c in upload_id):
+        raise UploadError(400, "The upload id is not valid.")
+    return target / f".{upload_id}.part"
+
+
+def part_size(folder: str, upload_id: str) -> int:
+    """How much of a piece-wise upload has arrived (0: nothing yet)."""
+    from imagesorter.paths import long_path
+
     try:
-        with open(part, "wb") as f:
+        return _part_path(Path(long_path(folder)), upload_id).stat().st_size
+    except FileNotFoundError:
+        return 0
+    except OSError as e:
+        raise UploadError(500, f"Cannot read {folder}: {e.strerror or e}") from e
+
+
+def save_piece(conn: sqlite3.Connection, folder: str, upload_id: str, name: str, offset: int, total: int,
+               stream, length: int, mtime: float | None = None) -> dict:
+    """Add `length` bytes at `offset` to the upload `upload_id` (a file of `total` bytes).
+    Returns {"status": "partial", "have": n} until the last piece, then what save_upload returns.
+    A piece that does not start where the last one ended is refused with the size there is (409),
+    so the app sends from there; the stream is then not read."""
+    name, target = _checked(folder, name, total)
+    part = _part_path(target, upload_id)
+    with _parts_lock:
+        _drop_old_parts(target)
+        have = part.stat().st_size if part.exists() else 0
+        if offset != have or length < 0 or offset + length > total:
+            raise PieceError(have)
+    left, done = length, False
+    try:
+        with open(part, "ab") as f:
             while left > 0:
                 chunk = stream.read(min(1024 * 1024, left))
                 if not chunk:
                     break
                 f.write(chunk)
                 left -= len(chunk)
-        if left:
-            raise UploadError(400, f"{name} did not arrive completely.")
-        if mtime and 0 < mtime < time.time() + 86400:
-            os.utime(part, (mtime, mtime))
-        content = cid.content_id(part)
-        known = conn.execute("SELECT name FROM files WHERE content_id=? AND status='present' LIMIT 1",
-                             (content,)).fetchone()
-        if known is not None:
-            part.unlink()
-            return {"status": "known", "name": name, "as": known["name"]}
-        stem, ext = os.path.splitext(name)
-        final, n = target / name, 2
-        while True:
-            try:
-                os.link(part, final)      # never replaces a file that is there
-                break
-            except FileExistsError:
-                final, n = target / f"{stem} ({n}){ext}", n + 1
-            except OSError:               # no hard links here (FAT, some NAS shares): an exclusive rename
-                if final.exists():
-                    final, n = target / f"{stem} ({n}){ext}", n + 1
-                    continue
-                os.replace(part, final)
-                break
-        return {"status": "saved", "name": final.name}
+        have = part.stat().st_size
+        if have < total:
+            return {"status": "partial", "have": have}
+        done = True
+        if have > total:
+            raise UploadError(400, f"{name} arrived with more bytes than it has.")
+        return _finish(conn, part, target, name, mtime)
     except OSError as e:
         raise UploadError(507 if e.errno == 28 else 500, f"Could not save {name}: {e.strerror or e}") from e
     finally:
-        try:
-            part.unlink()
-        except OSError:
-            pass
+        if done:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+
+
+class PieceError(UploadError):
+    def __init__(self, have: int):
+        super().__init__(409, "This piece does not follow the last one.")
+        self.have = have
+
+
+def _drop_old_parts(target: Path) -> None:
+    now = time.time()
+    try:
+        for p in target.glob(".*.part"):
+            try:
+                if now - p.stat().st_mtime > PART_KEEP_S:
+                    p.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def known_ids(conn: sqlite3.Connection, ids: list[str]) -> list[str]:
+    """Which of these content ids (content_id.py; the app works them out the same way) the library has."""
+    ids = [i for i in ids if isinstance(i, str) and i.startswith("c1:") and len(i) <= 40][:1000]
+    found: list[str] = []
+    for n in range(0, len(ids), 400):
+        batch = ids[n:n + 400]
+        found += [r[0] for r in conn.execute(
+            f"SELECT DISTINCT content_id FROM files WHERE status='present' AND content_id IN ({','.join('?' * len(batch))})",
+            batch)]
+    return found
+
+
+# -- what the app reports ------------------------------------------------------------------
+def set_backup(conn: sqlite3.Connection, device_id: int, app: str, on: bool, summary: str) -> None:
+    with transaction(conn):
+        conn.execute("INSERT INTO phone_backup(device_id, app, backup_on, summary) VALUES (?,?,?,?)"
+                     " ON CONFLICT(device_id) DO UPDATE SET app=excluded.app, backup_on=excluded.backup_on,"
+                     " summary=excluded.summary",
+                     (device_id, " ".join(app.split())[:40], 1 if on else 0, " ".join(summary.split())[:120]))
+
+
+def note_upload(conn: sqlite3.Connection, device_id: int) -> None:
+    with transaction(conn):
+        conn.execute("INSERT INTO phone_backup(device_id, last_upload, uploads) VALUES (?,?,1)"
+                     " ON CONFLICT(device_id) DO UPDATE SET last_upload=excluded.last_upload, uploads=uploads+1",
+                     (device_id, time.time()))
 
 
 def https_wanted(conn: sqlite3.Connection) -> bool:
@@ -267,8 +397,11 @@ def device_for(conn: sqlite3.Connection, key: str | None) -> dict | None:
 
 
 def devices(conn: sqlite3.Connection) -> list[dict]:
-    return [{"id": r["device_id"], "name": r["name"], "added": r["created_at"], "last_seen": r["last_seen"]}
-            for r in conn.execute("SELECT * FROM phone_devices ORDER BY device_id")]
+    return [{"id": r["device_id"], "name": r["name"], "added": r["created_at"], "last_seen": r["last_seen"],
+             "app": r["app"], "backup": bool(r["backup_on"]), "summary": r["summary"],
+             "last_upload": r["last_upload"], "uploads": r["uploads"] or 0}
+            for r in conn.execute("SELECT d.*, b.app, b.backup_on, b.summary, b.last_upload, b.uploads"
+                                  " FROM phone_devices d LEFT JOIN phone_backup b USING (device_id) ORDER BY device_id")]
 
 
 def remove_device(conn: sqlite3.Connection, device_id: int) -> bool:

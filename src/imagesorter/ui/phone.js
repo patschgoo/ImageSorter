@@ -77,6 +77,16 @@ async function fillPhoneCard(card) {
       h("p", { class: "sub" }, "Tailscale is free for personal use. It only connects your own devices, encrypted, and works on Wi-Fi and mobile data.")));
   }
 
+  if (p.url && p.android) {
+    // The Android app: download by QR code, then pair it like the phone page.
+    const qr = h("div", { class: "qr", role: "img", "aria-label": "QR code to download the Android app" });
+    qr.innerHTML = p.android.qr;
+    card.append(h("div", { class: "phone-pair phone-app" }, qr, h("div", { class: "txt" },
+      h("strong", {}, "Android app"),
+      h("span", {}, "Scan this with an Android phone to download the ImageSorter app. It sends new photos and videos here by themselves, also when the app is closed, at home and away (through Tailscale)."),
+      h("span", { class: "sub" }, "Android asks once whether to allow installing apps from your browser. The app updates itself, like ImageSorter on this PC. Then pair it with “Pair a phone” below. iPhones keep using the phone page."))));
+  }
+
   if (p.url) {
     // Pairing
     const pairBox = h("div", { class: "phone-pair" });
@@ -126,8 +136,10 @@ async function fillPhoneCard(card) {
       pairBtn));
     if (p.devices.length) {
       card.append(h("div", { class: "phone-devices" }, p.devices.map((d) => h("div", { class: "row" },
-        h("div", { class: "txt" }, h("strong", {}, d.name),
-          h("span", { class: "sub" }, `Paired ${fmtDay(d.added)}${d.last_seen ? `, last used ${fmtAgo(d.last_seen)}` : ", not used yet"}`)),
+        h("div", { class: "txt" }, h("strong", {}, d.name, d.app ? h("span", { class: "sub" }, ` · ${d.app}`) : null),
+          h("span", { class: "sub" }, `Paired ${fmtDay(d.added)}${d.last_seen ? `, last used ${fmtAgo(d.last_seen)}` : ", not used yet"}`),
+          d.app ? h("span", { class: d.backup ? "good" : "sub" }, d.backup ? `Backup on: ${d.summary || "new photos"}` : "Backup off") : null,
+          d.last_upload ? h("span", { class: "sub" }, `Last photo arrived ${fmtAgo(d.last_upload)}`) : null),
         h("button", { type: "button", class: "btn small", onclick: async () => {
           const ok = await dialog({ title: `Remove ${d.name}?`, message: "This phone can no longer open the phone page until it is paired again.", okLabel: "Remove" });
           if (!ok) return;
@@ -146,6 +158,7 @@ async function fillPhoneCard(card) {
     card.append(h("ul", { class: "phone-synced" }, p.synced.map((s) => h("li", {}, h("code", {}, s.path)))));
   } else {
     card.append(h("p", {}, "With Syncthing, the photos and videos you take on the phone are copied to this PC by themselves, over Wi-Fi, and ImageSorter adds them to the library."));
+    card.append(h("p", { class: "sub" }, "On Android, the ImageSorter app above does this without Syncthing."));
   }
   card.append(h("details", { class: "phone-help", ...(p.synced.length ? {} : { open: false }) },
     h("summary", {}, "How to set up Syncthing"),

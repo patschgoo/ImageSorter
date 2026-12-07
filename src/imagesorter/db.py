@@ -258,6 +258,16 @@ CREATE TABLE IF NOT EXISTS phone_devices (
     last_seen   REAL
 );
 
+-- What the ImageSorter app on a phone reports about its backup (Settings → Phone shows it).
+CREATE TABLE IF NOT EXISTS phone_backup (
+    device_id    INTEGER PRIMARY KEY REFERENCES phone_devices(device_id) ON DELETE CASCADE,
+    app          TEXT,                  -- "Android 0.10.0": the app, not the page in a browser
+    backup_on    INTEGER NOT NULL DEFAULT 0,
+    summary      TEXT,                  -- "Camera, videos too, only on Wi-Fi", as the app words it
+    last_upload  REAL,
+    uploads      INTEGER NOT NULL DEFAULT 0
+);
+
 -- Browsers logged in to ImageSorter on a NAS (server mode, see nas.py).
 CREATE TABLE IF NOT EXISTS web_logins (
     login_id    INTEGER PRIMARY KEY,

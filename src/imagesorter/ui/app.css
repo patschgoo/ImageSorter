@@ -401,6 +401,8 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .phone-pair .qr svg { width: 190px; height: 190px; stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; fill: none; }
 .phone-pair .txt { display: flex; flex-direction: column; gap: 8px; }
 .phone-pair .txt > span { color: var(--muted); font-size: 13px; }
+.phone-app .qr svg { width: 150px; height: 150px; }
+.phone-devices .txt .good { color: var(--good); font-size: 13px; }
 .phone-devices { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
 .phone-devices .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line); }
 .phone-devices .row:first-child { border-top: 0; }

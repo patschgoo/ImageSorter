@@ -1497,5 +1497,14 @@ window.UI_NL = {
 "Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Reizen toont je reizen: de dagen met foto’s meer dan 50 km van huis, per jaar, met de plaatsen en landen, hoeveel foto’s en hoe ver. Thuis is de plaats met foto’s op de meeste dagen; Thuis: … bovenaan verandert het. Klik op een reis om de dagen in de bibliotheek te zien.",
 "Edited photos": "Bewerkte foto’s",
 "Show originals next to their edits": "Originelen naast hun bewerkingen tonen",
-"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Uit: van een bewerkte foto of video wordt alleen de bewerking getoond, met Bewerkt / Origineel in de viewer. Aan: het origineel staat ook in de bibliotheek, als eigen foto (ook op de telefoonpagina)."
+"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Uit: van een bewerkte foto of video wordt alleen de bewerking getoond, met Bewerkt / Origineel in de viewer. Aan: het origineel staat ook in de bibliotheek, als eigen foto (ook op de telefoonpagina).",
+"Android app": "Android-app",
+"QR code to download the Android app": "QR-code om de Android-app te downloaden",
+"Scan this with an Android phone to download the ImageSorter app. It sends new photos and videos here by themselves, also when the app is closed, at home and away (through Tailscale).": "Scan dit met een Android-telefoon om de ImageSorter-app te downloaden. Die stuurt nieuwe foto’s en video’s vanzelf hierheen, ook als de app dicht is, thuis en onderweg (via Tailscale).",
+"Android asks once whether to allow installing apps from your browser. The app updates itself, like ImageSorter on this PC. Then pair it with “Pair a phone” below. iPhones keep using the phone page.": "Android vraagt één keer of apps uit je browser geïnstalleerd mogen worden. De app werkt zichzelf bij, net als ImageSorter op deze pc. Koppel hem daarna met ‘Een telefoon koppelen’ hieronder. iPhones blijven de telefoonpagina gebruiken.",
+"Backup on: {0}": "Back-up aan: {0}",
+"new photos": "nieuwe foto’s",
+"Backup off": "Back-up uit",
+"Last photo arrived {0}": "Laatste foto binnengekomen {0}",
+"On Android, the ImageSorter app above does this without Syncthing.": "Op Android doet de ImageSorter-app hierboven dit zonder Syncthing."
 };

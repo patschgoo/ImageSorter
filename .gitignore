@@ -8,3 +8,10 @@ build/
 
 # Search model downloaded by CI and tests (IMAGESORTER_MODELS)
 .models/
+
+# Android app
+android/.gradle/
+android/local.properties
+android/.idea/
+*.jks
+*.keystore

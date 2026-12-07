@@ -22,6 +22,10 @@ Installing a newer version keeps your library index, the people you named and th
 downloaded models. To try it without installing, use the zip: unpack it anywhere
 and open `ImageSorter.exe`.
 
+On an Android phone, download **ImageSorter-android.apk** below (or scan the QR code in
+ImageSorter, Settings → Phone) and open it; Android asks once whether your browser may
+install apps. Then pair it with the PC like the phone page. iPhones use the phone page.
+
 Needs 64-bit Windows 10 (version 1903 or newer) or Windows 11. A graphics card that
 supports DirectX 12 makes smart search, faces and speech faster; without one,
 everything runs on the processor.

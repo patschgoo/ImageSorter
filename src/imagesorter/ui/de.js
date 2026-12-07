@@ -1497,5 +1497,14 @@ window.UI_DE = {
 "Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Reisen zeigt deine Reisen: die Tage mit Fotos mehr als 50 km von zu Hause, nach Jahr, mit Orten und Ländern, wie viele Fotos und wie weit. Zuhause ist der Ort mit Fotos an den meisten Tagen; Zuhause: … oben ändert es. Klick auf eine Reise, um ihre Tage in der Bibliothek zu sehen.",
 "Edited photos": "Bearbeitete Fotos",
 "Show originals next to their edits": "Originale neben ihren Bearbeitungen zeigen",
-"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Aus: Von einem bearbeiteten Foto oder Video wird nur die Bearbeitung gezeigt, mit Bearbeitet / Original in der Ansicht. An: Das Original steht auch in der Bibliothek, als eigenes Foto (auch auf der Handy-Seite)."
+"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Aus: Von einem bearbeiteten Foto oder Video wird nur die Bearbeitung gezeigt, mit Bearbeitet / Original in der Ansicht. An: Das Original steht auch in der Bibliothek, als eigenes Foto (auch auf der Handy-Seite).",
+"Android app": "Android-App",
+"QR code to download the Android app": "QR-Code zum Herunterladen der Android-App",
+"Scan this with an Android phone to download the ImageSorter app. It sends new photos and videos here by themselves, also when the app is closed, at home and away (through Tailscale).": "Scanne das mit einem Android-Handy, um die ImageSorter-App zu laden. Sie schickt neue Fotos und Videos von selbst hierher, auch wenn die App geschlossen ist, zu Hause und unterwegs (über Tailscale).",
+"Android asks once whether to allow installing apps from your browser. The app updates itself, like ImageSorter on this PC. Then pair it with “Pair a phone” below. iPhones keep using the phone page.": "Android fragt einmal, ob Apps aus dem Browser installiert werden dürfen. Die App aktualisiert sich selbst, wie ImageSorter auf diesem PC. Dann kopple sie unten mit „Handy koppeln“. iPhones nutzen weiter die Handy-Seite.",
+"Backup on: {0}": "Sicherung an: {0}",
+"new photos": "neue Fotos",
+"Backup off": "Sicherung aus",
+"Last photo arrived {0}": "Letztes Foto angekommen {0}",
+"On Android, the ImageSorter app above does this without Syncthing.": "Auf Android macht das die ImageSorter-App oben, ohne Syncthing."
 };

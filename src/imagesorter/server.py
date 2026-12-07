@@ -1852,6 +1852,7 @@ def api_phone(h: _Handler) -> None:
         "devices": devices,
         "upload": upload,
         "synced": synced,
+        "android": {"url": phone.APK_URL, "qr": phone.qr_svg(phone.APK_URL)},
         "pairing": {"code": pairing.code, "expires": pairing.expires} if pairing.code and pairing.expires > time.time()
         else None,
     })
@@ -1966,17 +1967,69 @@ def phone_upload(h: _Handler) -> None:
         mtime = float(h.query.get("mtime") or 0) / 1000 or None
     except ValueError:
         mtime = None
+    upload_id = h.query.get("id")
+    if upload_id:       # the app: in pieces (?id=…&offset=…&total=…)
+        try:
+            offset, total = int(h.query.get("offset") or 0), int(h.query.get("total") or 0)
+        except ValueError as e:
+            raise ApiError(400, "offset and total must be numbers.") from e
     h._body_read = True
     with app.db() as conn:
         try:
-            got = phone.save_upload(conn, folder, h.query.get("name") or "", h.rfile, length, mtime)
+            if upload_id:
+                got = phone.save_piece(conn, folder, upload_id, h.query.get("name") or "", offset, total,
+                                       h.rfile, length, mtime)
+            else:
+                got = phone.save_upload(conn, folder, h.query.get("name") or "", h.rfile, length, mtime)
+        except phone.PieceError as e:
+            h._json({"error": str(e), "have": e.have}, 409)       # the body was not read: close after this
+            return
         except phone.UploadError as e:
             raise ApiError(e.status, str(e)) from e
+        if got["status"] == "saved" and getattr(h, "device", None):
+            phone.note_upload(conn, h.device["id"])
     h.close_connection = False
     if got["status"] == "saved":
         log.info("phone upload: %s into %s", got["name"], folder)
         app.index_uploads_soon(root_id)
     h._json(got)
+
+
+def _upload_folder(h: _Handler) -> str:
+    with h.app.db() as conn:
+        root_id = phone.upload_root(conn)
+        base = phone.root_path(conn, root_id) if root_id else None
+    if base is None:
+        raise ApiError(409, "The library folder for uploads is not connected to the PC right now.")
+    who = (getattr(h, "device", None) or h.login or {}).get("name") or "Phone"
+    return str(Path(base) / phone.UPLOAD_DIR / phone.clean_name(who))
+
+
+def phone_upload_have(h: _Handler) -> None:
+    """From the app: how much of a piece-wise upload has arrived, to go on from there."""
+    try:
+        h._json({"have": phone.part_size(_upload_folder(h), h.query.get("id") or "")})
+    except phone.UploadError as e:
+        raise ApiError(e.status, str(e)) from e
+
+
+def phone_known(h: _Handler) -> None:
+    """From the app: which of these photos (content ids) the library has already, so they are not sent."""
+    ids = h.body().get("ids") or []
+    if not isinstance(ids, list):
+        raise ApiError(400, "ids must be a list.")
+    with h.app.db() as conn:
+        h._json({"known": phone.known_ids(conn, ids)})
+
+
+def phone_backup_report(h: _Handler) -> None:
+    """From the app: whether its backup is on and what it sends, for Settings → Phone on the PC."""
+    b = h.body()
+    device = getattr(h, "device", None)
+    if device:      # on a NAS (a browser login) there is no paired phone to note it on
+        with h.app.db() as conn:
+            phone.set_backup(conn, device["id"], str(b.get("app") or ""), bool(b.get("on")), str(b.get("summary") or ""))
+    h._json({"ok": True})
 
 
 def _phone_may_edit(h: _Handler) -> None:
@@ -2839,6 +2892,9 @@ ROUTES = [
 # What a paired phone may do: look, and (if allowed in Settings → Phone) star and use albums.
 PHONE_ROUTES = [
     ("POST", r"/api/phone/upload", phone_upload),
+    ("GET", r"/api/phone/upload/have", phone_upload_have),
+    ("POST", r"/api/phone/known", phone_known),
+    ("POST", r"/api/phone/backup", phone_backup_report),
     ("POST", r"/api/favorite", phone_favorite),
     ("POST", r"/api/albums", phone_album_create),
     ("POST", r"/api/albums/(\d+)", phone_album_change),

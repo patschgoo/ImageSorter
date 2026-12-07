@@ -414,3 +414,61 @@ def test_the_phone_page_has_upload_in_german():
     d = _dictionary()
     for text in ("Upload to your PC", "Choose photos and videos", "Upload from the phone", "Already there", "Upload done"):
         assert text in d, text
+
+
+def send_piece(srv, key, name, data, upload_id, offset, total):
+    """A piece of an upload, as the Android app sends it."""
+    from urllib.parse import urlencode
+    host, port = srv.phone_address
+    q = {"name": name, "id": upload_id, "offset": str(offset), "total": str(total)}
+    req = urllib.request.Request(f"http://{host}:{port}/api/phone/upload?{urlencode(q)}", method="POST", data=data,
+                                 headers={"X-Token": key, "Content-Type": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def test_the_app_uploads_in_pieces_and_skips_what_the_pc_has(srv, tmp_path):
+    from imagesorter import content_id
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    call(srv, "POST", "/api/roots", {"path": str(srv.lib)})
+    wait_idle(srv.indexer)
+    key = pair(srv, "Pixel 8")
+    call(srv, "POST", "/api/phone/settings", {"upload": True})
+    srv.UPLOAD_SCAN_DELAY_S = 0.1
+
+    # Which photos does the PC have? The fixture's photo, by the id the phone works out the same way.
+    have = content_id.content_id(srv.lib / "DCIM" / "Camera" / "IMG_20240501_123045.jpg")
+    status, r = ask(srv, "POST", "/api/phone/known", {"ids": [have, "c1:" + "0" * 32, 5]}, key=key)
+    assert status == 200 and r == {"known": [have]}
+
+    shot = tmp_path / "shot.jpg"
+    make_photo(shot, color=(200, 40, 40))
+    data = shot.read_bytes()
+    uid = "a1b2c3d4e5f6"
+    assert ask(srv, "GET", f"/api/phone/upload/have?id={uid}", key=key)[1] == {"have": 0}
+    cut = len(data) // 2
+    assert send_piece(srv, key, "PXL_1.jpg", data[:cut], uid, 0, len(data)) == (200, {"status": "partial", "have": cut})
+    assert ask(srv, "GET", f"/api/phone/upload/have?id={uid}", key=key)[1] == {"have": cut}
+    # The connection dropped and the app sends the second half again from the wrong place: told where to go on.
+    status, r = send_piece(srv, key, "PXL_1.jpg", data[cut + 10:], uid, cut + 10, len(data))
+    assert status == 409 and r["have"] == cut
+    status, r = send_piece(srv, key, "PXL_1.jpg", data[cut:], uid, cut, len(data))
+    assert status == 200 and r == {"status": "saved", "name": "PXL_1.jpg"}
+    folder = srv.lib / "Phone uploads" / "Pixel 8"
+    assert (folder / "PXL_1.jpg").read_bytes() == data
+    assert not [p for p in folder.iterdir() if p.name.startswith(".")]
+    assert send_piece(srv, key, "x.jpg", b"x", "../../bad", 0, 1)[0] == 400
+
+    # The app says what it backs up; the PC lists it with the phone, and counts what arrived.
+    assert ask(srv, "POST", "/api/phone/backup", {"app": "Android 0.10.0", "on": True,
+                                                   "summary": "Camera, videos too, only on Wi-Fi"}, key=key)[0] == 200
+    st = call(srv, "GET", "/api/phone")[1]
+    d = st["devices"][0]
+    assert d["app"] == "Android 0.10.0" and d["backup"] and d["summary"].startswith("Camera") and d["uploads"] == 1
+    assert d["last_upload"] and st["android"]["url"].endswith(".apk") and st["android"]["qr"].startswith("<svg")
+    assert call(srv, "DELETE", f"/api/phone/devices/{d['id']}")[0] == 200
+    with srv.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM phone_backup").fetchone()[0] == 0

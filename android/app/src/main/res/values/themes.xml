@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ImageSorter" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bar</item>
+        <item name="android:navigationBarColor">@color/bar</item>
+    </style>
+    <style name="Theme.ImageSorter.Sheet" parent="Theme.ImageSorter">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+    </style>
+    <color name="bg">#FF0E1013</color>
+    <color name="bar">#FF121419</color>
+    <color name="accent">#FFF5A524</color>
+    <color name="ink">#FF1A1206</color>
+</resources>

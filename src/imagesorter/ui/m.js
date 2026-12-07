@@ -96,9 +96,14 @@ async function pairWith(code) {
   }
 }
 
+// Inside the Android app (android/ in the repository), window.ImageSorterApp is the app's own side:
+// its upload button opens the app's Backup screen, and a phone removed on the PC goes back to pairing there.
+const APP = window.ImageSorterApp || null;
+
 function forget() {
   state.key = null;
   localStorage.removeItem(KEY);
+  if (APP) { APP.unpaired(); return; }
   showPair("This phone is no longer paired. Pair it again in ImageSorter on your PC: Settings → Phone.");
 }
 
@@ -968,7 +973,7 @@ function closeUpload() {
   document.body.classList.remove("sheet-open");
 }
 $("up").addEventListener("click", (e) => { if (e.target === $("up")) closeUpload(); });
-$("up-btn").addEventListener("click", openUpload);
+$("up-btn").addEventListener("click", () => (APP ? APP.openBackup() : openUpload()));
 for (const id of ["up-media", "up-files"]) {
   $(id).addEventListener("change", (e) => {
     const files = [...e.target.files];
@@ -1099,7 +1104,7 @@ async function start() {
   }
   $("q").placeholder = tr(PLACEHOLDER[state.view] || libraryPlaceholder());
   $("ask-btn").hidden = state.view !== "library" || !state.me.ask;
-  $("up-btn").hidden = !state.me.upload;
+  $("up-btn").hidden = !state.me.upload && !APP;
   reload();
   moveToHttps();
 }
@@ -1109,7 +1114,7 @@ async function start() {
 // leaves the phone except to that page, inside Tailscale. Only if that address answers from this phone.
 async function moveToHttps() {
   const url = state.me && state.me.https_url;
-  if (!url || location.protocol !== "http:" || !state.key || ON_NAS) return;
+  if (!url || location.protocol !== "http:" || !state.key || ON_NAS || APP) return;   // the app keeps its own address
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 5000);
   try {
