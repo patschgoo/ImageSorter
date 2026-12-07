@@ -1071,6 +1071,7 @@ def api_claude(h: _Handler) -> None:
         "log": shared,
         "totals": {"calls": totals[0], "items": totals[1], "pictures": totals[2]},
         "desktop": claude.desktop_state(h.app.data_dir),
+        "faces_ready": claude.face_model(h.app.data_dir) is not None,
         "tools": [{"name": t["name"], "title": t["title"]} for t in claude.TOOLS],
     })
 

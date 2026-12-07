@@ -22,7 +22,7 @@ from PIL import Image
 from imagesorter import jobs, people
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
-from imagesorter.db import now, set_setting
+from imagesorter.db import now, set_setting, transaction
 from imagesorter.scanner import add_root, scan_all
 from imagesorter.server import AppServer
 from imagesorter.stages import faces as faces_stage
@@ -251,3 +251,53 @@ def test_real_people_api_and_search_by_name(tmp_path, resolver, conn):
         assert call(f"/api/people/{koch['id']}")["items"] == 3
     finally:
         app.stop()
+
+
+
+@pytest.mark.real_model
+@pytest.mark.skipif(not _faces_ready(), reason="set IMAGESORTER_MODELS to a folder with the face models")
+def test_real_unnamed_faces_are_blurred_for_claude(tmp_path, resolver, conn):
+    """In a picture sent to Claude, only the people with a name stay recognisable."""
+    import base64
+    import io
+
+    from imagesorter import claude
+
+    stage = _library(tmp_path, resolver, conn)
+    jobs.run_stage(conn, stage)
+    stage.after(conn)
+    app = AppServer(tmp_path / "data", resolver_factory=lambda: resolver)
+    koch = max(people.people(conn), key=lambda p: p["items"])["id"]
+    with transaction(conn):
+        conn.execute("UPDATE persons SET name='Christina' WHERE person_id=?", (koch,))
+        set_setting(conn, "claude", "yes")
+        set_setting(conn, "claude_pictures", "yes")
+        set_setting(conn, "claude_picture_px", "1024")
+    crew = conn.execute("SELECT content_id FROM files WHERE name='crew_61.jpg'").fetchone()[0]
+
+    def picture():
+        res = claude.call(app, "get_picture", {"id": crew})
+        assert not res.is_error, res.content
+        return res.content[0]["text"], Image.open(io.BytesIO(base64.b64decode(res.content[1]["data"]))).convert("L")
+
+    def detail(im, box):
+        x, y, w, h = box[0] * im.width, box[1] * im.height, box[2] * im.width, box[3] * im.height
+        a = np.asarray(im.crop((int(x), int(y), int(x + w), int(y + h))), np.float32)
+        return float(np.abs(np.diff(a, axis=1)).mean())
+
+    text, sent = picture()
+    assert "5 faces of people without a name blurred" in text
+    original = Image.open(DATA / "crew_61.jpg").convert("L").resize(sent.size)
+    faces = conn.execute("SELECT x, y, w, h, person_id FROM faces WHERE content_id=?", (crew,)).fetchall()
+    assert len(faces) == 6
+    for f in faces:
+        ratio = detail(sent, tuple(f)[:4]) / detail(original, tuple(f)[:4])
+        if f["person_id"] == koch:
+            assert ratio > 0.8, ratio      # as sharp as the original (only JPEG in between)
+        else:
+            assert ratio < 0.35, ratio     # nothing left to recognise
+
+    with transaction(conn):
+        set_setting(conn, "claude_blur", "no")
+    text, _ = picture()
+    assert "blurred" not in text

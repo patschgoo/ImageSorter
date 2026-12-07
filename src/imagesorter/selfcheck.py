@@ -367,7 +367,7 @@ def _check_claude(rep: Report, client: _Client, data_dir: Path) -> None:
     rep.add("claude search", any(i.get("file") == "IMG_20240501_123045.jpg" for i in items), json.dumps(found)[:300])
     if items:
         no = tool("get_picture", id=items[0]["id"])
-        client.post("/api/claude/settings", {"pictures": True})
+        client.post("/api/claude/settings", {"pictures": True, "blur": False})
         yes = tool("get_picture", id=items[0]["id"])
         pic = (yes.get("content") or [{}, {}])[-1]
         rep.add("claude pictures", no.get("isError") is True and not yes.get("isError") and

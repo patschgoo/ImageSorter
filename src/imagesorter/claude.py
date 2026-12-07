@@ -53,12 +53,14 @@ def settings(conn: sqlite3.Connection) -> dict:
         "pictures": setting_bool(conn, "claude_pictures", False),
         "picture_px": int(size) if size.isdigit() and int(size) in PICTURE_SIZES else 512,
         "paths": setting_bool(conn, "claude_paths", False),
+        "blur": setting_bool(conn, "claude_blur", True),
     }
 
 
 def save_settings(conn: sqlite3.Connection, changes: dict) -> dict:
     with transaction(conn):
-        for key, name in (("enabled", "claude"), ("pictures", "claude_pictures"), ("paths", "claude_paths")):
+        for key, name in (("enabled", "claude"), ("pictures", "claude_pictures"), ("paths", "claude_paths"),
+                          ("blur", "claude_blur")):
             if key in changes:
                 set_setting(conn, name, "yes" if changes[key] else "no")
         if "picture_px" in changes:
@@ -536,6 +538,14 @@ def get_picture(app, conn, st, args) -> Result:
     cid = _cid(args.get("id"))
     m = _media(conn, cid)
     px = st["picture_px"]
+    faces = None
+    if st["blur"]:
+        faces = face_model(app.data_dir)
+        if faces is None:
+            raise ToolError("Faces of people without a name are blurred in pictures, and that needs ImageSorter's "
+                            "face models: the user can turn on People in ImageSorter, or turn off blurring "
+                            "(Settings, Ask Claude). Use get_item for a description instead.")
+    work_px = max(px, BLUR_DETECT_PX) if faces else px    # small faces are found better in a bigger picture
     primary, _ = app.primary_path(conn, cid)
     img = None
     at = None
@@ -549,9 +559,9 @@ def get_picture(app, conn, st, args) -> Result:
                 at = float(args["at"]) if args.get("at") is not None else dur / 2
                 at = max(0.0, min(at, max(dur - 0.1, 0.0)))
                 if ffmpeg:
-                    img = grab(ffmpeg, primary, at, width=px)
+                    img = grab(ffmpeg, primary, at, width=work_px)
             else:
-                img = open_photo(primary, px, tools.find_exiftool(get_setting(conn, "exiftool")))
+                img = open_photo(primary, work_px, tools.find_exiftool(get_setting(conn, "exiftool")))
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             log.warning("picture for Claude failed: %s", cid, exc_info=True)
             img, at = None, None
@@ -564,13 +574,82 @@ def get_picture(app, conn, st, args) -> Result:
             img = t.convert("RGB")
         note_text = "The drive is not connected: this is the small preview."
     img = img.convert("RGB")
+    notes = [note_text] if note_text else []
+    if faces is not None:
+        img, blurred = blur_unnamed(conn, faces, cid, img)
+        if blurred:
+            notes.append(f"{blurred} face{'s' if blurred > 1 else ''} of people without a name blurred")
     img.thumbnail((px, px))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=80)
     label = f"{m['kind']} {cid.split(':', 1)[1]}" + (f" at {at:.1f} s" if at is not None else "")
-    content = [{"type": "text", "text": label + (f". {note_text}" if note_text else "")},
+    content = [{"type": "text", "text": ". ".join([label, *notes])},
                {"type": "image", "data": base64.b64encode(buf.getvalue()).decode("ascii"), "mimeType": "image/jpeg"}]
     return Result(content, items=1, pictures=1)
+
+
+# ---------------------------------------------------------------------------
+# Blurring the faces of people without a name
+# ---------------------------------------------------------------------------
+BLUR_DETECT_PX = 1024     # faces are looked for in a picture this big, then it is made smaller
+BLUR_MIN_SCORE = 0.6      # lower than for People: better one blurred patch too many than a face missed
+BLUR_KEEP = 0.45          # cosine to a named person's face in this item to stay sharp (People uses 0.363)
+
+
+def face_model(data_dir):
+    from imagesorter.ai import faces as ai_faces
+    from imagesorter.ai import models as ai_models
+
+    if not ai_models.is_ready(data_dir, ai_faces.FACES):
+        return None
+    return ai_faces.get_model(ai_models.model_dir(data_dir, ai_faces.FACES))
+
+
+def blur_unnamed(conn: sqlite3.Connection, model, cid: str, img):
+    """Blur every face in the picture that is not one of the people named in this item.
+
+    Faces are found again in the picture that is sent (it may be another moment of a
+    video than the ones People looked at) and compared with the named faces stored for
+    this item. Anything not clearly a named person is blurred, hidden people included.
+    Returns the picture and how many faces were blurred.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+
+    found = model.detect(img, min_score=BLUR_MIN_SCORE)
+    if not found:
+        return img, 0
+    named = [np.frombuffer(r[0], np.float16).astype(np.float32) for r in conn.execute(
+        "SELECT f.vec FROM faces f JOIN persons p ON p.person_id=f.person_id"
+        " WHERE f.content_id=? AND p.hidden=0 AND p.name IS NOT NULL AND p.name<>''", (cid,))]
+    keep: set[int] = set()
+    if named:
+        known = np.stack(named)
+        readable = [i for i, f in enumerate(found) if f.size >= 24]
+        vecs = model.vectors(img, [found[i] for i in readable])
+        for i, v in zip(readable, vecs, strict=True):
+            if float((known @ v).max()) >= BLUR_KEEP:
+                keep.add(i)
+    out = img.copy()
+    blurred = 0
+    for i, f in enumerate(found):
+        if i in keep:
+            continue
+        x, y, w, h = f.box
+        # A bit more than the face (hair, ears), as an ellipse.
+        x1, y1 = max(0, int(x - 0.2 * w)), max(0, int(y - 0.25 * h))
+        x2, y2 = min(img.width, int(x + 1.2 * w)), min(img.height, int(y + 1.15 * h))
+        if x2 - x1 < 2 or y2 - y1 < 2:
+            continue
+        patch = out.crop((x1, y1, x2, y2))
+        # Pixelate, then blur: nothing of the face can be read back.
+        small = patch.resize((max(1, patch.width // 12), max(1, patch.height // 12)))
+        patch = small.resize(patch.size).filter(ImageFilter.GaussianBlur(max(2, patch.width // 10)))
+        mask = Image.new("L", patch.size, 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, patch.width - 1, patch.height - 1), fill=255)
+        out.paste(patch, (x1, y1), mask)
+        blurred += 1
+    return out, blurred
 
 
 HANDLERS: dict[str, Callable] = {

@@ -47,6 +47,15 @@ async function fillClaudeCard(card) {
           : "Off: Claude only gets text. Turn on so Claude can look at what it found (a small copy is sent)."),
         c.pictures ? h("span", {}, "Longest side: ", size) : null),
       sw(c.pictures, "Pictures", (on) => save({ pictures: on }))));
+    if (c.pictures) {
+      card.append(h("div", { class: "setting" },
+        h("div", { class: "txt" }, h("strong", {}, "Blur faces of people without a name"),
+          h("span", {}, c.blur
+            ? (c.faces_ready ? "Only the people you named stay recognisable in pictures sent to Claude."
+              : "Needs the face models: turn on People first (a 39 MB download). Until then no pictures are sent.")
+            : "Off: faces are sent as they are.")),
+        sw(c.blur, "Blur faces of people without a name", (on) => save({ blur: on }))));
+    }
     card.append(h("div", { class: "setting" },
       h("div", { class: "txt" }, h("strong", {}, "Folders"),
         h("span", {}, c.paths ? "Claude sees where each file is (the full path)." : "Off: Claude only sees file names, not your folders.")),

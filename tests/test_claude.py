@@ -175,6 +175,10 @@ def test_pictures_only_when_allowed(server):
     res = _try(server, "get_picture", id=hexid)
     assert res["isError"] and "not allowed" in res["content"][0]["text"]
     assert call(server, "POST", "/api/claude/settings", {"pictures": True, "picture_px": 384})[0] == 200
+    # Faces are blurred unless turned off, and that needs the face models (tests/test_people.py has the real ones).
+    res = _try(server, "get_picture", id=hexid)
+    assert res["isError"] and "face models" in res["content"][0]["text"]
+    assert call(server, "POST", "/api/claude/settings", {"blur": False})[0] == 200
     assert call(server, "POST", "/api/claude/settings", {"picture_px": 999})[0] == 400
     res = _try(server, "get_picture", id=hexid)
     assert not res["isError"] and res["content"][1]["mimeType"] == "image/jpeg"
@@ -185,7 +189,7 @@ def test_pictures_only_when_allowed(server):
     st = call(server, "GET", "/api/claude")[1]
     assert st["enabled"] and st["pictures"] and st["picture_px"] == 384
     assert st["log"][0]["tool"] == "get_picture" and st["log"][0]["pictures"] == 1 and st["log"][0]["bytes"] > 1000
-    assert st["log"][1]["error"]           # the refused one
+    assert st["log"][1]["error"] and st["log"][2]["error"]          # the refused ones
     assert st["totals"]["pictures"] == 1
     call(server, "POST", "/api/claude/log/clear", {})
     assert call(server, "GET", "/api/claude")[1]["log"] == []
