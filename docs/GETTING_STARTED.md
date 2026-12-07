@@ -344,7 +344,7 @@ ImageSorter pairs it with the original: by name (iPhone's `IMG_E1234` next to `I
 Photos' `-edited` or `~2`, Lightroom's and Photoshop's `-Edit`), or because it comes from the same
 camera at the same second, looks alike (also cropped) and was saved by an editing program. The
 library shows the edit with an **Edited** mark; the original is behind it. In the viewer,
-**Edited / Original** switches between them. Clean up never offers one of the two as a duplicate of
+**Edited / Original** switches between them, on the phone page too. Clean up never offers one of the two as a duplicate of
 the other; its **Edited** tab lists every pair, with **Keep only the edit…** and **Keep only the
 original…** (keeping both is fine). A star, albums, and a kind or place you set on the original are
 copied to the edit when the pair is first found, and when a photo is edited and saved over itself,

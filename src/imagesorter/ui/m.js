@@ -199,7 +199,8 @@ function renderTiles(items, start) {
       onclick: () => openViewer(start + i) },
       it.thumb ? h("img", { src: withKey(`/thumb/${it.id}`), alt: "", loading: "lazy", decoding: "async" }) : null,
       it.kind === "video" ? h("span", { class: "badge" }, "▶ " + fmtDuration(it.duration)) : null,
-      it.kind === "video" && it.at > 1 ? h("span", { class: "badge at" }, "at " + fmtDuration(it.at)) : null));
+      it.kind === "video" && it.at > 1 ? h("span", { class: "badge at" }, "at " + fmtDuration(it.at)) : null,
+      it.stacked ? h("span", { class: "badge edited", title: "Edited: the original is behind it (open it to switch)" }, "Edited") : null));
   });
 }
 
@@ -769,9 +770,12 @@ function closeViewer(fromCode = false) {
 $("v-close").addEventListener("click", () => closeViewer());
 addEventListener("popstate", () => { if (viewing >= 0) closeViewer(true); });
 
-async function fillViewer() {
-  const it = state.items[viewing];
+// version: an edited photo or video and its original (edits.py) are one tile; Edited / Original switches.
+async function fillViewer(version = null) {
+  const base = state.items[viewing];
+  const it = version && version !== base.id ? { ...base, id: version, at: null, thumb: true } : base;
   const gen = ++viewerGen;
+  shown = it.id;
   const stage = $("v-stage"), info = $("v-info");
   stage.innerHTML = "";
   info.innerHTML = "";
@@ -810,6 +814,8 @@ async function fillViewer() {
       date.toLocaleDateString(UI.locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
       (d.time_source === "filename_date" ? "" : ", " + date.toLocaleTimeString(UI.locale, { hour: "2-digit", minute: "2-digit" }))
     : "No date"));
+  const versions = versionSwitch(it, d);
+  if (versions) info.append(versions);
   if (d.place && d.place.cc) {
     const p = d.place;
     const where = p.city ? [p.city, p.area || p.region, p.country] : p.area ? [p.area, p.country] : [`Somewhere in ${p.region ? p.region + ", " : ""}${p.country}`];
@@ -837,8 +843,21 @@ async function fillViewer() {
   if (path) info.append(h("div", { class: "file" }, path));
 }
 
+function versionSwitch(it, d) {
+  if (!d.versions || d.versions.length < 2) return null;
+  const now = d.versions.find((v) => v.id === it.id);
+  const why = now && now.role === "edited" && now.why ? now.why
+    : now && now.role === "original" ? "The original, before it was edited. The library shows the edit." : null;
+  return h("div", { class: "versions" },
+    h("div", { class: "segmented", role: "group", "aria-label": "Versions" }, d.versions.map((v) =>
+      h("button", { type: "button", "aria-pressed": String(v.id === it.id),
+        onclick: () => { if (v.id !== it.id) fillViewer(v.id); } }, v.label))),
+    why ? h("p", { class: "sub" }, why) : null);
+}
+
 // -- stars and albums (when the PC allows it: Settings → Phone) --------------------------------------
 let viewed = null;      // the item open in the viewer, as /api/media/<id> gave it
+let shown = null;       // its id: the tile's, or the other version picked with Edited / Original
 
 function showEditButtons(d) {
   const can = !!(state.me && state.me.edit);
@@ -849,10 +868,10 @@ function showEditButtons(d) {
 
 $("v-star").addEventListener("click", async () => {
   if (!viewed) return;
-  const it = state.items[viewing];
+  const id = shown;
   const on = !viewed.favorite;
   try {
-    await api("/api/favorite", { method: "POST", body: { ids: [it.id], on } });
+    await api("/api/favorite", { method: "POST", body: { ids: [id], on } });
   } catch (e) { toast(e.message); return; }
   viewed.favorite = on;
   showEditButtons(viewed);
@@ -868,7 +887,7 @@ $("pick").addEventListener("click", (e) => { if (e.target === $("pick")) closePi
 
 async function openAlbumPick() {
   if (!viewed) return;
-  const it = state.items[viewing];
+  const it = { id: shown };
   const sheet = $("pick-sheet");
   $("pick").hidden = false;
   sheet.replaceChildren(h("p", { class: "sub" }, "Loading…"));

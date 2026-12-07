@@ -265,11 +265,12 @@ Under it, **milestone 1 (skeleton)**:
 - **Ask Claude** with a library on a NAS, with a key made on the NAS
 - **Light theme** and **German** (Settings → Appearance)
 
-**Edited photos** (not released yet):
+**Edited photos** (0.8.0):
 
 - **Edits are paired with their originals**: iPhone's `IMG_E…`, Google Photos' `-edited` and `~2`,
   Lightroom's `-Edit`, and exports that keep the camera and the second they were taken
-- **Stacked** in the library: the edit is shown, with an **Edited / Original** switch in the viewer
+- **Stacked** in the library: the edit is shown, with an **Edited / Original** switch in the viewer,
+  on the PC and on the phone
 - **Clean up** never offers one of the two as a duplicate of the other, and has an **Edited** tab:
   keep both, only the edit or only the original
 - **Stars, albums and a kind or place set by hand** move to the edit, and stay when a photo is

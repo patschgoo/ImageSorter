@@ -12,7 +12,7 @@ import urllib.request
 
 import pytest
 
-from imagesorter import jobs, phone, tailscale
+from imagesorter import edits, jobs, phone, tailscale
 from imagesorter.server import AppServer
 from imagesorter.stages import thumbs
 
@@ -299,3 +299,42 @@ def test_a_body_nobody_reads_does_not_spoil_the_next_request(srv):
     r = c.getresponse()
     assert r.status == 200 and json.loads(r.read())["enabled"] is False
     c.close()
+
+
+def test_a_phone_switches_between_an_edit_and_its_original(srv):
+    from PIL import Image
+    camera = srv.lib / "DCIM" / "Camera"
+    make_photo(camera / "IMG_1234.JPG", color=(120, 80, 40))
+    Image.open(camera / "IMG_1234.JPG").crop((0, 0, 700, 500)).save(camera / "IMG_E1234.JPG")
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    call(srv, "POST", "/api/roots", {"path": str(srv.lib)})
+    wait_idle(srv.indexer)
+    with srv.db() as c:
+        edits.update(c, force=True)
+    key = pair(srv)
+
+    items = ask(srv, "GET", "/api/media?limit=50", key=key)[1]["items"]
+    stacked = [it for it in items if it.get("stacked")]
+    assert len(items) == 2 and len(stacked) == 1     # the fixture's photo, and the edit with the original behind it
+    edit = stacked[0]["id"]
+    d = ask(srv, "GET", f"/api/media/{edit}", key=key)[1]
+    assert [(v["role"], v["label"]) for v in d["versions"]] == [("edited", "Edited"), ("original", "Original")]
+    orig = d["versions"][1]["id"]
+    # Edited / Original on the phone shows the original: its details, picture and star.
+    assert ask(srv, "GET", f"/api/media/{orig}", key=key)[1]["versions"] == d["versions"]
+    assert ask(srv, "GET", f"/preview/{orig}", key=key, query_key=True)[0] == 200
+    assert ask(srv, "POST", "/api/favorite", {"ids": [orig], "on": True}, key=key)[0] == 200
+    assert ask(srv, "GET", f"/api/media/{orig}", key=key)[1]["favorite"] is True
+    assert ask(srv, "GET", f"/api/media/{edit}", key=key)[1]["favorite"] is False
+
+
+def test_the_phone_page_has_the_version_switch():
+    """m.js shows Edited / Original from the viewer's versions, and its texts are in German."""
+    from test_i18n import UI, _dictionary
+    js = (UI / "m.js").read_text(encoding="utf-8")
+    assert "d.versions" in js and "fillViewer(v.id)" in js and "stacked" in js
+    d = _dictionary()
+    for text in ("Edited", "Edited {0}", "Original", "Versions",
+                 "The original, before it was edited. The library shows the edit.",
+                 "Edited: the original is behind it (open it to switch)"):
+        assert text in d, text

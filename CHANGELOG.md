@@ -4,7 +4,7 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.8.0
 
 Edited photos and videos are kept together with their originals.
 
@@ -14,7 +14,8 @@ Edited photos and videos are kept together with their originals.
   editing program. Bursts and RAW + JPEG pairs from the camera are not taken for edits
 - **Stacked in the library:** the edit is shown, marked **Edited**, with the original behind it.
   **Edited / Original** in the viewer switches between them. When the edit is gone, the original
-  is back
+  is back. **On your phone** too: the photo shows an **Edited** mark, and its viewer has the same
+  **Edited / Original** switch (a star or album there goes to the version you are looking at)
 - **Clean up is safe for them:** an original and its edit are never a Series or Look the same.
   The new **Edited** tab lists every pair: **Keep only the edit…** or **Keep only the original…**
   (to the Recycle Bin), or keep both
