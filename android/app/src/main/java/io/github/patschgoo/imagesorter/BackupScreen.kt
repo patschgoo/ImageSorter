@@ -169,6 +169,7 @@ fun BackupScreen(onClose: () -> Unit, onUnpair: () -> Unit) {
                 SectionTitle(stringResource(R.string.where))
                 Group {
                     InfoRow("Phone uploads\\" + store.name, stringResource(R.string.where_sub))
+                    InfoRow(stringResource(R.string.marks_title), stringResource(R.string.marks_sub))
                 }
             }
 

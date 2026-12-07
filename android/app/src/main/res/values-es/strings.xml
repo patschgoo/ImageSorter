@@ -87,6 +87,8 @@
     <string name="what">Qué enviar</string>
     <string name="when_title">Cuándo</string>
     <string name="where">Dónde en el PC</string>
+    <string name="marks_title">Destacados y álbumes</string>
+    <string name="marks_sub">Los destacados y álbumes de esta app van al PC con las fotos. Lo que hayas hecho en el PC se queda.</string>
     <string name="where_sub">En la carpeta de la biblioteca elegida en el PC en Ajustes → Móvil</string>
     <string name="wifi_only">Solo con wifi</string>
     <string name="wifi_only_sub">Sin usar datos móviles</string>

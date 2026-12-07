@@ -97,6 +97,7 @@ fun AppRoot(asked: MutableState<String?>) {
     val unpair = {
         store.forget()
         Sent(ctx).apply { clear(); close() }
+        Marks(ctx).apply { clear(); close() }
         Backup.apply(ctx)
         overlay = null
         paired = false

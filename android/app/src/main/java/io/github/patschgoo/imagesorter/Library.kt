@@ -268,12 +268,19 @@ object Library {
         }
     }
 
+    /** The stars and albums, read fresh (for the backup, which sends them to the PC: Marks.kt). */
+    fun marks(context: Context): Pair<Set<String>, List<Album>> {
+        val d = db(context.applicationContext)
+        return readStars(d) to readAlbums(d)
+    }
+
     fun setStar(context: Context, key: String, on: Boolean) {
         val d = db(context)
         if (on) d.insertWithOnConflict("stars", null, ContentValues().apply { put("item", key); put("at", System.currentTimeMillis()) },
             SQLiteDatabase.CONFLICT_REPLACE)
         else d.delete("stars", "item = ?", arrayOf(key))
         state.value = state.value.copy(stars = readStars(d))
+        Backup.start(context)      // the PC gets it with the backup (Marks.kt), when the backup is on
     }
 
     fun newAlbum(context: Context, name: String): Long {
@@ -287,6 +294,7 @@ object Library {
         val d = db(context)
         d.update("albums", ContentValues().apply { put("name", name.trim()) }, "id = ?", arrayOf(id.toString()))
         state.value = state.value.copy(albums = readAlbums(d))
+        Backup.start(context)      // the PC gets it with the backup (Marks.kt), when the backup is on
     }
 
     fun deleteAlbum(context: Context, id: Long) {
@@ -311,6 +319,7 @@ object Library {
             d.endTransaction()
         }
         state.value = state.value.copy(albums = readAlbums(d))
+        Backup.start(context)      // the PC gets it with the backup (Marks.kt), when the backup is on
     }
 
     /** Exact copies: photos and videos with the same content as an older one (same size first, then the content id). */

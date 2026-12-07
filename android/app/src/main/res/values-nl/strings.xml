@@ -87,6 +87,8 @@
     <string name="what">Wat versturen</string>
     <string name="when_title">Wanneer</string>
     <string name="where">Waar op de pc</string>
+    <string name="marks_title">Sterren en albums</string>
+    <string name="marks_sub">Sterren en albums uit deze app gaan met de foto’s mee naar de pc. Wat je op de pc hebt ingesteld, blijft.</string>
     <string name="where_sub">In de bibliotheekmap die op de pc bij Instellingen → Telefoon is gekozen</string>
     <string name="wifi_only">Alleen via wifi</string>
     <string name="wifi_only_sub">Geen mobiele data</string>

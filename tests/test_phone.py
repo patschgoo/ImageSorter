@@ -485,3 +485,40 @@ def test_a_phone_sees_travel_and_sets_home_only_when_allowed(srv):
     call(srv, "POST", "/api/phone/settings", {"edit": False})
     assert ask(srv, "POST", "/api/travel/home", {"home": None}, key=key)[0] == 403
     assert ask(srv, "GET", "/api/travel")[0] == 401          # not paired
+
+
+def test_the_app_sends_stars_and_albums_set_on_the_phone(srv):
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    call(srv, "POST", "/api/roots", {"path": str(srv.lib)})
+    wait_idle(srv.indexer)
+    key = pair(srv)
+    hexid = ask(srv, "GET", "/api/media?limit=5", key=key)[1]["items"][0]["id"]
+    later = "ab" * 16          # sent with the backup, not scanned on the PC yet: kept for when it is
+
+    status, r = ask(srv, "POST", "/api/phone/marks", {"star": [hexid, later], "albums": [
+        {"pc": None, "name": "Holiday", "was": None, "add": [hexid, later]},
+        {"pc": None, "name": "Empty", "was": None}]}, key=key)
+    assert status == 200 and r["albums"][1] == {"pc": None, "name": None}      # nothing in it: not made
+    holiday = r["albums"][0]["pc"]
+    assert r["albums"][0]["name"] == "Holiday"
+    assert ask(srv, "GET", f"/api/media/{hexid}", key=key)[1]["favorite"] is True
+    with srv.db() as conn:
+        assert conn.execute("SELECT 1 FROM favorites WHERE content_id=?", ("c1:" + later,)).fetchone()
+        assert conn.execute("SELECT COUNT(*) FROM album_items WHERE album_id=?", (holiday,)).fetchone()[0] == 2
+
+    # Renamed on the phone: renamed on the PC. Renamed on the PC as well: the PC's name stays.
+    r = ask(srv, "POST", "/api/phone/marks", {"albums": [{"pc": holiday, "name": "Lisbon", "was": "Holiday"}]}, key=key)[1]
+    assert r["albums"] == [{"pc": holiday, "name": "Lisbon"}]
+    call(srv, "POST", f"/api/albums/{holiday}", {"name": "Lisbon 2024"})
+    r = ask(srv, "POST", "/api/phone/marks", {"albums": [{"pc": holiday, "name": "Porto", "was": "Lisbon",
+                                                          "remove": [later]}]}, key=key)[1]
+    assert r["albums"] == [{"pc": holiday, "name": "Lisbon 2024"}]
+    # A phone album with the name of one on the PC goes into that one.
+    r = ask(srv, "POST", "/api/phone/marks", {"albums": [{"pc": 999, "name": "lisbon 2024", "add": [hexid]}]}, key=key)[1]
+    assert r["albums"][0]["pc"] == holiday
+    assert ask(srv, "POST", "/api/phone/marks", {"unstar": [hexid]}, key=key)[0] == 200
+    assert ask(srv, "GET", f"/api/media/{hexid}", key=key)[1]["favorite"] is False
+    assert ask(srv, "POST", "/api/phone/marks", {"star": ["nope"]}, key=key)[0] == 400
+
+    call(srv, "POST", "/api/phone/settings", {"edit": False})
+    assert ask(srv, "POST", "/api/phone/marks", {"star": [hexid]}, key=key)[0] == 403

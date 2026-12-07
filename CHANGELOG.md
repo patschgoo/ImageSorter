@@ -12,6 +12,14 @@ how to install.
 - **Places with very big libraries:** photos taken within about 10 m of each other now travel as
   one map point with their count (about 100 m when a library still has more than 60,000 points),
   so Places, the globe and the map stay quick. Counts and "Show all" stay exact
+- **Android, stars and albums go to the PC:** stars and albums you set in the app's phone-only mode
+  now reach the PC with the backup, for every photo the PC has. Only what you change on the phone
+  is sent, so stars and albums set on the PC stay. A phone album goes into the PC album with the
+  same name (made when there is none), and renaming it on the phone renames it on the PC unless it
+  was renamed there too. Taking a star or a photo out of an album on the phone takes it out on the
+  PC, but a photo deleted from the phone (Free up space) keeps its star and albums on the PC, and
+  deleting an album on the phone leaves the PC's album alone. Turning off **Stars and albums from the
+  phone** in Settings → Phone on the PC holds them back until it is on again
 
 ## 0.12.0
 

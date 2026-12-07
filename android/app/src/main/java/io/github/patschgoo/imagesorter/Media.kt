@@ -55,6 +55,20 @@ object Media {
         return counts.map { Folder(it.key, it.value) }.sortedByDescending { it.count }
     }
 
+    /** The keys ("i:12", "v:7") of every photo and video on the phone that the app may see (none without access). */
+    fun allKeys(context: Context): Set<String> {
+        val out = HashSet<String>()
+        for ((kind, uri) in COLLECTIONS) {
+            try {
+                context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { c ->
+                    while (c.moveToNext()) out += "$kind:" + c.getLong(0)
+                }
+            } catch (e: SecurityException) {
+            }
+        }
+        return out
+    }
+
     /** Every photo (and video, if wanted) in these folders, the newest first. */
     fun items(context: Context, folders: Set<String>, videos: Boolean): List<Item> {
         if (folders.isEmpty()) return emptyList()

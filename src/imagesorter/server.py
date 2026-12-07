@@ -2170,6 +2170,43 @@ def phone_backup_report(h: _Handler) -> None:
     h._json({"ok": True})
 
 
+def phone_marks(h: _Handler) -> None:
+    """From the app's backup: stars and albums set in the app's phone-only mode, for photos the PC has.
+
+    {"star": [ids], "unstar": [ids], "albums": [{"pc": id or null, "name": …, "was": name last sent or null,
+    "add": [ids], "remove": [ids]}]}. Only what changed on the phone is sent, so stars and albums set on the PC
+    stay. An album is found by its number on the PC, else by its name (made when there is none); a phone
+    rename renames it on the PC only while the PC still has the old name. Answers each album's PC number.
+    """
+    _phone_may_edit(h)
+    body = h.body()
+    star, unstar = _hex_ids(body.get("star") or []), _hex_ids(body.get("unstar") or [])
+    wanted = body.get("albums") or []
+    if not isinstance(wanted, list):
+        raise ApiError(400, "albums must be a list.")
+    out = []
+    with h.app.db() as conn:
+        if star:
+            albums.set_favorite(conn, star, True)
+        if unstar:
+            albums.set_favorite(conn, unstar, False)
+        for a in wanted[:200]:
+            if not isinstance(a, dict):
+                raise ApiError(400, "bad album")
+            add, remove = _hex_ids(a.get("add") or []), _hex_ids(a.get("remove") or [])
+            try:
+                aid = albums.find_or_make(conn, a.get("pc"), a.get("name"), a.get("was"), bool(add))
+                if aid is not None:
+                    if add:
+                        albums.add(conn, aid, add)
+                    if remove:
+                        albums.remove(conn, aid, remove)
+            except albums.AlbumError as e:
+                raise ApiError(400, str(e)) from e
+            out.append({"pc": aid, "name": albums.album(conn, aid)["name"] if aid is not None else None})
+    h._json({"ok": True, "albums": out})
+
+
 def _phone_may_edit(h: _Handler) -> None:
     with h.app.db() as conn:
         if not phone.can_edit(conn):
@@ -3059,6 +3096,7 @@ PHONE_ROUTES = [
     ("GET", r"/api/phone/upload/have", phone_upload_have),
     ("POST", r"/api/phone/known", phone_known),
     ("POST", r"/api/phone/backup", phone_backup_report),
+    ("POST", r"/api/phone/marks", phone_marks),
     ("POST", r"/api/favorite", phone_favorite),
     ("POST", r"/api/albums", phone_album_create),
     ("POST", r"/api/albums/(\d+)", phone_album_change),

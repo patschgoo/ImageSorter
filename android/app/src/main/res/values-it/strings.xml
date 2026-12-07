@@ -87,6 +87,8 @@
     <string name="what">Cosa inviare</string>
     <string name="when_title">Quando</string>
     <string name="where">Dove sul PC</string>
+    <string name="marks_title">Stelle e album</string>
+    <string name="marks_sub">Le stelle e gli album di questa app vanno sul PC con le foto. Quello che hai impostato sul PC resta.</string>
     <string name="where_sub">Nella cartella della libreria scelta sul PC in Impostazioni → Telefono</string>
     <string name="wifi_only">Solo con Wi-Fi</string>
     <string name="wifi_only_sub">Nessun dato mobile usato</string>

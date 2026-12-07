@@ -88,6 +88,8 @@
     <string name="what">What to send</string>
     <string name="when_title">When</string>
     <string name="where">Where on the PC</string>
+    <string name="marks_title">Stars and albums</string>
+    <string name="marks_sub">Stars and albums you set in this app go to the PC with the photos. What you set on the PC stays.</string>
     <string name="where_sub">In the library folder chosen on the PC in Settings → Phone</string>
     <string name="wifi_only">Only on Wi-Fi</string>
     <string name="wifi_only_sub">No mobile data used</string>

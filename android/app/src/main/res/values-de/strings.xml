@@ -87,6 +87,8 @@
     <string name="what">Was gesendet wird</string>
     <string name="when_title">Wann</string>
     <string name="where">Wohin auf dem PC</string>
+    <string name="marks_title">Sterne und Alben</string>
+    <string name="marks_sub">Sterne und Alben aus dieser App kommen mit den Fotos auf den PC. Was du am PC gesetzt hast, bleibt.</string>
     <string name="where_sub">Im Bibliotheksordner, der am PC unter Einstellungen → Handy gewählt ist</string>
     <string name="wifi_only">Nur im WLAN</string>
     <string name="wifi_only_sub">Keine mobilen Daten</string>

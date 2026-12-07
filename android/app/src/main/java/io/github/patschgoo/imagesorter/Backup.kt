@@ -201,6 +201,11 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     store.sentTotal = store.sentTotal + 1
                 }
             }
+            // Stars and albums set in the app, for the photos the PC has now.
+            if (me.optBoolean("edit", true)) {
+                val marks = Marks(ctx)
+                try { marks.send(ctx, api) } finally { marks.close() }
+            }
             store.lastDone = System.currentTimeMillis()
             store.lastError = refused
             Backup.report(ctx)

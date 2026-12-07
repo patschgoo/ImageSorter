@@ -77,6 +77,9 @@ class Api(private val base: String, private val key: String?) {
             .put("on", on).put("summary", summary))
     }
 
+    /** Stars and albums set in the app's phone-only mode (Marks.kt); the answer has each album's PC number. */
+    fun marks(body: JSONObject): JSONObject = call("POST", "api/phone/marks", body)
+
     data class Album(val id: Int, val name: String)
 
     fun albums(): List<Album> {
