@@ -48,6 +48,7 @@ async function fillPhoneCard(card) {
         h("span", {}, p.edit ? "Paired phones can star photos and add them to albums (or take them out). Renaming and deleting albums stays on this PC."
           : "Off: the phone can only look.")),
       h("label", { class: "switch" }, editSw, h("span", { class: "track" }))));
+    card.append(...uploadSettings(p, save));
     const hs = p.https;
     const httpsSw = h("input", { type: "checkbox", role: "switch", "aria-label": "HTTPS for the phone page", ...(hs.on ? { checked: true } : {}) });
     httpsSw.addEventListener("change", () => save({ https: httpsSw.checked }));
@@ -156,6 +157,47 @@ async function fillPhoneCard(card) {
     ),
     programActions("syncthing"),
     h("p", { class: "sub" }, "ImageSorter recognises a Syncthing folder by its .stfolder and checks it every 2 minutes. Files Syncthing is still copying are left until they are complete. Over Tailscale, Syncthing also works away from home.")));
+}
+
+// Upload from the phone: on or off, and the library folder the photos go into (its "Phone uploads" folder).
+function uploadSettings(p, save) {
+  const u = p.upload;
+  const sw = h("input", { type: "checkbox", role: "switch", "aria-label": "Upload from the phone", ...(u.on ? { checked: true } : {}) });
+  sw.addEventListener("change", () => save({ upload: sw.checked }));
+  const out = [h("div", { class: "setting" },
+    h("div", { class: "txt" }, h("strong", {}, "Upload from the phone"),
+      h("span", { class: u.on && !u.folders.length ? "warn" : "" }, !u.on ? "Off: photos come from the phone only by cable, Syncthing or a cloud folder."
+        : !u.folders.length ? "Add a folder to the library first: uploads are saved in one of its folders."
+        : "On: iPhones and Android phones can send photos and videos (Upload, at the top of the phone page). They are saved as they are, HEIC and HEVC included, and nothing on this PC is changed or deleted.")),
+    h("label", { class: "switch" }, sw, h("span", { class: "track" })))];
+  if (u.on && u.folders.length) {
+    const sel = h("select", { "aria-label": "Library folder for uploads" },
+      u.folders.map((f) => h("option", { value: String(f.id), ...(f.id === u.root ? { selected: true } : {}) },
+        f.online ? f.path : `${f.path} (${tr("not connected")})`)));
+    sel.addEventListener("change", () => save({ upload_root: +sel.value }));
+    out.push(h("div", { class: "setting" },
+      h("div", { class: "txt" }, h("strong", {}, "Save uploads in"),
+        h("span", {}, u.path ? ["Each phone gets its own folder in ", h("code", {}, u.path), ". Photos the library already has are not saved twice."]
+          : "This folder is not connected right now, so phones cannot upload.")),
+      sel));
+  }
+  return out;
+}
+
+// On a NAS (Settings): the phone page is /m, so only the upload part is set here.
+function renderUploadCard() {
+  const card = h("div", { class: "card" }, h("h2", {}, "Upload from the phone"));
+  const fill = async () => {
+    let p;
+    try { p = await api("GET", "/phone"); } catch (e) { card.append(h("p", { class: "warn" }, e.message)); return; }
+    card.innerHTML = "";
+    card.append(h("h2", {}, "Upload from the phone"), ...uploadSettings(p, async (changes) => {
+      try { await api("POST", "/phone/settings", changes); } catch (e) { toast(e.message, 6000); }
+      fill();
+    }), h("p", { class: "sub" }, "The library folders must be writable for this: in docker-compose.yml, take :ro off the folder you choose."));
+  };
+  fill();
+  return card;
 }
 
 function fmtDay(ts) {

@@ -48,6 +48,8 @@ of a large library can take days; after that only new files are done, which is q
    - `/volume1/photo` is your photo folder (on Synology the share *photo* is `/volume1/photo`).
      It is mounted read-only: ImageSorter never changes your files. For more shares add more lines,
      each under `/photos/…`, for example `- /volume1/homes/anna/Photos:/photos/anna:ro`.
+     To let phones upload photos (Settings → Upload from the phone), take `:ro` off the one
+     share they should go into; ImageSorter then only adds files in its `Phone uploads` folder.
    - `TZ` is your time zone (used to show the local time of videos, which store theirs in UTC).
 3. Start it:
    - **Synology:** Container Manager → Project → Create, choose the folder with the files, use

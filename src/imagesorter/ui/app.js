@@ -970,6 +970,7 @@ async function renderSettings() {
   view.append(renderUnderstandSettings(st));
   if (st.server) {
     view.append(renderServerCard(st));      // on a NAS: the phone page is /m, and Claude Desktop runs on a PC
+    view.append(renderUploadCard());
   } else {
     view.append(renderClaudeSettings());
     view.append(renderPhoneSettings());

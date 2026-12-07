@@ -955,6 +955,138 @@ $("v-stage").addEventListener("touchend", (e) => {
   }
 }, { passive: true });
 
+// -- upload from the phone -------------------------------------------------------------------------------
+// Photos and videos from the phone's gallery go to the PC as they are (HEIC, HEVC, RAW), one at a time, into
+// "Phone uploads/<this phone>" in a library folder chosen on the PC; the PC then adds them to the library.
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const up = { queue: [], busy: false, xhr: null, stop: false, lock: null, saved: 0, known: 0, failed: [], bytes: 0, total: 0, sent: 0 };
+
+function closeUpload() {
+  if (up.busy) return;          // closes by itself when done; Stop is the way out
+  $("up").hidden = true;
+  document.body.classList.remove("sheet-open");
+}
+$("up").addEventListener("click", (e) => { if (e.target === $("up")) closeUpload(); });
+$("up-btn").addEventListener("click", openUpload);
+for (const id of ["up-media", "up-files"]) {
+  $(id).addEventListener("change", (e) => {
+    const files = [...e.target.files];
+    e.target.value = "";
+    if (files.length) startUpload(files);
+  });
+}
+
+function openUpload() {
+  if (up.busy) { $("up").hidden = false; return; }
+  const sheet = $("up-sheet");
+  const close = h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closeUpload },
+    h("span", { "aria-hidden": "true" }, "×"));
+  sheet.replaceChildren(...[
+    h("div", { class: "sheet-head" }, h("strong", {}, "Upload to your PC"), close),
+    h("p", { class: "sub" }, "Photos and videos are copied to ImageSorter on your PC as they are, in full quality. Nothing is taken off this phone."),
+    h("div", { class: "up-pick" },
+      h("button", { type: "button", class: "btn primary", onclick: () => $("up-media").click() },
+        "Choose photos and videos", h("span", {}, "From the gallery")),
+      h("button", { type: "button", class: "btn", onclick: () => $("up-files").click() },
+        IS_IOS ? "Choose from Files" : "Choose files",
+        h("span", {}, IS_ANDROID ? "Keeps the place a photo was taken: open DCIM/Camera" : IS_IOS ? "Also from iCloud Drive or a USB stick" : "Any folder"))),
+    IS_IOS ? h("p", { class: "sub up-tip" }, "iPhone: to keep HEIC photos and HEVC videos exactly as they are, tap Options at the top of the photo picker and choose Current. With Automatic, the iPhone may send a JPEG copy instead.") : null,
+    IS_ANDROID ? h("p", { class: "sub up-tip" }, "Android: the gallery picker leaves out where photos were taken. If the place matters, use Choose files and pick them from DCIM/Camera.") : null,
+    h("p", { class: "sub up-tip" }, "Photos your library already has are not saved again.")].filter(Boolean));
+  $("up").hidden = false;
+  document.body.classList.add("sheet-open");
+}
+
+function fmtBytes(n) {
+  const u = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toLocaleString(UI.locale, { maximumFractionDigits: i ? 1 : 0 })} ${u[i]}`;
+}
+
+function sendOne(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const q = new URLSearchParams({ name: file.name || "photo.jpg" });
+    if (file.lastModified) q.set("mtime", String(file.lastModified));
+    const xhr = up.xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/phone/upload?${q}`);
+    if (state.key) xhr.setRequestHeader("X-Token", state.key);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status === 401 && ON_NAS) { location.replace("/login?next=/m"); return; }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(Object.assign(new Error(data.error || `Error ${xhr.status}`), { status: xhr.status }));
+    };
+    xhr.onerror = () => reject(new Error("The connection to the PC was lost."));
+    xhr.onabort = () => reject(new Error("Stopped."));
+    xhr.send(file);
+  });
+}
+
+async function startUpload(files) {
+  Object.assign(up, { queue: files, busy: true, stop: false, saved: 0, known: 0, failed: [], sent: 0, unsupported: 0,
+    total: files.reduce((a, f) => a + f.size, 0) });
+  try { up.lock = await navigator.wakeLock?.request("screen"); } catch { up.lock = null; }
+  const sheet = $("up-sheet");
+  const bar = h("div");
+  const line = h("p", { class: "sub", "aria-live": "polite" });
+  const list = h("ul", { class: "up-list" });
+  const rows = files.map((f) => h("li", {}, h("span", { class: "grow" }, f.name || "photo"), h("span", { class: "st" }, fmtBytes(f.size))));
+  list.append(...rows);
+  const stopBtn = h("button", { type: "button", class: "btn", onclick: () => { up.stop = true; if (up.xhr) up.xhr.abort(); } }, "Stop");
+  sheet.replaceChildren(
+    h("div", { class: "sheet-head" }, h("strong", {}, "Uploading…")),
+    h("div", { class: "up-bar", role: "progressbar", "aria-label": "Upload" }, bar), line,
+    h("p", { class: "sub up-tip" }, "Keep this page open until it is done."),
+    list, h("div", { class: "up-actions" }, stopBtn));
+  $("up").hidden = false;
+  document.body.classList.add("sheet-open");
+  const paint = (extra = 0) => {
+    const done = up.sent + extra;
+    bar.style.width = `${up.total ? Math.min(100, (done / up.total) * 100) : 0}%`;
+    line.textContent = tr(`${up.saved + up.known + up.failed.length + up.unsupported} of ${files.length} · ${fmtBytes(done)} of ${fmtBytes(up.total)}`);
+  };
+  paint();
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i], row = rows[i], st = row.querySelector(".st");
+    if (up.stop) { st.textContent = tr("Not sent"); up.failed.push(f); row.className = "bad"; continue; }
+    st.textContent = "…";
+    row.scrollIntoView({ block: "nearest" });
+    try {
+      const r = await sendOne(f, (n) => { st.textContent = `${Math.round((n / (f.size || 1)) * 100)}%`; paint(n); });
+      if (r.status === "known") { up.known++; st.textContent = tr("Already there"); }
+      else { up.saved++; st.textContent = "✓"; row.className = "ok"; }
+    } catch (e) {
+      if (e.status === 415) up.unsupported++; else up.failed.push(f);
+      row.className = "bad"; st.textContent = tr(e.status === 415 ? "Not a photo or video" : e.message.length > 40 ? "Failed" : e.message);
+      if (!up.stop && /too big|full|not connected|off\b|Cannot write/i.test(e.message)) toast(e.message, 8000);
+    }
+    up.sent += f.size;
+    paint();
+  }
+  up.busy = false; up.xhr = null;
+  try { await up.lock?.release(); } catch { /* already gone */ }
+  const failed = up.failed;
+  const retry = failed.length > 0;
+  const parts = [];
+  if (up.saved) parts.push(`${plural(up.saved, "photo and video", "photos and videos")} added.`);
+  if (up.known) parts.push(`${plural(up.known, "photo and video", "photos and videos")} the library already had.`);
+  if (failed.length) parts.push(`${plural(failed.length, "file")} not sent.`);
+  if (up.unsupported) parts.push(`${plural(up.unsupported, "file")} skipped: not a photo or video.`);
+  sheet.querySelector(".sheet-head strong").textContent = tr(failed.length ? "Upload not complete" : "Upload done");
+  bar.style.width = failed.length ? bar.style.width : "100%";
+  line.textContent = parts.map(tr).join(" ");
+  sheet.querySelector(".up-tip").textContent = tr(up.saved ? "They appear in the library in a moment, once the PC has looked at them." : "");
+  stopBtn.replaceWith(
+    ...(retry ? [h("button", { type: "button", class: "btn primary", onclick: () => startUpload(failed) }, "Try again")] : []),
+    h("button", { type: "button", class: "btn", onclick: closeUpload }, "Close"));
+  if (up.saved) setTimeout(() => { if (state.view === "library" && viewing < 0) reload(); }, 15000);
+}
+
 // -- start -----------------------------------------------------------------------------------------
 async function start() {
   $("pair").hidden = true;
@@ -967,6 +1099,7 @@ async function start() {
   }
   $("q").placeholder = tr(PLACEHOLDER[state.view] || libraryPlaceholder());
   $("ask-btn").hidden = state.view !== "library" || !state.me.ask;
+  $("up-btn").hidden = !state.me.upload;
   reload();
   moveToHttps();
 }

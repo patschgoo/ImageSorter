@@ -4,6 +4,18 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Upload from your phone:** iPhones and Android phones can send photos and videos to the PC from
+  the phone page (the upload button at the top). They arrive in full quality, as they are (HEIC,
+  HEVC, RAW: nothing converted), in `Phone uploads/<phone>` inside a library folder you choose, and
+  are added to the library a few seconds later. Photos the library already has are skipped, a file
+  is never overwritten, and a half-sent file is never kept. Turn it on in Settings → Phone →
+  **Upload from the phone** (off until then). On a NAS, the chosen share must not be mounted `:ro`
+- **Tips on the phone:** iPhone: **Options** → **Current** in the photo picker keeps HEIC instead
+  of a JPEG copy. Android: the gallery picker drops where a photo was taken, so **Choose files** →
+  `DCIM/Camera` keeps it
+
 ## 0.8.0
 
 Edited photos and videos are kept together with their originals.

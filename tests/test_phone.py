@@ -338,3 +338,79 @@ def test_the_phone_page_has_the_version_switch():
                  "The original, before it was edited. The library shows the edit.",
                  "Edited: the original is behind it (open it to switch)"):
         assert text in d, text
+
+
+def send(srv, key, name, data, mtime_ms=None):
+    """An upload as the phone page sends it: the file is the body, its name and date in the address."""
+    from urllib.parse import urlencode
+    host, port = srv.phone_address
+    q = {"name": name, **({"mtime": str(mtime_ms)} if mtime_ms else {})}
+    req = urllib.request.Request(f"http://{host}:{port}/api/phone/upload?{urlencode(q)}", method="POST", data=data,
+                                 headers={"X-Token": key, "Content-Type": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def test_a_phone_uploads_photos_into_the_library(srv, tmp_path):
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    call(srv, "POST", "/api/roots", {"path": str(srv.lib)})
+    wait_idle(srv.indexer)
+    key = pair(srv, "Anna’s iPhone")
+    shot = tmp_path / "shot.jpg"
+    make_photo(shot, color=(10, 160, 90))
+    data = shot.read_bytes()
+
+    # Off until turned on on the PC.
+    assert ask(srv, "GET", "/api/phone/me", key=key)[1]["upload"] is False
+    assert send(srv, key, "IMG_0001.JPG", data)[0] == 403
+    st = call(srv, "POST", "/api/phone/settings", {"upload": True})[1]
+    assert st["upload"]["on"] and st["upload"]["root"] and st["upload"]["path"].endswith("Phone uploads")
+    assert ask(srv, "GET", "/api/phone/me", key=key)[1]["upload"] is True
+
+    srv.UPLOAD_SCAN_DELAY_S = 0.1
+    status, r = send(srv, key, "IMG_0001.JPG", data, mtime_ms=1714566645000)
+    assert status == 200 and r == {"status": "saved", "name": "IMG_0001.JPG"}
+    saved = srv.lib / "Phone uploads" / "Anna’s iPhone" / "IMG_0001.JPG"
+    assert saved.read_bytes() == data and int(saved.stat().st_mtime) == 1714566645
+    assert not [p for p in saved.parent.iterdir() if p.name.startswith(".")]     # no half-written file left
+
+    # The folder is scanned a moment later; the photo is in the library, also on the phone.
+    time.sleep(0.5)
+    wait_idle(srv.indexer)
+    items = ask(srv, "GET", "/api/media?limit=50", key=key)[1]["items"]
+    assert len(items) == 2, items                                                # the fixture's photo and the upload
+
+    # The same photo again (another name, too) is not saved twice; a different one with a taken name is.
+    assert send(srv, key, "IMG_0001 copy.JPG", data)[1]["status"] == "known"
+    other = tmp_path / "other.jpg"
+    make_photo(other, color=(90, 10, 200))
+    assert send(srv, key, "IMG_0001.JPG", other.read_bytes())[1] == {"status": "saved", "name": "IMG_0001 (2).JPG"}
+    assert saved.read_bytes() == data                                            # never overwritten
+
+    # Only photos and videos, only a name (no way out of the folder).
+    assert send(srv, key, "notes.txt", b"hello")[0] == 415
+    status, r = send(srv, key, "../../../evil.heic", b"\0\0\0\x18ftypheic" + b"x" * 100)
+    assert status == 200 and r["name"] == "evil.heic"
+    assert (srv.lib / "Phone uploads" / "Anna’s iPhone" / "evil.heic").exists()
+
+    # The folder chosen must be in the library.
+    assert call(srv, "POST", "/api/phone/settings", {"upload_root": 999})[0] == 400
+
+
+def test_upload_names_are_safe_everywhere():
+    assert phone.clean_name("a/b\\c:d*?.jpg") == "c_d__.jpg"
+    assert phone.clean_name("CON.jpg") == "_CON.jpg"
+    assert phone.clean_name("  ") == "Phone"
+    assert phone.clean_name("x" * 300 + ".heic").endswith(".heic") and len(phone.clean_name("x" * 300 + ".heic")) <= 150
+
+
+def test_the_phone_page_has_upload_in_german():
+    from test_i18n import UI, _dictionary
+    js = (UI / "m.js").read_text(encoding="utf-8")
+    assert "/api/phone/upload" in js and "xhr.upload.onprogress" in js
+    d = _dictionary()
+    for text in ("Upload to your PC", "Choose photos and videos", "Upload from the phone", "Already there", "Upload done"):
+        assert text in d, text

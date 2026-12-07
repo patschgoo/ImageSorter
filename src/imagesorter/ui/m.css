@@ -228,3 +228,19 @@ body.sheet-open { overflow: hidden; }
 .map-tools { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .map-tools .icon-btn { background: var(--tool-bg); border-radius: 10px; font-size: 20px; min-width: 40px; min-height: 40px; padding: 0; }
 .map-note { position: absolute; left: 8px; bottom: 4px; font-size: 10px; color: var(--faint); }
+
+/* Upload from the phone: a bottom sheet with the two ways to pick, then the files going up */
+.up-pick { display: grid; gap: 10px; margin: 12px 0; }
+.up-pick .btn { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; }
+.up-pick .btn span { font-weight: 400; font-size: 13px; opacity: .85; }
+.up-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin: 12px 0 6px; }
+.up-bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.up-list { list-style: none; margin: 8px 0; padding: 0; max-height: 40vh; overflow-y: auto; font-size: 14px; }
+.up-list li { display: flex; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.up-list li .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.up-list li .st { flex: none; color: var(--muted); }
+.up-list li.bad .st { color: var(--bad); }
+.up-list li.ok .st { color: var(--accent); }
+.up-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.up-actions .btn { flex: 1; }
+.up-tip { font-size: 13px; margin: 6px 0; }

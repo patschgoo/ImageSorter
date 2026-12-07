@@ -350,6 +350,18 @@ class AppServer:
             self.indexer.start(changed)
         return changed
 
+    UPLOAD_SCAN_DELAY_S = 6.0
+
+    def index_uploads_soon(self, root_id: int) -> None:
+        """Scan the upload folder's library folder a few seconds after the last upload of a batch."""
+        with self._phone_lock:
+            timer = getattr(self, "_upload_timer", None)
+            if timer is not None:
+                timer.cancel()
+            self._upload_timer = threading.Timer(self.UPLOAD_SCAN_DELAY_S, lambda: self.indexer.start([root_id]))
+            self._upload_timer.daemon = True
+            self._upload_timer.start()
+
     def _phone_loop(self) -> None:
         while not self._closing.is_set():
             try:
@@ -1789,6 +1801,7 @@ def api_phone(h: _Handler) -> None:
         edit = phone.can_edit(conn)
         https = phone.https_wanted(conn)
         devices = phone.devices(conn)
+        upload = _upload_state(conn)
         synced = phone.synced_roots(conn)
     ts = app.tailscale_status(max_age=5) if not app.phone_host else None
     pairing = app.phone_pairing
@@ -1799,6 +1812,7 @@ def api_phone(h: _Handler) -> None:
         "name_url": f"http://{ts.name}:{port}/" if ts and ts.name and app.phone_httpd and app.phone_tls is None else None,
         "tailscale": ts.as_dict() if ts else {"installed": True, "running": True, "ip": app.phone_host},
         "devices": devices,
+        "upload": upload,
         "synced": synced,
         "pairing": {"code": pairing.code, "expires": pairing.expires} if pairing.code and pairing.expires > time.time()
         else None,
@@ -1815,6 +1829,12 @@ def api_phone_settings(h: _Handler) -> None:
         if "https" in b:
             with transaction(conn):
                 set_setting(conn, "phone_https", "yes" if b["https"] else "no")
+        if "upload" in b or "upload_root" in b:
+            try:
+                phone.set_upload(conn, None if "upload" not in b else bool(b["upload"]),
+                                 int(b["upload_root"]) if b.get("upload_root") is not None else None)
+            except (ValueError, TypeError) as e:
+                raise ApiError(400, str(e) or "Pick a library folder.") from e
         if b.get("https_retry"):
             h.app._tls_checked = 0.0
         if "port" in b:
@@ -1869,9 +1889,56 @@ def phone_me(h: _Handler) -> None:
         smart = h.app.search.ready(conn)
         _, can_ask = ask.spec_and_ready(h.app, conn)
         edit = phone.can_edit(conn) if getattr(h, "device", None) else True     # on a NAS: the whole app anyway
+        upload = phone.can_upload(conn) and phone.upload_root(conn) is not None
     url = h.app.phone_url() if getattr(h, "device", None) else None
     h._json({"https_url": url if url and url.startswith("https:") else None,"device": getattr(h, "device", None) or h.login, "version": __version__, "total": total, "people": named, "with_gps": with_gps,
-             "smart": smart, "ask": can_ask, "edit": edit})
+             "smart": smart, "ask": can_ask, "edit": edit, "upload": upload})
+
+
+def _upload_state(conn) -> dict:
+    root_id = phone.upload_root(conn)
+    folders = [{"id": r["root_id"], "path": phone.root_path(conn, r["root_id"]) or r["added_as"],
+                "online": phone.root_path(conn, r["root_id"]) is not None}
+               for r in conn.execute("SELECT root_id, added_as FROM roots ORDER BY root_id")]
+    base = phone.root_path(conn, root_id) if root_id else None
+    return {"on": phone.can_upload(conn), "root": root_id, "folders": folders,
+            "path": str(Path(base) / phone.UPLOAD_DIR) if base else None}
+
+
+def phone_upload(h: _Handler) -> None:
+    """From a phone: one photo or video as the request's body (?name=…&mtime=<ms>), saved as it is into
+    <library folder>/Phone uploads/<phone>, then that folder is scanned (a few seconds after the last one)."""
+    app = h.app
+    h.close_connection = True       # until the whole file was read: never drain a refused video into memory
+    with app.db() as conn:
+        if not phone.can_upload(conn):
+            raise ApiError(403, "Uploading from the phone is off. Turn it on on the PC: Settings → Phone.")
+        root_id = phone.upload_root(conn)
+        base = phone.root_path(conn, root_id) if root_id else None
+    if base is None:
+        raise ApiError(409, "The library folder for uploads is not connected to the PC right now."
+                       if root_id else "Add a folder to the library on the PC first.")
+    who = (getattr(h, "device", None) or h.login or {}).get("name") or "Phone"
+    folder = str(Path(base) / phone.UPLOAD_DIR / phone.clean_name(who))
+    try:
+        length = int(h.headers.get("Content-Length") or "")
+    except ValueError as e:
+        raise ApiError(411, "The upload has no length.") from e
+    try:
+        mtime = float(h.query.get("mtime") or 0) / 1000 or None
+    except ValueError:
+        mtime = None
+    h._body_read = True
+    with app.db() as conn:
+        try:
+            got = phone.save_upload(conn, folder, h.query.get("name") or "", h.rfile, length, mtime)
+        except phone.UploadError as e:
+            raise ApiError(e.status, str(e)) from e
+    h.close_connection = False
+    if got["status"] == "saved":
+        log.info("phone upload: %s into %s", got["name"], folder)
+        app.index_uploads_soon(root_id)
+    h._json(got)
 
 
 def _phone_may_edit(h: _Handler) -> None:
@@ -2729,6 +2796,7 @@ ROUTES = [
 
 # What a paired phone may do: look, and (if allowed in Settings → Phone) star and use albums.
 PHONE_ROUTES = [
+    ("POST", r"/api/phone/upload", phone_upload),
     ("POST", r"/api/favorite", phone_favorite),
     ("POST", r"/api/albums", phone_album_create),
     ("POST", r"/api/albums/(\d+)", phone_album_change),

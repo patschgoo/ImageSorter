@@ -94,6 +94,12 @@ On a NAS, open `http://<your NAS>:8642/m` instead (the same password).
 
 **Getting new phone photos onto the PC without cables:**
 
+- **Any phone, from the phone page:** turn on Settings → Phone → **Upload from the phone** and
+  choose a library folder. The upload button at the top of the phone page sends photos and videos
+  in full quality (HEIC and HEVC as they are) into `Phone uploads/<phone>` there; photos the
+  library already has are skipped. iPhone: in the photo picker, **Options** → **Current** keeps
+  HEIC. Android: the gallery picker leaves out the location, so pick from **Choose files** →
+  `DCIM/Camera` when the place matters.
 - **Android:** install **Syncthing** on the PC (Settings → Phone → **Install** does it with
   winget) and **Syncthing-Fork** from F-Droid on the phone (the original Android app was
   discontinued), let it copy the camera folder to a folder on the PC and add that folder to

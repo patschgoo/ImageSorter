@@ -5,12 +5,20 @@ PC's Tailscale address only (tailscale.py), never on the home network or the
 internet. It serves a page made for phones (ui/m.html) and a read-only part of
 the app's API: search, the timeline, a photo or video, people and places.
 The only changes a phone can make are stars (favourites) and albums, and only
-while "Phones may star photos and add them to albums" is on (it is by default).
-Nothing on the drives is ever changed from the phone.
+while "Phones may star photos and add them to albums" is on (it is by default),
+and, when turned on, adding new photos and videos (Upload, below). Nothing on the
+drives is ever changed or deleted from the phone.
 
 A phone is paired once: Settings shows a QR code with a one-time code (valid for
 10 minutes); the page trades it for a key of its own, which it keeps. Settings
 lists the paired phones and can remove them. Only a hash of each key is stored.
+
+Upload: with "Upload from the phone" on, a paired phone (iPhone or Android, any
+browser) can send photos and videos from its gallery. They are saved as they are
+(HEIC, HEVC, RAW: no converting) in "Phone uploads/<phone>" inside a library
+folder chosen in Settings, then that folder is scanned. A file the library already
+has (the same content, anywhere) is not saved again. Only new files are written;
+nothing already there is overwritten.
 
 Syncthing: a folder that Syncthing keeps in step with the phone's camera folder
 has a `.stfolder` folder in it. Such folders are checked for new files every few
@@ -22,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import os
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
@@ -34,6 +43,10 @@ PAIR_MINUTES = 10
 MAX_WRONG_CODES = 20        # wrong pairing codes before the current one stops working
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I
 SYNC_CHECK_S = 120          # how often a Syncthing folder is looked at for new files
+UPLOAD_DIR = "Phone uploads"
+MAX_UPLOAD = 32 * 1024 ** 3  # bytes in one file (a long 4K video fits)
+KEEP_FREE = 1024 ** 3       # an upload never fills the drive to the last gigabyte
+BAD_NAME_CHARS = '<>:"/\\|?*'
 
 
 
@@ -59,6 +72,131 @@ def can_edit(conn: sqlite3.Connection) -> bool:
 def set_can_edit(conn: sqlite3.Connection, on: bool) -> None:
     with transaction(conn):
         set_setting(conn, "phone_edit", "yes" if on else "no")
+
+
+def can_upload(conn: sqlite3.Connection) -> bool:
+    """May a paired phone (or a phone logged in to a NAS) add photos and videos?"""
+    return setting_bool(conn, "phone_upload", False)
+
+
+def upload_root(conn: sqlite3.Connection) -> int | None:
+    """The library folder uploads go into (None: the first one)."""
+    value = get_setting(conn, "phone_upload_root") or ""
+    if value.isdigit() and conn.execute("SELECT 1 FROM roots WHERE root_id=?", (int(value),)).fetchone():
+        return int(value)
+    row = conn.execute("SELECT root_id FROM roots ORDER BY root_id LIMIT 1").fetchone()
+    return int(row["root_id"]) if row else None
+
+
+def set_upload(conn: sqlite3.Connection, on: bool | None = None, root_id: int | None = None) -> None:
+    with transaction(conn):
+        if on is not None:
+            set_setting(conn, "phone_upload", "yes" if on else "no")
+        if root_id is not None:
+            if not conn.execute("SELECT 1 FROM roots WHERE root_id=?", (root_id,)).fetchone():
+                raise ValueError("That folder is not in the library.")
+            set_setting(conn, "phone_upload_root", str(root_id))
+
+
+def root_path(conn: sqlite3.Connection, root_id: int) -> str | None:
+    """Where a library folder is now (None while its drive is not connected)."""
+    from imagesorter.paths import join_rel
+
+    r = conn.execute("SELECT r.rel_path, v.last_mount, v.is_online FROM roots r JOIN volumes v USING (volume_id)"
+                     " WHERE r.root_id=?", (root_id,)).fetchone()
+    if r is None or not r["is_online"] or not r["last_mount"]:
+        return None
+    return join_rel(r["last_mount"], r["rel_path"])
+
+
+def clean_name(name: str, fallback: str = "Phone") -> str:
+    """A file or folder name that is safe on Windows, a NAS and macOS: no path, no reserved characters."""
+    name = (name or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join("_" if c in BAD_NAME_CHARS or ord(c) < 32 else c for c in name)
+    name = " ".join(name.split()).strip(" .")
+    stem, dot, ext = name.rpartition(".")
+    if dot and stem.upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))}:
+        name = f"_{name}"
+    if len(name) > 150:
+        stem, dot, ext = name.rpartition(".")
+        name = (stem[:140] + dot + ext[:9]) if dot else name[:150]
+    return name or fallback
+
+
+class UploadError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def save_upload(conn: sqlite3.Connection, folder: str, name: str, stream, length: int,
+                mtime: float | None = None) -> dict:
+    """Write one file from a phone into folder (made if needed). Returns {"status": "saved" | "known", "name"}.
+
+    The file is written under a temporary name first and only renamed once it is complete, so a
+    half-sent file (the phone locked, the connection dropped) is never taken into the library.
+    "known": the library already has this photo or video (the same content), so it is not kept twice."""
+    from imagesorter import content_id as cid
+    from imagesorter.mediatypes import kind_of
+    from imagesorter.paths import long_path
+
+    name = clean_name(name, "")
+    if not name or kind_of(name) is None:
+        raise UploadError(415, f"Only photos and videos can be uploaded ({name or 'no name'}).")
+    if length <= 0:
+        raise UploadError(400, f"{name} is empty.")
+    if length > MAX_UPLOAD:
+        raise UploadError(413, f"{name} is too big (over {MAX_UPLOAD // 1024 ** 3} GB).")
+    target = Path(long_path(folder))
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        free = shutil.disk_usage(target).free
+    except OSError as e:
+        raise UploadError(507 if e.errno == 28 else 403, f"Cannot write to {folder}: {e.strerror or e}") from e
+    if free - length < KEEP_FREE:
+        raise UploadError(507, f"The drive of {folder} is almost full.")
+    part = target / f".{secrets.token_hex(6)}.upload"
+    left = length
+    try:
+        with open(part, "wb") as f:
+            while left > 0:
+                chunk = stream.read(min(1024 * 1024, left))
+                if not chunk:
+                    break
+                f.write(chunk)
+                left -= len(chunk)
+        if left:
+            raise UploadError(400, f"{name} did not arrive completely.")
+        if mtime and 0 < mtime < time.time() + 86400:
+            os.utime(part, (mtime, mtime))
+        content = cid.content_id(part)
+        known = conn.execute("SELECT name FROM files WHERE content_id=? AND status='present' LIMIT 1",
+                             (content,)).fetchone()
+        if known is not None:
+            part.unlink()
+            return {"status": "known", "name": name, "as": known["name"]}
+        stem, ext = os.path.splitext(name)
+        final, n = target / name, 2
+        while True:
+            try:
+                os.link(part, final)      # never replaces a file that is there
+                break
+            except FileExistsError:
+                final, n = target / f"{stem} ({n}){ext}", n + 1
+            except OSError:               # no hard links here (FAT, some NAS shares): an exclusive rename
+                if final.exists():
+                    final, n = target / f"{stem} ({n}){ext}", n + 1
+                    continue
+                os.replace(part, final)
+                break
+        return {"status": "saved", "name": final.name}
+    except OSError as e:
+        raise UploadError(507 if e.errno == 28 else 500, f"Could not save {name}: {e.strerror or e}") from e
+    finally:
+        try:
+            part.unlink()
+        except OSError:
+            pass
 
 
 def https_wanted(conn: sqlite3.Connection) -> bool:
