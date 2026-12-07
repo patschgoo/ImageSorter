@@ -51,7 +51,8 @@ fun deviceName(context: android.content.Context): String =
 
 /** First start: pair with the PC by its QR code (Settings → Phone there), or by typing its address and code. */
 @Composable
-fun PairScreen(onPaired: () -> Unit) {
+fun PairScreen(onPaired: () -> Unit, onBack: (() -> Unit)? = null) {
+    androidx.activity.compose.BackHandler(enabled = onBack != null) { onBack?.invoke() }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }

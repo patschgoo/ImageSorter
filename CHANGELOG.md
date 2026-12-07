@@ -4,6 +4,26 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Android app without a PC:** on first start, choose **On this phone** to sort the photos and
+  videos on the phone itself, no PC needed. **Library** shows them by day and month, with Photos,
+  Videos and Starred, the kinds (Camera, Screenshots, WhatsApp, Downloads) and search by date, place
+  or folder. A photo shows its date, place (tap for the map), size and albums, with Star, Album,
+  Share and Delete. **Places** lists where the photos were taken, **Albums** keeps your own albums,
+  and **Clean up** finds old screenshots, exact copies and large videos. Stars and albums stay on
+  the phone. Nothing is deleted without Android asking, and from Android 11 on it goes to the trash
+  for 30 days
+- With a PC connected, the switch at the top flips between **This phone** and the **PC**'s whole
+  library, a green check marks what the backup already sent to the PC, and **Clean up → Already on
+  your PC → Free up space** removes only those phone copies. A photo not on the PC yet has **Send to
+  PC**. You can start on the phone and connect a PC later in Settings
+- **App updates:** Settings in the app (the gear at the top) shows the version and has **Check for
+  updates**; **Update by itself** (on by default) looks twice a day on Wi-Fi and installs a new
+  version. Android asks once to allow it, and from Android 12 on later updates go through without
+  asking again
+- The Android app is now also in French, Spanish, Italian and Dutch
+
 ## 0.10.0
 
 A globe of your photos with pins for places you want to go, the calendar in fullscreen, and an
@@ -16,8 +36,7 @@ Android app that backs up the phone's photos to the PC.
   It reaches the PC through Tailscale, at home and away. Photos the PC already has are skipped
   before anything is sent, files go in full quality with their GPS position, and a dropped
   connection goes on where it stopped. **Share → Send to PC** from any app, into an album if you
-  like. Pair it with the same QR code as the phone page. In English, German, French, Spanish,
-  Italian and Dutch, like ImageSorter on the PC
+  like. Pair it with the same QR code as the phone page. In English and German
 - Settings → Phone lists which phones use the app, whether their backup is on, and when the last
   photo arrived. iPhones keep using the phone page
 - **Calendar in fullscreen:** the new button at the top right of the calendar (or F while it is

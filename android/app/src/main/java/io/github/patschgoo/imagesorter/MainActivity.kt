@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,42 +48,83 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    /** A screen asked for from outside (a notification): "backup" or "settings". */
+    private val asked = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Backup.channel(this)
-        val openBackup = intent?.getBooleanExtra(EXTRA_BACKUP, false) == true
-        setContent { IsTheme { AppRoot(openBackup) } }
+        AppUpdate.channel(this)
+        asked.value = screenOf(intent)
+        setContent { IsTheme { AppRoot(asked) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        screenOf(intent)?.let { asked.value = it }
+    }
+
+    private fun screenOf(intent: Intent?): String? = when {
+        intent?.getBooleanExtra(EXTRA_BACKUP, false) == true -> "backup"
+        intent?.getBooleanExtra(EXTRA_SETTINGS, false) == true -> "settings"
+        else -> null
     }
 
     companion object {
         const val EXTRA_BACKUP = "backup"
+        const val EXTRA_SETTINGS = "settings"
     }
 }
 
 @Composable
-fun AppRoot(openBackup: Boolean) {
+fun AppRoot(asked: MutableState<String?>) {
     val ctx = LocalContext.current
     val store = remember { Store(ctx) }
     var paired by remember { mutableStateOf(store.paired) }
-    var showBackup by rememberSaveable { mutableStateOf(openBackup) }
+    var mode by remember { mutableStateOf(store.mode) }
+    var view by remember { mutableStateOf(store.view) }
+    var overlay by rememberSaveable { mutableStateOf<String?>(null) }
+    var immersive by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { update = withContext(Dispatchers.IO) { Updates.check(ctx) } }
+    LaunchedEffect(Unit) {
+        AppUpdate.schedule(ctx)
+        update = withContext(Dispatchers.IO) { Updates.check(ctx) }
+    }
+    LaunchedEffect(asked.value) { asked.value?.let { overlay = it; asked.value = null } }
 
+    fun show(v: String) { view = v; store.view = v }
     val unpair = {
         store.forget()
         Sent(ctx).apply { clear(); close() }
         Backup.apply(ctx)
-        showBackup = false
+        overlay = null
         paired = false
+        show("phone")
     }
     Column(Modifier.fillMaxSize().background(C.bg).safeDrawingPadding()) {
-        update?.let { v -> UpdateBanner(v) { Net.open(ctx, Updates.APK) } }
+        if (!immersive) update?.let { v -> UpdateBanner(v) { AppUpdate.checkNow(ctx); overlay = "settings" } }
         Box(Modifier.weight(1f)) {
-            if (!paired) {
-                PairScreen(onPaired = { paired = true; showBackup = true })
+            if (mode == null) {
+                StartScreen(onPhone = { store.mode = "phone"; mode = "phone"; show("phone") },
+                    onPc = { store.mode = "pc"; mode = "pc"; show("pc") })
             } else {
-                WebPane(store, onBackup = { showBackup = true }, onUnpaired = unpair, active = !showBackup)
-                if (showBackup) BackupScreen(onClose = { showBackup = false }, onUnpair = unpair)
+                Column(Modifier.fillMaxSize()) {
+                    if (!immersive) TopSwitch(view, onView = { show(it) }, onSettings = { overlay = "settings" })
+                    Box(Modifier.weight(1f)) {
+                        if (view == "pc") {
+                            if (!paired) PairScreen(onPaired = { paired = true; overlay = "backup" }, onBack = { show("phone") })
+                            else WebPane(store, onBackup = { overlay = "backup" }, onUnpaired = unpair, active = overlay == null)
+                        } else {
+                            PhoneApp(paired, active = overlay == null, onImmersive = { immersive = it })
+                        }
+                    }
+                }
+            }
+            when (overlay) {
+                "backup" -> if (paired) BackupScreen(onClose = { overlay = null }, onUnpair = unpair) else LaunchedEffect(Unit) { overlay = null }
+                "settings" -> SettingsScreen(paired, onClose = { overlay = null }, onBackup = { overlay = "backup" },
+                    onConnect = { overlay = null; show("pc") }, onUnpair = unpair)
             }
         }
     }

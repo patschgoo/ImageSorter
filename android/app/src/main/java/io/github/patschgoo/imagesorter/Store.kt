@@ -59,6 +59,26 @@ class Store(context: Context) {
         get() = p.getString("update_version", null)
         set(v) = p.edit().putString("update_version", v).apply()
 
+    /** How the app was set up on first start: "phone" (this phone's photos) or "pc"; null before the choice. */
+    var mode: String?
+        get() = p.getString("mode", null) ?: if (paired) "pc" else null
+        set(v) = p.edit().putString("mode", v).apply()
+    /** What the app shows: "phone" or "pc". */
+    var view: String
+        get() = p.getString("view", null) ?: mode ?: "phone"
+        set(v) = p.edit().putString("view", v).apply()
+
+    /** Look for app updates twice a day and install them. */
+    var autoUpdate: Boolean
+        get() = p.getBoolean("auto_update", true)
+        set(v) = p.edit().putBoolean("auto_update", v).apply()
+    var updateState: String
+        get() = p.getString("update_state", null) ?: "idle"
+        set(v) = p.edit().putString("update_state", v).apply()
+    var updateError: String?
+        get() = p.getString("update_error", null)
+        set(v) = p.edit().putString("update_error", v).apply()
+
     fun api(): Api? = if (paired) Api(base!!, key) else null
 
     fun forget() {
