@@ -41,6 +41,37 @@ Milestone 7: your library on your phone. And asking questions without the intern
   on. Answered by the model on your PC, so nothing leaves it; slower and less sharp than Claude.
   Works on the phone too
 
+**Keeping and tidying your library**
+
+- **Favourites and albums.** A star and **Add to album…** in the viewer; **Select** above the
+  library picks many photos at once (Shift-click for everything in between). **Albums** on the
+  left lists them, and the phone has an Albums tab. Albums remember photos by their content, so
+  moving or renaming files does not break them; deleting an album never deletes photos
+- **Copy out** everything shown (after a search, filters, a day, a person, a place or an album),
+  or only what you selected, to a folder: sorted by date, by place or all in one. Copying again
+  adds only what is new. On a NAS it downloads as a zip
+- **Clean up** finds series (bursts and the same shot taken several times), photos that look the
+  same (a smaller copy from a messenger, saved again) and the very same file in several places,
+  and marks the best one: the sharpest and best lit, or the biggest. Nothing is deleted there;
+  open the folder and decide, favourite the best or put the others in an album
+- **Help** inside the app: every screen explained, with a box to find a topic
+
+**Running and updating**
+
+- **Update now** (Settings → About, installed app): downloads the new setup, checks it, installs
+  it and opens ImageSorter again. **Check once a week** shows a note when there is a new version
+  (off at first)
+- **Start with Windows** (Settings → Starting and running; off at first): ImageSorter starts in
+  the tray when you sign in, finds new files and serves the phone page without a window. Closing
+  the window keeps it in the tray
+- **Look for new files every hour** while ImageSorter runs (a switch, on at first)
+- **Backup of your work** (Settings): one small file with people's names and faces you sorted,
+  places you set, favourites, albums and settings; **Restore** adds it to any library, also on a
+  new PC or the NAS. A copy is saved next to the index every week (the newest five are kept)
+- **Move…** the index to another folder or drive (Settings → Your library index): copied, checked,
+  started again from there, then the old copy is deleted
+- The calendar's first tab is called **Month**
+
 **Smaller improvements**
 
 - Descriptions and tags in German: Settings → What happens in videos → Language

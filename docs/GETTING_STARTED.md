@@ -21,9 +21,12 @@ To run ImageSorter on a NAS instead, and use it from any browser at home, see [N
    alone (to `%LOCALAPPDATA%\Programs\ImageSorter`), with an entry in the Start menu and, if you
    tick it, an icon on the desktop.
 
-**Updates.** Settings → About → **Check for updates** asks GitHub whether there is a newer version
-(ImageSorter never checks on its own). Download the new setup and open it: it replaces the app and
-keeps your index, the people you named and the downloaded models.
+**Updates.** Settings → About → **Check for updates** asks GitHub whether there is a newer version.
+With the installed app, **Update now** downloads the new setup, checks it against the release,
+closes ImageSorter, installs the update and opens ImageSorter again, in about a minute. Your index,
+the people you named, albums and the downloaded models are kept. **Check once a week** (Settings →
+About; off at first) asks GitHub once a week and shows a note when there is a new version; nothing
+is installed without your click. The zip (below) cannot update itself: download the new zip.
 
 **Uninstall** from Windows Settings → Apps. It asks whether to delete your index, previews and
 models too (`%LOCALAPPDATA%\ImageSorter`); the answer is No unless you choose Yes. Your photos and
@@ -279,8 +282,30 @@ the file. Keys: ← and → for previous and next, Esc to close.
 *Ask Claude*, that is the only time anything about a photo leaves your PC, and only when you click it. The map on the Places
 screen is drawn by the app itself, without the internet.
 
+**Favourites and albums.** In the viewer, **Add to Favourites** gives a photo a star and **Add to
+album…** puts it in an album (or makes a new one). To do this for many at once, click **Select**
+above the library, click the photos and videos (Shift-click picks everything in between) and use
+the bar at the bottom. **Albums** on the left lists Favourites and your albums; open one to see it
+like the library. An album remembers its photos by their content, so moving or renaming files does
+not break it, and deleting an album never deletes photos.
+
+**Copy out.** **Copy all …** above the library copies everything it shows now (after your search,
+filters, a day, a person, a place or an album) into a folder you choose; with **Select** only what
+you picked. Choose how the copies are sorted: **By date** (`2024\2024-08-14\…`), **By place**
+(`Spain\Palma\…`) or **All in one folder**. The originals are copied as they are. Copying again only
+adds what is new; files on a drive that is not connected are left out and counted.
+
+**Clean up.** Finds **Series** (bursts and the same shot taken several times, from the same camera,
+a few seconds apart), photos that **Look the same** (a smaller copy from WhatsApp, a photo saved
+again) and **Copies** (the very same file in more than one place). The best one is marked: the
+sharpest and best lit of a series, the biggest of the look-alikes. Nothing is deleted there; click a
+photo to see it large, **Show in folder** to decide in Explorer, **Favourite the best**, or put the
+others in an album to look at later.
+
 **Folders** lists your folders, how many files each has, and whether its drive is connected.
 Removing a folder only removes it from ImageSorter; your files are not touched.
+
+**Help** on the left explains every screen, with a box to find a topic.
 
 **Settings:** skip folders with a `.nomedia` file (app caches, WhatsApp "Private"), skip
 OneDrive/Dropbox files that are only in the cloud (on by default, so nothing gets downloaded),
@@ -291,6 +316,27 @@ where ExifTool is, and smart search:
   keeps the old results until the new ones are ready; **Remove** frees the space.
 - **Use the graphics card** (on by default) uses any DirectX 12 card: NVIDIA, AMD or Intel. Turn
   it off if games or video editing need the card while ImageSorter indexes.
+
+**Look for new files every hour** (on by default): while ImageSorter is open, your folders are
+checked once an hour, and at every start.
+
+**Start with Windows** (Settings → Starting and running; off by default): ImageSorter starts when
+you sign in, without a window, as an icon in the notification area (the tray). New files are found
+every hour, new phone photos arrive and the phone page works without opening ImageSorter. Closing
+the window then keeps it in the tray; click the icon to open it, or **Quit ImageSorter** in its
+menu to close it. Turning the setting off (or uninstalling) removes it from the start-up apps.
+
+**Backup of your work** (Settings): **Save** writes one small file with the names of people (and
+which faces you put with whom), places you set by hand, favourites, albums and settings: what
+ImageSorter cannot work out again by itself. Keep it on another drive or in the cloud. **Restore**
+adds such a file to a library, also a new one or one on another PC; faces that are not found yet are
+put in place as soon as ImageSorter finds them. A copy is also saved next to the index every week
+(`backups`, the newest five).
+
+**Your library index → Move…** moves the index, previews and models to another folder or drive
+(for example a bigger SSD). ImageSorter copies everything, starts again from there and then deletes
+the old copy. Use a drive that is always connected: while it is not, ImageSorter says so at the
+start instead of opening.
 
 ## 3. Good to know
 
@@ -307,9 +353,9 @@ where ExifTool is, and smart search:
   plus the model in `models`. To start over, close the app and delete that folder.
 - **Smart search and face model downloads** come from Hugging Face (huggingface.co), once. Nothing about your
   photos is sent anywhere: the pictures and your searches are processed on this PC.
-- **Index on another drive** (for example a fast SSD): set the environment variable
-  `IMAGESORTER_HOME` to a folder there, or start the app with
-  `ImageSorter.exe --data-dir "E:\ImageSorterIndex"` (you can put that in a shortcut's target).
+- **Index on another drive** (for example a fast SSD): Settings → Your library index → **Move…**.
+  For experts: the environment variable `IMAGESORTER_HOME`, or
+  `ImageSorter.exe --data-dir "E:\ImageSorterIndex"`, start it from any folder instead.
 - **Something went wrong?** The log is in `%LOCALAPPDATA%\ImageSorter\logs\app.log`. Send it over
   along with what you did.
 

@@ -9,10 +9,108 @@ Docker, and be used from any browser: [docs/NAS.md](docs/NAS.md).
 It is meant to work for anyone's library, including the photos and videos that arrive through
 WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
 
-- Try it: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md); on a NAS: [docs/NAS.md](docs/NAS.md)
+- Install: [below](#install), per device; using it: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md); on a NAS: [docs/NAS.md](docs/NAS.md)
 - Research, component choices and build plan: [docs/RESEARCH.md](docs/RESEARCH.md)
 - Feature map (what is built, what comes next): https://claude.ai/artifact/W6PYxkQqXWZkRTiV7pyeJo
 - Screen by screen (screenshots of the app in use): https://claude.ai/artifact/Ex9hTPaVeS2A9EG7jVYL31
+
+## Install
+
+Pick the line that fits your device. Everything ImageSorter needs (ExifTool, FFmpeg, the list of
+towns) comes with it; the AI models are downloaded once, inside the app, when you turn a feature on.
+
+| Device | What to install | Guide |
+|---|---|---|
+| Windows 10 or 11 PC or laptop | `ImageSorter-<version>-setup.exe` | below |
+| Windows PC, photos on a NAS | the same setup on the PC; nothing on the NAS | below |
+| NAS (Synology, QNAP, TrueNAS, Unraid, any Docker) | the Docker container | [docs/NAS.md](docs/NAS.md) |
+| Android phone or iPhone | nothing to install: a page in the browser | below |
+| Linux or macOS | from the source code (for the technically minded) | below |
+
+### Windows PC or laptop
+
+1. Open the [newest release](https://github.com/patschgoo/ImageSorter/releases/latest) and
+   download **ImageSorter-&lt;version&gt;-setup.exe**.
+2. Open it. Windows may say it protected your PC, because the app is not signed yet: click
+   **More info**, then **Run anyway**.
+3. No administrator rights are needed: it installs for you alone and appears in the Start menu.
+4. Open ImageSorter, click **Add folder** and choose the folders with your photos and videos.
+
+Needs 64-bit Windows 10 (1903 or newer) or Windows 11. The index needs about 25 KB of previews
+per photo or video (250 MB per 10,000), plus 0.5 to 3 GB for the AI models you turn on. A graphics
+card with DirectX 12 (NVIDIA, AMD or Intel) makes the AI features faster; without one they run on
+the processor.
+
+- **Updates:** Settings → About → **Check for updates**, then **Update now**: one click, your index
+  and everything you did are kept. **Check once a week** is a switch there (off at first).
+- **Start with Windows** (Settings → Starting and running, off at first): ImageSorter waits in
+  the tray and picks up new photos by itself.
+- **Without installing:** the release also has `ImageSorter-<version>-windows-x64.zip`. Unpack it to a
+  folder that stays put and open `ImageSorter.exe` (this one updates by downloading the new zip).
+- **Uninstall:** Windows Settings → Apps. Your photos are never touched; it asks whether to delete
+  the index too.
+
+More in [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
+
+### Windows PC with the photos on a NAS
+
+Install ImageSorter on the PC as above. Make sure Explorer can open the share (for example
+`\\nas\photos`, with *Remember my credentials* ticked), then **Add folder** and pick the share
+or its mapped drive. The index and the AI stay on the PC, which is usually much faster than a NAS;
+the photos stay where they are. Details: [docs/NAS.md](docs/NAS.md), last section.
+
+### NAS in Docker
+
+ImageSorter runs on the NAS itself and is used from any browser at home, also when the PC is off.
+It needs Docker; 8 GB of memory is comfortable with the AI features on. NAS models with Intel or
+AMD processors and 64-bit ARM ones work. The AI is much slower on a NAS than on a PC.
+
+- **Synology** (DSM 7.2 or newer): Container Manager → Project → Create, with this repository's
+  `docker-compose.yml`
+- **QNAP:** Container Station → Applications → Create, paste `docker-compose.yml`
+- **TrueNAS SCALE:** Apps → Install via YAML
+- **Unraid, OpenMediaVault or any Linux with Docker:** `docker compose up -d --build` in the folder with the files
+
+Then open `http://<your NAS>:8642` and set a password with the set-up code from the container's
+log. Step by step, with the paths to change: [docs/NAS.md](docs/NAS.md).
+
+### Phone (Android or iPhone)
+
+There is no app to install: the phone uses a page in its browser, served by ImageSorter on your PC
+(or NAS). It can search, scroll the timeline, play videos and open albums; it changes nothing.
+
+1. Install **Tailscale** (free) on the PC and on the phone, signed in with the same account. It
+   connects only your own devices, at home and away.
+2. In ImageSorter: Settings → **Phone** → turn it on and scan the QR code with the phone.
+3. In the phone's browser: **Add to Home screen** (Chrome: ⋮ menu; Safari: the Share button), so
+   it opens like an app.
+
+On a NAS, open `http://<your NAS>:8642/m` instead (the same password).
+
+**Getting new phone photos onto the PC without cables:**
+
+- **Android:** install **Syncthing** (from F-Droid or Google Play) on the phone and on the PC, let
+  it copy the camera folder to a folder on the PC and add that folder to ImageSorter. It is checked
+  every 2 minutes. Settings → Phone explains the steps.
+- **iPhone:** there is no official Syncthing for iOS. Use **iCloud for Windows** (Photos, with
+  *Download originals*) and add its iCloud Photos folder, or import with the cable (Windows Photos
+  app → Import) into a folder that ImageSorter watches.
+
+### Linux or macOS, from source
+
+There is no ready package. With [uv](https://docs.astral.sh/uv/), Python 3.11 or newer,
+ExifTool and FFmpeg installed (`apt install libimage-exiftool-perl ffmpeg`, or
+`brew install exiftool ffmpeg`):
+
+```sh
+git clone https://github.com/patschgoo/ImageSorter && cd ImageSorter
+uv run imagesorter-app --browser     # the app, in your web browser
+uv run imagesorter-server --data-dir ~/imagesorter-data --folders ~/Pictures   # NAS-style, with a password
+```
+
+Everything works except text in pictures (it uses the OCR built into Windows) and the graphics card
+(DirectML is Windows only; the AI runs on the processor). Start with Windows, the tray and the
+installer are Windows only too.
 
 ## Status
 
@@ -127,6 +225,20 @@ Under it, **milestone 1 (skeleton)**:
 - **Blur faces of people without a name** in pictures sent to Claude (on with *Pictures*)
 - **Keep video frames on this PC** (an option): Claude can look at videos on an unplugged USB
   drive too, for about 0.2 MB per minute of video
+
+**Keeping and tidying the library** (0.6.0):
+
+- **Favourites and albums**, also for many photos at once (**Select**), and on the phone. Albums
+  remember photos by their content, so moving or renaming files does not break them
+- **Copy out** what you see (after a search, a day, a person, a place or an album) to a folder,
+  sorted by date, by place or all in one; on a NAS as a zip
+- **Clean up**: bursts and series of almost the same shot, photos that look the same (a smaller
+  WhatsApp copy) and the same file in several places, with the best one marked. Nothing is deleted
+- **Update now** in one click, and an optional weekly check (off at first)
+- **Start with Windows** in the tray (off at first) and a look for new files every hour
+- **Backup of your work** (names, places you set, albums, settings) in one small file, saved weekly
+  too, and **Move…** the index to another drive
+- **Help** inside the app, screen by screen
 
 Next: a GPS log for cameras without GPS, and measuring all of this on a graphics card (see
 [docs/RESEARCH.md](docs/RESEARCH.md), section 10).

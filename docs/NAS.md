@@ -20,7 +20,9 @@ and on ARM models with a 64-bit processor.
 | Text in pictures (receipts, screenshots) | No (needs Windows) | Yes |
 | Good when | Several people or devices use it; the PC is often off | One main PC; you want the AI to be quick |
 
-An index made by one cannot be moved to the other yet, so pick one to start with. For the second way, see [A Windows PC with the photos on a NAS](#a-windows-pc-with-the-photos-on-a-nas)
+An index made by one cannot be moved to the other yet, so pick one to start with. What you did
+yourself (names of people, places set by hand, favourites, albums) can be: Settings → Backup of
+your work → Save on one, Restore on the other. For the second way, see [A Windows PC with the photos on a NAS](#a-windows-pc-with-the-photos-on-a-nas)
 at the end of this page.
 
 ## What you need
@@ -148,7 +150,9 @@ the proxy passes on `X-Forwarded-Proto` (Synology's does).
 
 ## Updating
 
-Get the new files (`git pull`) and start it again with `docker compose up -d --build`. The index
+Settings → About → **Check for updates** (or **Check once a week**) says when there is a new
+version; on a NAS the container is updated, not the app inside it. Get the new files (`git pull`)
+and start it again with `docker compose up -d --build`. The index
 in the data folder is kept and upgraded.
 
 With the ready image (`ghcr.io/patschgoo/imagesorter`), pull the new one instead: on TrueNAS
@@ -161,7 +165,10 @@ can download it without logging in.
 ## Backing up
 
 Everything ImageSorter knows (the index, the names you gave people, your settings) is in the data
-folder. Back it up with your NAS's backup app. The previews and AI models in it can be made again,
+folder. Back it up with your NAS's backup app. Settings → **Backup of your work** also downloads one
+small file with what cannot be worked out again (names of people, places set by hand, favourites,
+albums, settings), and a copy of it is saved in the data folder's `backups` every week. Such a file
+can be restored into ImageSorter on a PC too, and the other way round. The previews and AI models in it can be made again,
 so they can be left out to save space: `thumbs`, `previews`, `frames`, `kept_frames` and `models`.
 
 ## Settings for experts
