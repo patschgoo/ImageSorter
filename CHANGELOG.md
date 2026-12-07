@@ -4,9 +4,7 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## 0.12.0
-
-Travel on the phone, and names you give stay as you wrote them.
+## Unreleased
 
 - **Lighter globe on phones:** phones, small tablets and devices with little memory load a terrain
   picture half the size (1 MB instead of 2.7 MB, a quarter of the graphics memory). The globe looks
@@ -14,6 +12,11 @@ Travel on the phone, and names you give stay as you wrote them.
 - **Places with very big libraries:** photos taken within about 10 m of each other now travel as
   one map point with their count (about 100 m when a library still has more than 60,000 points),
   so Places, the globe and the map stay quick. Counts and "Show all" stay exact
+
+## 0.12.0
+
+Travel on the phone, and names you give stay as you wrote them.
+
 - **Travel on the phone page:** a fifth tab at the bottom, between Places and Albums. Your trips
   by year with their photos, a chip for day trips, and **Home: …** to pick your home town (when
   the phone may change things). Tap a trip to see its photos day by day, with the towns of each
