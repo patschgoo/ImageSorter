@@ -1494,5 +1494,8 @@ window.UI_IT = {
 "ImageSorter took {0}: it has photos on the most days. Trips are the days with photos more than {1} km from home.": "ImageSorter ha scelto {0}: ha foto nel maggior numero di giorni. I viaggi sono i giorni con foto a più di {1} km da casa.",
 "this town": "questa città",
 "No town of that name.": "Nessuna città con questo nome.",
-"Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Viaggi elenca i tuoi viaggi: i giorni con foto a più di 50 km da casa, per anno, con città e paesi, quante foto e quanto lontano. Casa è la città con foto nel maggior numero di giorni; Casa: … in alto la cambia. Fai clic su un viaggio per vederne i giorni nella libreria."
+"Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Viaggi elenca i tuoi viaggi: i giorni con foto a più di 50 km da casa, per anno, con città e paesi, quante foto e quanto lontano. Casa è la città con foto nel maggior numero di giorni; Casa: … in alto la cambia. Fai clic su un viaggio per vederne i giorni nella libreria.",
+"Edited photos": "Foto modificate",
+"Show originals next to their edits": "Mostra gli originali accanto alle modifiche",
+"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Spento: di una foto o un video modificato si vede solo la modifica, con Modificata / Originale nel visualizzatore. Acceso: anche l’originale è nella libreria, come foto a sé (anche nella pagina del telefono)."
 };

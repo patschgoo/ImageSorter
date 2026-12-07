@@ -252,3 +252,11 @@ def test_viewer_and_clean_up_api(server):  # noqa: F811
     assert [(v["id"], v["role"]) for v in d["versions"]] == [(edit, "edited"), (orig, "original")]
     r = call(server, "GET", "/api/cleanup?kind=edited")[1]
     assert r["counts"]["edited"] == 1 and r["groups"][0]["edits"] == [edit] and r["groups"][0]["originals"] == [orig]
+    # Settings → Edited photos: the originals in the library too.
+    assert call(server, "GET", "/api/settings")[1]["show_originals"] is False
+    assert call(server, "POST", "/api/settings", {"key": "show_originals", "value": True})[0] == 200
+    ids = [x["id"] for x in call(server, "GET", "/api/media?limit=50")[1]["items"]]
+    assert edit in ids and orig in ids
+    assert call(server, "GET", "/api/state")[1]["library"]["media"] == len(ids)
+    assert call(server, "POST", "/api/settings", {"key": "show_originals", "value": False})[0] == 200
+    assert orig not in [x["id"] for x in call(server, "GET", "/api/media?limit=50")[1]["items"]]

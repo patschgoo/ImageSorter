@@ -1494,5 +1494,8 @@ window.UI_ES = {
 "ImageSorter took {0}: it has photos on the most days. Trips are the days with photos more than {1} km from home.": "ImageSorter eligió {0}: tiene fotos en más días. Los viajes son los días con fotos a más de {1} km de casa.",
 "this town": "esta ciudad",
 "No town of that name.": "Ninguna ciudad con ese nombre.",
-"Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Viajes muestra tus viajes: los días con fotos a más de 50 km de casa, por año, con las ciudades y los países, cuántas fotos y a qué distancia. Casa es la ciudad con fotos en más días; Casa: … arriba la cambia. Haz clic en un viaje para ver sus días en la biblioteca."
+"Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Viajes muestra tus viajes: los días con fotos a más de 50 km de casa, por año, con las ciudades y los países, cuántas fotos y a qué distancia. Casa es la ciudad con fotos en más días; Casa: … arriba la cambia. Haz clic en un viaje para ver sus días en la biblioteca.",
+"Edited photos": "Fotos editadas",
+"Show originals next to their edits": "Mostrar los originales junto a sus ediciones",
+"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Desactivado: de una foto o vídeo editado solo se muestra la edición, con Editada / Original en el visor. Activado: el original también está en la biblioteca, como una foto aparte (también en la página del móvil)."
 };

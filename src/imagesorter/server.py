@@ -91,7 +91,7 @@ VIDEO_MIME = {".mts": "video/mp2t", ".m2ts": "video/mp2t", ".mkv": "video/x-matr
 # Switches in Settings, with what they are until changed.
 CHOICE_SETTINGS = {"theme": ("system", "light", "dark"), "language": ("auto", "en", "de", "fr", "es", "it", "nl")}   # the first is the default
 BOOL_SETTINGS = {"honor_nomedia": True, "skip_cloud_only": True, "search_gpu": True,
-                 "check_hourly": True, "update_weekly": False}
+                 "check_hourly": True, "update_weekly": False, "show_originals": False}
 HOUR = 3600
 
 
@@ -352,6 +352,14 @@ class AppServer:
         return changed
 
     UPLOAD_SCAN_DELAY_S = 6.0
+    _originals: bool | None = None
+
+    def originals_shown(self) -> bool:
+        """Settings → Library → "Show originals next to their edits" (read once, then kept)."""
+        if self._originals is None:
+            with self.db() as conn:
+                self._originals = setting_bool(conn, "show_originals", BOOL_SETTINGS["show_originals"])
+        return self._originals
 
     def index_uploads_soon(self, root_id: int) -> None:
         """Scan the upload folder's library folder a few seconds after the last upload of a batch."""
@@ -494,6 +502,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _dispatch(self, method: str) -> None:
         url = urlparse(self.path)
         self.query = {k: v[-1] for k, v in parse_qs(url.query).items()}
+        if url.path.startswith("/api/") and "originals" not in self.query and self.app.originals_shown():
+            self.query["originals"] = "1"     # Settings → Library: originals shown next to their edits
         try:
             path = url.path
             if self.app.server is not None:
@@ -713,6 +723,8 @@ class _PhoneHandler(_Handler):
     def _dispatch(self, method: str) -> None:
         url = urlparse(self.path)
         self.query = {k: v[-1] for k, v in parse_qs(url.query).items()}
+        if url.path.startswith("/api/") and "originals" not in self.query and self.app.originals_shown():
+            self.query["originals"] = "1"     # Settings → Library: originals shown next to their edits
         try:
             path = url.path
             if path == "/" or path.startswith("/ui/"):
@@ -746,7 +758,7 @@ def api_state(h: _Handler) -> None:
     app.refresh_volumes_soon()
     with app.db() as conn:
         lib = conn.execute(
-            f"SELECT SUM({library.NOT_STACKED}) AS n, SUM(kind='photo') AS photos, SUM(kind='video') AS videos FROM media m"
+            f"SELECT SUM({'1' if app.originals_shown() else library.NOT_STACKED}) AS n, SUM(kind='photo') AS photos, SUM(kind='video') AS videos FROM media m"
             " WHERE EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.status='present')"
         ).fetchone()
         roots = conn.execute("SELECT COUNT(*) FROM roots").fetchone()[0]
@@ -1218,6 +1230,8 @@ def api_set_setting(h: _Handler) -> None:
             raise ApiError(400, "Unknown setting.")
         with transaction(conn):
             set_setting(conn, key, stored)
+    if key == "show_originals":
+        h.app._originals = None
     if key == "search_gpu":
         ai_runtime.release_all()  # the next picture batch loads the model on the chosen device
     h._json({"ok": True})
@@ -2579,6 +2593,8 @@ def api_drive_bin_delete(h: _Handler) -> None:
 def _query_cids(app: AppServer, conn, q: dict) -> list[str]:
     """Everything a library view shows (its search and filters), in its order, up to copyout.MAX_ITEMS."""
     q = {k: v for k, v in q.items() if isinstance(k, str) and isinstance(v, (str, int, list))}
+    if "originals" not in q and app.originals_shown():
+        q["originals"] = "1"
     text = str(q.get("q") or "").strip()
     if text and app.search.ranks(conn):
         hits, _weak = app.search.find(conn, text, filters=q)

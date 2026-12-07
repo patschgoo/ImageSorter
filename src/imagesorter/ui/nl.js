@@ -1494,5 +1494,8 @@ window.UI_NL = {
 "ImageSorter took {0}: it has photos on the most days. Trips are the days with photos more than {1} km from home.": "ImageSorter nam {0}: daar zijn foto’s op de meeste dagen. Reizen zijn de dagen met foto’s meer dan {1} km van huis.",
 "this town": "deze plaats",
 "No town of that name.": "Geen plaats met die naam.",
-"Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Reizen toont je reizen: de dagen met foto’s meer dan 50 km van huis, per jaar, met de plaatsen en landen, hoeveel foto’s en hoe ver. Thuis is de plaats met foto’s op de meeste dagen; Thuis: … bovenaan verandert het. Klik op een reis om de dagen in de bibliotheek te zien."
+"Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Reizen toont je reizen: de dagen met foto’s meer dan 50 km van huis, per jaar, met de plaatsen en landen, hoeveel foto’s en hoe ver. Thuis is de plaats met foto’s op de meeste dagen; Thuis: … bovenaan verandert het. Klik op een reis om de dagen in de bibliotheek te zien.",
+"Edited photos": "Bewerkte foto’s",
+"Show originals next to their edits": "Originelen naast hun bewerkingen tonen",
+"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Uit: van een bewerkte foto of video wordt alleen de bewerking getoond, met Bewerkt / Origineel in de viewer. Aan: het origineel staat ook in de bibliotheek, als eigen foto (ook op de telefoonpagina)."
 };

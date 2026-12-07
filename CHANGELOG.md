@@ -26,6 +26,9 @@ how to install.
   photos and videos and how far. Click a trip to see its days in the library. Home is the town
   with photos on the most days; **Home: …** sets another. Day trips are hidden until you ask for
   them. Places you pin to visit (with the globe) are listed there too, with your photos from nearby
+- **Originals next to their edits:** Settings → Edited photos → **Show originals next to their
+  edits** puts the originals in the library as photos of their own, on the PC, the NAS and the
+  phone page (off: only the edit, with Edited / Original in the viewer, as before)
 
 ## 0.8.0
 

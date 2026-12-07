@@ -965,6 +965,10 @@ async function renderSettings() {
     toggle("honor_nomedia", "Skip hidden Android folders", "Folders with a .nomedia file (app caches, WhatsApp “Private”) are skipped, like the phone gallery does."),
     toggle("skip_cloud_only", "Skip cloud-only files", "OneDrive and Dropbox files that are not downloaded are skipped, so nothing is downloaded by accident."),
     st.server ? null : toggle("check_hourly", "Look for new files every hour", "While ImageSorter is open (or in the tray), your folders are checked for new and changed files once an hour. They are also checked at every start.")));
+  view.append(h("div", { class: "card" }, h("h2", {}, "Edited photos"),
+    settingSwitch(s, "show_originals", "Show originals next to their edits",
+      "Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).",
+      () => { toast("Saved."); S.items = []; pollSoon(); })));
   if (!st.server) view.append(renderStartCard(s));
   view.append(renderAppearanceCard(s));
   view.append(renderSearchSettings(st, toggle));
