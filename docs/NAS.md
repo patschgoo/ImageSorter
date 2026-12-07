@@ -8,6 +8,20 @@ It runs in Docker (Synology calls it *Container Manager*, QNAP *Container Statio
 TrueNAS and OpenMediaVault have it too). It works on NAS models with an Intel or AMD processor
 and on ARM models with a 64-bit processor.
 
+## Two ways to use a NAS
+
+| | ImageSorter **on the NAS** (this page) | ImageSorter **on your Windows PC**, photos on the NAS |
+|---|---|---|
+| Runs on | The NAS, in Docker | Your PC or laptop (the normal Windows app) |
+| Used from | Any browser at home, and the phone page | That PC; the phone page through it |
+| AI speed | Slow on a NAS processor (days for the first run of a big library) | Fast, above all with a graphics card |
+| Up to date | Always: the NAS checks for new files on its own | When the PC is on |
+| Ask Claude (Claude Desktop) | Not yet | Yes |
+| Good when | Several people or devices use it; the PC is often off | One main PC; you want the AI to be quick |
+
+An index made by one cannot be moved to the other yet, so pick one to start with. For the second way, see [A Windows PC with the photos on a NAS](#a-windows-pc-with-the-photos-on-a-nas)
+at the end of this page.
+
 ## What you need
 
 - A NAS with Docker. Without the AI, ImageSorter uses about 200 MB of memory; each AI model you
@@ -36,9 +50,50 @@ of a large library can take days; after that only new files are done, which is q
    - **Synology:** Container Manager → Project → Create, choose the folder with the files, use
      the existing `docker-compose.yml`, then Next until Done.
    - **QNAP:** Container Station → Applications → Create, paste the `docker-compose.yml`.
+   - **TrueNAS:** see [TrueNAS](#truenas) below.
    - **Anywhere with a terminal:** `docker compose up -d --build` in the folder with the files.
 4. Open `http://<your NAS>:8642/` in a browser, for example `http://diskstation:8642/` or
    `http://192.168.1.20:8642/`.
+
+### TrueNAS
+
+For TrueNAS SCALE 24.10 or newer and TrueNAS Community Edition (25.04 and later), whose apps run
+in Docker. (Not yet tried on a real TrueNAS: tell us how it goes.)
+
+1. **Datasets.** In *Datasets*, make one for the index, for example `apps/imagesorter` on the
+   pool with SSDs if you have one. Your photos are probably in a dataset already, for example
+   `/mnt/tank/photos`. ImageSorter only reads them.
+2. **The image.** TrueNAS's apps cannot build an image themselves, so either:
+   - use the ready one, `ghcr.io/patschgoo/imagesorter:latest`, once it is published (see
+     *Updating*), or
+   - build it once in *System → Shell*:
+     ```
+     cd /mnt/tank/apps && git clone https://github.com/patschgoo/ImageSorter.git
+     cd ImageSorter && sudo docker build -t imagesorter:latest .
+     ```
+3. **The app.** *Apps → Discover Apps → ⋮ → Install via YAML*, name it `imagesorter`, and paste
+   this, with your paths on the left and your time zone:
+   ```yaml
+   services:
+     imagesorter:
+       image: ghcr.io/patschgoo/imagesorter:latest   # or imagesorter:latest if you built it
+       restart: unless-stopped
+       ports:
+         - "8642:8642"
+       volumes:
+         - /mnt/tank/apps/imagesorter:/data
+         - /mnt/tank/photos:/photos/photos:ro
+       environment:
+         TZ: Europe/Berlin
+       security_opt:
+         - no-new-privileges:true
+   ```
+   For more photo datasets add more lines, each under `/photos/…`.
+4. Open `http://<your TrueNAS>:8642/` and go on with *The first time* below. The set-up code is
+   in the app's logs: *Apps → imagesorter → Workloads → the logs icon*.
+
+TrueNAS's own web interface uses ports 80 and 443, so 8642 is free; if another app uses it,
+change only the left number (`"8700:8642"`) and open that port instead.
 
 ### The first time: choose a password
 
@@ -93,6 +148,13 @@ the proxy passes on `X-Forwarded-Proto` (Synology's does).
 Get the new files (`git pull`) and start it again with `docker compose up -d --build`. The index
 in the data folder is kept and upgraded.
 
+With the ready image (`ghcr.io/patschgoo/imagesorter`), pull the new one instead: on TrueNAS
+*Apps → imagesorter → Update* (or Edit → Save, which pulls `latest` again); elsewhere
+`docker compose pull && docker compose up -d`. The image is published from the project's GitHub
+Actions (*Docker image → Run workflow → Publish the image*); the first time, its package has to be
+made public on GitHub (*Packages → imagesorter → Package settings → Change visibility*) so a NAS
+can download it without logging in.
+
 ## Backing up
 
 Everything ImageSorter knows (the index, the names you gave people, your settings) is in the data
@@ -111,3 +173,32 @@ so they can be left out to save space: `thumbs`, `previews`, `frames`, `kept_fra
 
 Without Docker, on any Linux machine with Python 3.11 or newer, ExifTool and FFmpeg:
 `pip install .` and then `imagesorter-server --data-dir ~/imagesorter-data --folders ~/Pictures`.
+
+## A Windows PC with the photos on a NAS
+
+You can also leave ImageSorter on your PC or laptop and only keep the photos on the NAS. Nothing
+has to be installed on the NAS; any NAS that shares folders with Windows (SMB) works, TrueNAS
+included.
+
+1. Make sure Windows can open the share in Explorer, for example `\\truenas\photos`. Let Windows
+   remember the password (tick *Remember my credentials*), so ImageSorter can open it after a
+   restart too.
+2. In ImageSorter choose **Add folder** and pick the share. Either way works:
+   - a **mapped drive** (`P:`; Explorer → This PC → Map network drive, with *Reconnect at
+     sign-in*), or
+   - the **network path** itself: type `\\truenas\photos` into the folder picker's address bar.
+
+   ImageSorter remembers the share by its network path, not by the drive letter, so it is still
+   the same folder if the letter changes, or on a laptop that maps it differently.
+3. The first indexing reads every photo and video once over the network, so it is faster on a
+   cable than on Wi-Fi. After that only new and changed files are read.
+
+Good to know:
+
+- The index stays on the PC (in your user folder), which keeps it fast and safe. Do not move the
+  index itself onto the share.
+- When the NAS is off or the laptop is away from home, the photos on it are shown as *offline*:
+  you can still search and browse them with their previews, but not open the files. Nothing is
+  removed from the index; they are back when the share is.
+- ImageSorter never changes, moves or deletes files on the share.
+- New photos on the share are found when ImageSorter starts and with **Check for new files**.

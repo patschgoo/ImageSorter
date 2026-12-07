@@ -30,6 +30,9 @@ Milestone 7: your library on your phone. And asking questions without the intern
 - Folders are added by clicking through the photo folders mounted into the container (read-only);
   nothing else can be added. Files are downloaded instead of opened
 - For NAS models with Intel or AMD processors and 64-bit ARM ones
+- [docs/NAS.md](docs/NAS.md) compares running ImageSorter on the NAS with running it on a Windows
+  PC that reads the photos from the NAS, and has steps for TrueNAS and for network shares
+  (mapped drives or `\\nas\share` paths)
 
 **Ask on this PC**
 
