@@ -180,6 +180,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .date-btn.on { border-color: var(--accent); color: var(--accent); }
 body.sheet-open { overflow: hidden; }
 .sheet-backdrop { position: fixed; inset: 0; z-index: 15; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; }
+#pick { z-index: 25; }      /* the album sheet opens over the viewer */
 .sheet { width: 100%; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain; background: var(--card);
   border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; padding: 6px 12px max(14px, env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: 10px; }
