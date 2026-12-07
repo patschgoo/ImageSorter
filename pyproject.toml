@@ -3,6 +3,8 @@ name = "imagesorter"
 version = "0.6.0"
 description = "Local, private search for your own photos and videos (Windows first)."
 readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "imageio-ffmpeg>=0.5",

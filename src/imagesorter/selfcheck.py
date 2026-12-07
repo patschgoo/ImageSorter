@@ -220,6 +220,8 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
         _check_text(rep, server, client, snap, frozen)
         _check_places(rep, client)
         _check_claude(rep, client, data_dir)
+        if "video" in made:
+            _check_kept_frames(rep, server, client, timeout)
         _check_phone(rep, server, client)
         if smart:
             _check_smart(rep, server, client, data_dir, timeout, photo["id"] if photo else None)
@@ -394,6 +396,17 @@ def _check_claude(rep: Report, client: _Client, data_dir: Path) -> None:
                                                f"{overview['videos']} videos")
     except Exception as e:  # noqa: BLE001
         rep.add("claude desktop server", False, f"{entry} | {e!r} | {locals().get('r') and r.stderr[-500:]}")
+
+
+def _check_kept_frames(rep: Report, server, client: _Client, timeout: float) -> None:
+    """'Keep video frames': frames of the sample video are kept next to the index, then deleted."""
+    client.post("/api/claude/settings", {"frames": True})
+    _wait_idle(server, timeout)
+    kept = client.get("/api/claude").get("frames_kept", {})
+    rep.add("kept video frames", kept.get("videos", 0) >= 1 and kept.get("bytes", 0) > 1000,
+            f"{kept} {_step_errors(server, 'frames')}")
+    client.post("/api/claude/frames/forget", {})
+    client.post("/api/claude/settings", {"frames": False})
 
 
 def _check_phone(rep: Report, server, client: _Client) -> None:

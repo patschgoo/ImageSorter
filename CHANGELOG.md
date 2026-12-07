@@ -33,6 +33,11 @@ Milestone 7: your library on your phone. And asking questions without the intern
 - Descriptions use what is said in a video (once speech is written down), where it fits what is
   seen; videos described before are described again
 - Pictures sent to Claude blur the faces of everyone you did not name (on at first; needs People)
+- **Keep video frames on this PC** (Settings → Ask Claude; off at first): a frame every 15
+  seconds of each video is kept next to the index, so Claude, and the viewer, can still see a
+  video while its USB drive is unplugged. About 0.2 MB per minute of video; one button deletes
+  them again
+- ImageSorter is now free software under the GNU General Public License, version 3 (GPL-3.0)
 
 ## 0.5.0
 

@@ -43,6 +43,7 @@ from imagesorter.paths import IS_WINDOWS, join_rel, long_path, rel_key
 from imagesorter.scanner import add_root, remove_root
 from imagesorter.search import Search, split_names
 from imagesorter.stages import faces as faces_stage
+from imagesorter.stages import frames as frames_stage
 from imagesorter.stages import ocr as ocr_stage
 from imagesorter.stages import sounds as sounds_stage
 from imagesorter.stages import speech as speech_stage
@@ -799,6 +800,10 @@ def serve_frame(h: _Handler, hexid: str) -> None:
             m = _media_row(conn, hexid)
             primary, _ = h.app.primary_path(conn, m["content_id"])
             ffmpeg = tools.find_ffmpeg(get_setting(conn, "ffmpeg"))
+        if primary is None and m["kind"] == "video":    # drive unplugged: a frame kept on this PC, if any
+            found = frames_stage.nearest(h.app.data_dir, m["content_id"], t)
+            if found is not None:
+                return h._file(str(found[1]), "image/webp", cache="private, max-age=600")
         if primary is None or m["kind"] != "video":
             return serve_thumb(h, hexid)
         save_webp(video_frame(primary, ffmpeg, m["duration_s"], 800, at=t), dest, 400)
@@ -1240,6 +1245,7 @@ def api_claude(h: _Handler) -> None:
         "totals": {"calls": totals[0], "items": totals[1], "pictures": totals[2]},
         "desktop": claude.desktop_state(h.app.data_dir),
         "faces_ready": claude.face_model(h.app.data_dir) is not None,
+        "frames_kept": frames_stage.usage(h.app.data_dir),
         "tools": [{"name": t["name"], "title": t["title"]} for t in claude.TOOLS],
     })
 
@@ -1251,7 +1257,15 @@ def api_claude_settings(h: _Handler) -> None:
             st = claude.save_settings(conn, body)
         except (TypeError, ValueError) as e:
             raise ApiError(400, str(e)) from e
+    if body.get("frames"):
+        h.app.indexer.start()      # keep frames of the videos on drives that are connected now
     h._json(st)
+
+
+def api_claude_frames_forget(h: _Handler) -> None:
+    with h.app.db() as conn:
+        frames_stage.forget(conn, h.app.data_dir)
+    h._json({"ok": True, "frames_kept": frames_stage.usage(h.app.data_dir)})
 
 
 def api_claude_desktop(h: _Handler) -> None:
@@ -1429,6 +1443,7 @@ ROUTES = [
     ("POST", r"/api/claude/desktop", api_claude_desktop),
     ("POST", r"/api/claude/try", api_claude_try),
     ("POST", r"/api/claude/log/clear", api_claude_log_clear),
+    ("POST", r"/api/claude/frames/forget", api_claude_frames_forget),
     ("GET", r"/api/ask", api_ask_state),
     ("POST", r"/api/ask", api_ask),
     ("GET", r"/api/phone", api_phone),

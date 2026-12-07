@@ -166,6 +166,10 @@ so you choose what it may see:
 - **Blur faces of people without a name** (on at first, with *Pictures*): in pictures sent to
   Claude, every face that is not one of the people you named is blurred. It uses the face models
   of **People**, so turn People on first; until then no pictures are sent.
+- **Keep video frames on this PC** (off at first, with *Pictures*): a frame every 15 seconds of
+  each video is kept next to the index, so Claude can look at a video even while its USB drive
+  is unplugged (otherwise it only gets the small preview). About 0.2 MB per minute of video;
+  **Delete kept frames** removes them again.
 - Never: your files themselves, people you hid, and faces you did not name. Claude can only read;
   it cannot change, move or delete anything.
 
@@ -240,7 +244,8 @@ where ExifTool is, and smart search:
 
 - **USB drives:** pictures on an unplugged drive stay in your library, marked as offline. When the
   drive is back, even with another letter (E: becomes F:), it is recognised and nothing is
-  indexed again.
+  indexed again. If you let Claude see pictures, **Keep video frames on this PC** (Settings → Ask
+  Claude) lets it look at videos on an unplugged drive too, for about 0.2 MB per minute of video.
 - **Moving or renaming** files costs nothing: ImageSorter recognises them by their content. The
   same photo in two folders shows once, with both places listed.
 - **WhatsApp and Telegram** remove the date from photos. ImageSorter takes the best date it can

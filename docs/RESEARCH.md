@@ -598,8 +598,8 @@ marching), 6 frames per clip at 448×256, about 800 prompt tokens.
   and Settings lists it. Not built: private albums (there are no albums yet) and a log per chat
   (MCP does not tell the server which chat a call comes from). Blurring faces came in 0.6.0 (10.6).
 - **Pictures** come from the file itself (a video frame through FFmpeg at the requested second, by
-  default the middle), or from the 400-pixel preview when the drive is not connected. There is
-  no frame cache on the SSD yet.
+  default the middle). When the drive is not connected, from the frames kept on the SSD if
+  "Keep video frames" is on (10.6), otherwise from the 400-pixel preview.
 - **Setup:** Settings → Ask Claude → **Add to Claude Desktop** merges an `imagesorter` entry into
   `claude_desktop_config.json` in `%APPDATA%\Claude` and, for the Microsoft Store version, in
   `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude`, after a backup; a broken file
@@ -674,8 +674,14 @@ marching), 6 frames per clip at 448×256, about 800 prompt tokens.
   stored SFace vectors of the named people in that item (kept at cosine 0.45 or more). Without
   the face models nothing is sent. In a test with six astronauts and one named, the five others
   dropped to under a third of their sharpness and the named one kept over 80 %.
-- **Not built, on purpose:** a store of video frames so Claude can look at a video while its USB
-  drive is unplugged (until then, a still from the preview is used).
+- **Kept video frames** (an option, off at first: Settings → Ask Claude): the `frames` step keeps
+  one frame per 15 s of each video (at most 24, in the middle of each stretch) as WebP, 1024
+  pixels on the longest side, quality 80, in `kept_frames/ab/<id>/<milliseconds>.webp` next to the
+  index. While the drive is unplugged, `get_picture` sends the kept frame nearest to the second
+  asked and tells Claude at which seconds frames are kept; the viewer shows them too. Measured
+  on 12 videos: 8–50 KB a frame, about 25 KB on average, so roughly 0.1–0.2 MB per minute of
+  video and at most about 1 MB per video. Turning it off keeps what was stored; a button
+  deletes it.
 
 ---
 

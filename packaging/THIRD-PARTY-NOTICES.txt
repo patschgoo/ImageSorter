@@ -1,3 +1,7 @@
+ImageSorter itself is free software under the GNU General Public License, version 3 or
+(at your option) any later version: see LICENSE.txt. Source code:
+https://github.com/patschgoo/ImageSorter
+
 ImageSorter includes the following third-party software.
 
 ExifTool (folder "exiftool")

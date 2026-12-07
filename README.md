@@ -120,6 +120,8 @@ Under it, **milestone 1 (skeleton)**:
 - **Descriptions in German** (Settings → What happens in videos → Language), and descriptions
   that **use what is said** in a video where it fits what is seen
 - **Blur faces of people without a name** in pictures sent to Claude (on with *Pictures*)
+- **Keep video frames on this PC** (an option): Claude can look at videos on an unplugged USB
+  drive too, for about 0.2 MB per minute of video
 
 Next: a GPS log for cameras without GPS, and measuring all of this on a graphics card (see
 [docs/RESEARCH.md](docs/RESEARCH.md), section 10).
@@ -147,3 +149,14 @@ like `v0.3.0`, or open [windows-app](https://github.com/patschgoo/ImageSorter/ac
 → **Run workflow**, pick the branch and tick **Publish a release**. After the build and its tests
 pass, the release with the setup, the zip and the notes appears on the
 [releases page](https://github.com/patschgoo/ImageSorter/releases).
+
+## Licence
+
+ImageSorter is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text (GPL-3.0-or-later).
+
+The programs and models it ships or downloads keep their own licences: see
+[packaging/THIRD-PARTY-NOTICES.txt](packaging/THIRD-PARTY-NOTICES.txt).

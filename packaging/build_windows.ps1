@@ -69,6 +69,7 @@ if ($ffLine -match "version n?(\d+\.\d+(\.\d+)?)") { $src = "https://ffmpeg.org/
 
 # --- read-me and licence files ---------------------------------------------------
 Copy-Item packaging\README.txt "$app\README.txt"
+Copy-Item LICENSE "$app\LICENSE.txt"
 Copy-Item packaging\THIRD-PARTY-NOTICES.txt "$app\THIRD-PARTY-NOTICES.txt"
 New-Item -ItemType Directory -Force "$app\licenses" | Out-Null
 Copy-Item packaging\licenses\* "$app\licenses\"

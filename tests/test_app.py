@@ -282,3 +282,5 @@ def test_self_check(tmp_path):
     assert report.ok, [s for s in report.steps if s["result"] == "FAILED"]
     assert any(s["step"] == "library" and s["result"] == "ok" for s in report.steps)
     assert any(s["step"] == "phone pairing" and s["result"] == "ok" for s in report.steps)
+    if HAS_FFMPEG:
+        assert any(s["step"] == "kept video frames" and s["result"] == "ok" for s in report.steps)

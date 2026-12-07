@@ -54,13 +54,14 @@ def settings(conn: sqlite3.Connection) -> dict:
         "picture_px": int(size) if size.isdigit() and int(size) in PICTURE_SIZES else 512,
         "paths": setting_bool(conn, "claude_paths", False),
         "blur": setting_bool(conn, "claude_blur", True),
+        "frames": setting_bool(conn, "claude_frames", False),
     }
 
 
 def save_settings(conn: sqlite3.Connection, changes: dict) -> dict:
     with transaction(conn):
         for key, name in (("enabled", "claude"), ("pictures", "claude_pictures"), ("paths", "claude_paths"),
-                          ("blur", "claude_blur")):
+                          ("blur", "claude_blur"), ("frames", "claude_frames")):
             if key in changes:
                 set_setting(conn, name, "yes" if changes[key] else "no")
         if "picture_px" in changes:
@@ -566,6 +567,17 @@ def get_picture(app, conn, st, args) -> Result:
             log.warning("picture for Claude failed: %s", cid, exc_info=True)
             img, at = None, None
     note_text = None
+    if img is None and m["kind"] == "video":
+        from imagesorter.stages import frames
+
+        found = frames.nearest(app.data_dir, cid, float(args["at"]) if args.get("at") is not None else None)
+        if found is not None:
+            at, path = found
+            with Image.open(path) as f:
+                img = f.convert("RGB")
+            times = ", ".join(f"{t:g}" for t, _ in frames.kept(app.data_dir, cid))
+            note_text = (f"The drive is not connected: this is the frame kept on this PC nearest to the time asked "
+                         f"(frames are kept at {times} s)")
     if img is None:
         thumb = thumb_path(app.data_dir, cid)
         if not thumb.is_file():

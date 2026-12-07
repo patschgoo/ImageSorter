@@ -56,6 +56,23 @@ async function fillClaudeCard(card) {
             : "Off: faces are sent as they are.")),
         sw(c.blur, "Blur faces of people without a name", (on) => save({ blur: on }))));
     }
+    const kept = c.frames_kept || { videos: 0, bytes: 0 };
+    if (c.pictures || kept.videos) {
+      const forget = kept.videos ? h("button", { type: "button", class: "btn small", onclick: async () => {
+        const ok = await dialog({ title: "Delete the kept frames?", message: `${plural(kept.videos, "video")}, ${fmtBytes(kept.bytes)}. Your videos are not touched.${c.frames ? " Frames are kept again for videos on drives that are connected, unless you turn this off." : ""}`, okLabel: "Delete" });
+        if (!ok) return;
+        try { await api("POST", "/claude/frames/forget", {}); toast("Kept frames deleted."); } catch (e) { toast(e.message); }
+        fillClaudeCard(card);
+      } }, "Delete kept frames") : null;
+      card.append(h("div", { class: "setting" },
+        h("div", { class: "txt" }, h("strong", {}, "Keep video frames on this PC"),
+          h("span", {}, c.frames
+            ? "Claude can look at a video even while its USB drive is unplugged: a frame every 15 seconds (at most 24 per video) is kept next to the index."
+            : "Off: while a USB drive is unplugged, Claude only gets the small preview of its videos. On keeps a frame every 15 seconds of video on this PC: about 0.2 MB per minute of video, at most about 1 MB per video."),
+          kept.videos ? h("span", { class: "sub" }, `Kept now: frames of ${plural(kept.videos, "video")}, ${fmtBytes(kept.bytes)}.`) : null,
+          forget ? h("div", {}, forget) : null),
+        sw(c.frames, "Keep video frames on this PC", (on) => save({ frames: on }, on ? "Frames are kept for videos on connected drives." : "No more frames are kept; the ones kept stay until you delete them."))));
+    }
     card.append(h("div", { class: "setting" },
       h("div", { class: "txt" }, h("strong", {}, "Folders"),
         h("span", {}, c.paths ? "Claude sees where each file is (the full path)." : "Off: Claude only sees file names, not your folders.")),

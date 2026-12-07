@@ -22,7 +22,7 @@ from imagesorter.scanner import add_root, scan_all
 from imagesorter.server import AppServer
 from imagesorter.stages import understand as us
 
-from conftest import write
+from conftest import HAS_FFMPEG, ffmpeg, write
 
 
 def _people_and_places(c, cid):
@@ -310,3 +310,55 @@ def test_turned_off_after_start(server, tmp_path):
         with transaction(c):
             set_setting(c, "claude", "no")
     assert srv.handle(call)["result"]["isError"]
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="needs FFmpeg")
+def test_kept_frames_while_the_drive_is_unplugged(server, resolver):
+    """With 'Keep video frames' on, Claude (and the viewer) still sees a video whose drive is unplugged."""
+    from test_app import call, wait_idle
+
+    from imagesorter.stages import frames
+
+    assert frames.times_for(40) == [6.7, 20.0, 33.3] and frames.times_for(0) == [0.0]
+    assert len(frames.times_for(3600)) == frames.MAX_FRAMES
+    ffmpeg("-f", "lavfi", "-i", "testsrc=size=320x240:rate=5", "-t", "40", "-c:v", "mpeg4", str(server.lib / "clip.mp4"))
+    jobs.set_stages([frames.STAGE])
+    with server.db() as c:
+        scan_all(c, server.resolver_factory())
+        cid = c.execute("SELECT content_id FROM files WHERE name='clip.mp4'").fetchone()[0]
+        c.execute("UPDATE media SET duration_s=40 WHERE content_id=?", (cid,))
+        with pytest.raises(jobs.StepOff):
+            frames.check(c)                  # off until turned on
+    _on(server, pictures=True, blur=False, picture_px=1024)
+    assert call(server, "GET", "/api/claude")[1]["frames_kept"] == {"videos": 0, "bytes": 0}
+    assert call(server, "POST", "/api/claude/settings", {"frames": True})[1]["frames"]
+    wait_idle(server.indexer)
+    assert [t for t, _ in frames.kept(server.data_dir, cid)] == [6.7, 20.0, 33.3]
+    kept = call(server, "GET", "/api/claude")[1]["frames_kept"]
+    assert kept["videos"] == 1 and kept["bytes"] > 1000
+    with Image.open(frames.kept(server.data_dir, cid)[0][1]) as img:
+        assert img.size == (1024, 768)       # big enough for the biggest picture Claude can get
+
+    resolver.unplug("vol")
+    server.refresh_volumes_soon(force=True)
+    for _ in range(50):
+        with server.db() as c:
+            if not c.execute("SELECT is_online FROM volumes").fetchone()[0]:
+                break
+        time.sleep(0.1)
+    res = _try(server, "get_picture", id=cid, at=19)
+    assert not res["isError"], res
+    assert "kept on this PC" in res["content"][0]["text"] and "6.7, 20, 33.3" in res["content"][0]["text"]
+    assert res["content"][0]["text"].startswith("video ") and "at 20.0 s" in res["content"][0]["text"]
+    img = Image.open(io.BytesIO(base64.b64decode(res["content"][1]["data"])))
+    assert max(img.size) == 1024             # not the small preview
+    hexid = cid.split(":")[1]
+    status, body, headers = call(server, "GET", f"/frame/{hexid}?at=30")    # the viewer, too
+    assert status == 200 and headers.get("Content-Type") == "image/webp"
+
+    # Deleting them (the switch stays as it is) and turning it off.
+    assert call(server, "POST", "/api/claude/frames/forget", {})[1]["frames_kept"]["videos"] == 0
+    assert frames.kept(server.data_dir, cid) == []
+    assert "small preview" in _try(server, "get_picture", id=cid)["content"][0]["text"] or \
+        _try(server, "get_picture", id=cid)["isError"]
+    assert not call(server, "POST", "/api/claude/settings", {"frames": False})[1]["frames"]

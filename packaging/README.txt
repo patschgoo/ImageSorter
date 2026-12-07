@@ -41,3 +41,7 @@ Needs Windows 10 or 11 with Microsoft Edge WebView2 (part of Windows 11;
 on Windows 10 it comes with Microsoft Edge). Included helper programs:
 ExifTool (folder "exiftool") and FFmpeg (folder "ffmpeg", GPL-3.0; see
 ffmpeg\SOURCE.txt). See THIRD-PARTY-NOTICES.txt and the folder "licenses".
+
+ImageSorter is free software under the GNU General Public License,
+version 3 or later (LICENSE.txt), without any warranty. Source code:
+https://github.com/patschgoo/ImageSorter

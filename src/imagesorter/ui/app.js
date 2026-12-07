@@ -850,7 +850,8 @@ function renderAboutCard(st) {
   return h("div", { class: "card" }, h("h2", {}, "About"),
     h("div", { class: "setting" },
       h("div", { class: "txt" }, h("strong", {}, `ImageSorter ${st.version}`),
-        h("span", {}, "Checking asks GitHub for the newest version. ImageSorter never checks on its own.")),
+        h("span", {}, "Checking asks GitHub for the newest version. ImageSorter never checks on its own."),
+        h("span", { class: "sub" }, "Free software under the GNU General Public License, version 3 or later, without any warranty. Source code: github.com/patschgoo/ImageSorter.")),
       btn),
     result);
 }
