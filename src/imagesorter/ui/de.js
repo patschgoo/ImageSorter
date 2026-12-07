@@ -1497,5 +1497,21 @@ window.UI_DE = {
 "Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Reisen zeigt deine Reisen: die Tage mit Fotos mehr als 50 km von zu Hause, nach Jahr, mit Orten und Ländern, wie viele Fotos und wie weit. Zuhause ist der Ort mit Fotos an den meisten Tagen; Zuhause: … oben ändert es. Klick auf eine Reise, um ihre Tage in der Bibliothek zu sehen.",
 "Edited photos": "Bearbeitete Fotos",
 "Show originals next to their edits": "Originale neben ihren Bearbeitungen zeigen",
-"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Aus: Von einem bearbeiteten Foto oder Video wird nur die Bearbeitung gezeigt, mit Bearbeitet / Original in der Ansicht. An: Das Original steht auch in der Bibliothek, als eigenes Foto (auch auf der Handy-Seite)."
+"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Aus: Von einem bearbeiteten Foto oder Video wird nur die Bearbeitung gezeigt, mit Bearbeitet / Original in der Ansicht. An: Das Original steht auch in der Bibliothek, als eigenes Foto (auch auf der Handy-Seite).",
+"Fullscreen (F): more pictures per day": "Vollbild (F): mehr Bilder pro Tag",
+"Fullscreen": "Vollbild",
+"Exit fullscreen": "Vollbild beenden",
+"Calendar": "Kalender",
+"Pictures per day": "Bilder pro Tag",
+"Whole month in library": "Ganzer Monat in der Bibliothek",
+"Whole month": "Ganzer Monat",
+"Show in library": "In der Bibliothek zeigen",
+"Days with pictures": "Tage mit Bildern",
+"Nothing on this day.": "Nichts an diesem Tag.",
+"Click a day to open it. ← → the month before or after with pictures, Esc closes.": "Klicke auf einen Tag, um ihn zu öffnen. ← → der Monat davor oder danach mit Bildern, Esc schließt.",
+"Click a picture to open it. ← → the day before or after with pictures.": "Klicke auf ein Bild, um es zu öffnen. ← → der Tag davor oder danach mit Bildern.",
+"Click a month or a day to open it. ← → change the year, Esc closes.": "Klicke auf einen Monat oder Tag, um ihn zu öffnen. ← → wechselt das Jahr, Esc schließt.",
+"{0} · the first {1}": "{0} · die ersten {1}",
+"Back to {0}": "Zurück zu {0}",
+"The fullscreen button at the top right of the calendar (or F) shows the month over the whole screen, with 1, 6 or 12 pictures on each day (Pictures per day). Click a day for all its pictures by the hour, with the month's days along the top; click a picture to open it. Year shows every day of the year with a picture. On the phone, the same button is at the top of the date sheet, with 1, 2 or 6 pictures per day.": "Die Vollbild-Schaltfläche oben rechts im Kalender (oder F) zeigt den Monat über den ganzen Bildschirm, mit 1, 6 oder 12 Bildern an jedem Tag (Bilder pro Tag). Klicke auf einen Tag für alle seine Bilder nach Uhrzeit, mit den Tagen des Monats oben; klicke auf ein Bild, um es zu öffnen. Jahr zeigt jeden Tag des Jahres mit einem Bild. Auf dem Handy ist dieselbe Schaltfläche oben im Datumsfenster, mit 1, 2 oder 6 Bildern pro Tag."
 };

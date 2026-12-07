@@ -4,6 +4,19 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Calendar in fullscreen:** the new button at the top right of the calendar (or F while it is
+  open) puts the month on the whole screen, with up to 12 pictures on each day: **Pictures per day**
+  sets 1, 6 or 12 and is remembered, and a day with more shows +N. Click a day to see all its
+  pictures by the hour, with the month's days along the top to jump between them, the day before
+  and after, and **Show in library**; a picture opens in the viewer over the calendar. **Year**
+  shows all twelve months with a picture on each day. ← → go to the month, day or year before or
+  after with pictures, Esc goes back
+- **On the phone** too: the same button at the top of the date sheet, with 1, 2 or 6 pictures per
+  day, the day by the hour, and **Show in library**
+- In German, French, Spanish, Italian and Dutch as well
+
 ## 0.9.0
 
 Upload from any phone, four more languages, a Travel page and originals next to their edits.

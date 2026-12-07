@@ -960,7 +960,8 @@ def api_dates(h: _Handler) -> None:
     """Counts by date for the calendar and the date rail, with the other filters applied.
 
     Always: months (newest first) and the undated count. month=YYYY-MM adds its days with a
-    photo to show; year=YYYY adds the count of each day; around=YYYY-MM-DD gives the days
+    photo to show (per=N: up to 12 pictures of each day); year=YYYY adds the count of each day
+    (covers=1: and a photo of each day); around=YYYY-MM-DD gives the days
     before and after it that have pictures, and the same day in other years."""
     q = h.query
     where, args = library.filter_sql({k: v for k, v in q.items() if k not in DATE_KEYS})
@@ -973,18 +974,15 @@ def api_dates(h: _Handler) -> None:
         out["undated"] = conn.execute(f"SELECT COUNT(*) FROM media m WHERE {where} AND {library.UNDATED}", args).fetchone()[0]
         month = q.get("month") or ""
         if re.fullmatch(r"\d{4}-\d{2}", month):
-            rows = conn.execute(
-                f"SELECT d, n, videos, content_id FROM (SELECT {day} AS d, m.content_id,"
-                f" COUNT(*) OVER (PARTITION BY {day}) AS n, SUM(m.kind='video') OVER (PARTITION BY {day}) AS videos,"
-                f" ROW_NUMBER() OVER (PARTITION BY {day} ORDER BY m.kind='video', m.taken_sort) AS k"
-                f" FROM media m WHERE {where} AND {library.DATED} AND m.taken_sort >= ? AND m.taken_sort < ?)"
-                f" WHERE k=1", [*args, month, month + "\uffff"]).fetchall()
-            out["days"] = {r["d"]: {"n": r["n"], "videos": r["videos"], "cover": r["content_id"].split(":", 1)[1]} for r in rows}
+            per = min(max(int(q["per"]) if (q.get("per") or "").isdigit() else 1, 1), 12)
+            out["days"] = _day_covers(conn, where, args, month, per)
         year = q.get("year") or ""
         if re.fullmatch(r"\d{4}", year):
             out["year_days"] = {r[0]: r[1] for r in conn.execute(
                 f"SELECT {day} AS d, COUNT(*) FROM media m WHERE {where} AND {library.DATED}"
                 f" AND m.taken_sort >= ? AND m.taken_sort < ? GROUP BY d", [*args, year, year + "\uffff"])}
+            if q.get("covers") == "1":
+                out["year_covers"] = {d: v["cover"] for d, v in _day_covers(conn, where, args, year, 1).items()}
         around = q.get("around") or ""
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", around):
             prev = conn.execute(f"SELECT MAX({day}) FROM media m WHERE {where} AND {library.DATED} AND m.taken_sort < ?",
@@ -997,6 +995,32 @@ def api_dates(h: _Handler) -> None:
                 f" AND {library.DATED} AND substr(m.taken_sort, 6, 5)=? AND y<>? GROUP BY y ORDER BY y DESC",
                 [*args, around[5:], around[:4]])]
     h._json(out)
+
+
+def _day_covers(conn, where: str, args: list, prefix: str, per: int) -> dict:
+    """Each day with pictures in a month or year (prefix YYYY-MM or YYYY): how many, how many videos,
+    a cover (the first photo, else the first video) and, with per > 1, up to per pictures spread over
+    the day from morning to evening (photos before videos), for the fullscreen calendar."""
+    days: dict[str, list] = {}
+    for r in conn.execute(
+            f"SELECT substr(m.taken_sort, 1, 10) AS d, m.content_id, m.kind FROM media m WHERE {where}"
+            f" AND {library.DATED} AND m.taken_sort >= ? AND m.taken_sort < ? ORDER BY m.taken_sort, m.content_id",
+            [*args, prefix, prefix + "\uffff"]):
+        days.setdefault(r[0], []).append((r[1].split(":", 1)[1], r[2]))
+    out = {}
+    for d, rows in days.items():
+        photos = [i for i, k in rows if k != "video"]
+        videos = [i for i, k in rows if k == "video"]
+        pool = photos + videos
+        e = {"n": len(rows), "videos": len(videos), "cover": pool[0]}
+        if per > 1:
+            if len(pool) <= per:
+                e["covers"] = pool
+            else:
+                src = photos if len(photos) >= per else pool
+                e["covers"] = [src[round(i * (len(src) - 1) / (per - 1))] for i in range(per)]
+        out[d] = e
+    return out
 
 
 def _media_row(conn, hexid: str):

@@ -1497,5 +1497,21 @@ window.UI_NL = {
 "Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.": "Reizen toont je reizen: de dagen met foto’s meer dan 50 km van huis, per jaar, met de plaatsen en landen, hoeveel foto’s en hoe ver. Thuis is de plaats met foto’s op de meeste dagen; Thuis: … bovenaan verandert het. Klik op een reis om de dagen in de bibliotheek te zien.",
 "Edited photos": "Bewerkte foto’s",
 "Show originals next to their edits": "Originelen naast hun bewerkingen tonen",
-"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Uit: van een bewerkte foto of video wordt alleen de bewerking getoond, met Bewerkt / Origineel in de viewer. Aan: het origineel staat ook in de bibliotheek, als eigen foto (ook op de telefoonpagina)."
+"Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).": "Uit: van een bewerkte foto of video wordt alleen de bewerking getoond, met Bewerkt / Origineel in de viewer. Aan: het origineel staat ook in de bibliotheek, als eigen foto (ook op de telefoonpagina).",
+"Fullscreen (F): more pictures per day": "Volledig scherm (F): meer afbeeldingen per dag",
+"Fullscreen": "Volledig scherm",
+"Exit fullscreen": "Volledig scherm sluiten",
+"Calendar": "Kalender",
+"Pictures per day": "Afbeeldingen per dag",
+"Whole month in library": "Hele maand in de bibliotheek",
+"Whole month": "Hele maand",
+"Show in library": "Tonen in de bibliotheek",
+"Days with pictures": "Dagen met afbeeldingen",
+"Nothing on this day.": "Niets op deze dag.",
+"Click a day to open it. ← → the month before or after with pictures, Esc closes.": "Klik op een dag om hem te openen. ← → de maand ervoor of erna met afbeeldingen, Esc sluit.",
+"Click a picture to open it. ← → the day before or after with pictures.": "Klik op een afbeelding om haar te openen. ← → de dag ervoor of erna met afbeeldingen.",
+"Click a month or a day to open it. ← → change the year, Esc closes.": "Klik op een maand of dag om hem te openen. ← → wisselt het jaar, Esc sluit.",
+"{0} · the first {1}": "{0} · de eerste {1}",
+"Back to {0}": "Terug naar {0}",
+"The fullscreen button at the top right of the calendar (or F) shows the month over the whole screen, with 1, 6 or 12 pictures on each day (Pictures per day). Click a day for all its pictures by the hour, with the month's days along the top; click a picture to open it. Year shows every day of the year with a picture. On the phone, the same button is at the top of the date sheet, with 1, 2 or 6 pictures per day.": "De knop volledig scherm rechtsboven in de kalender (of F) toont de maand over het hele scherm, met 1, 6 of 12 afbeeldingen op elke dag (Afbeeldingen per dag). Klik op een dag voor al zijn afbeeldingen per uur, met de dagen van de maand bovenaan; klik op een afbeelding om haar te openen. Jaar toont elke dag van het jaar met een afbeelding. Op de telefoon staat dezelfde knop bovenaan het datumvenster, met 1, 2 of 6 afbeeldingen per dag."
 };

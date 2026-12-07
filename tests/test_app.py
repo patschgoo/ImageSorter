@@ -322,5 +322,10 @@ def test_server_dates_for_the_calendar(server):
     assert r["prev"] == "2024-12-18" and r["next"] == "2025-01-02"
     assert r["other_years"] == [{"year": "2023", "n": 1, "videos": 0}]
     assert call(server, "GET", "/api/dates?kind=video")[1]["months"] == [["2024-12", 1, 1]]
+    # The fullscreen calendar: several pictures of each day, and a photo of each day of a year.
+    r = call(server, "GET", "/api/dates?month=2024-12&per=6")[1]
+    assert r["days"]["2024-12-24"]["covers"] == ["a" * 32, "b" * 32] and r["days"]["2024-12-18"]["covers"] == ["c" * 32]
+    assert "covers" not in call(server, "GET", "/api/dates?month=2024-12")[1]["days"]["2024-12-24"]
+    assert call(server, "GET", "/api/dates?year=2024&covers=1")[1]["year_covers"] == {"2024-12-18": "c" * 32, "2024-12-24": "a" * 32}
     assert call(server, "GET", "/api/media?md=12-24")[1]["total"] == 3
     assert call(server, "GET", "/api/media?from=2024-12-18&to=2024-12-24")[1]["total"] == 3

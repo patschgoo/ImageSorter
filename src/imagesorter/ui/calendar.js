@@ -120,7 +120,8 @@ async function renderCalendar() {
     quick("Last 30 days", f.from === last30 && f.to === isoDay(today), { from: last30, to: isoDay(today) }),
     undated ? quick(`No date (${fmtNum(undated)})`, f.year === "unknown", { year: "unknown" }) : null);
   pop.className = `cal-pop ${CAL.tab}`;
-  pop.replaceChildren(tabs, body, chips);
+  const full = h("button", { type: "button", class: "btn small icon cal-full-btn", title: "Fullscreen (F): more pictures per day", "aria-label": "Fullscreen", onclick: openFullCalendar }, icon("expand"));
+  pop.replaceChildren(h("div", { class: "cal-top" }, tabs, full), body, chips);
   try {
     if (CAL.tab === "days") await calendarDays(body);
     else if (CAL.tab === "year") await calendarYear(body);

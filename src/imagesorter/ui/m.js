@@ -284,8 +284,9 @@ async function renderCalendar() {
 
 function drawCalendar(days) {
   const sheet = $("cal-sheet");
-  const close = h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closeCalendar },
-    h("span", { "aria-hidden": "true" }, "×"));
+  const close = h("div", { class: "sheet-tools" },
+    days ? h("button", { type: "button", class: "icon-btn", "aria-label": "Fullscreen", onclick: openFullCal }, svgIcon(FS_ICONS.expand)) : null,
+    h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closeCalendar }, h("span", { "aria-hidden": "true" }, "×")));
   const quick = h("div", { class: "cal-quick" },
     h("button", { type: "button", class: "pill", onclick: () => pickDates(null) }, "All dates"),
     h("button", { type: "button", class: "pill", onclick: () => pickDates({ md: isoDay(new Date()).slice(5) }) }, "This day in other years"),
@@ -335,6 +336,182 @@ function drawCalendar(days) {
       h("button", { type: "button", class: "icon-btn", "aria-label": "Newer month with pictures", disabled: !newer, onclick: () => go(newer) }, h("span", { "aria-hidden": "true" }, "›"))),
     grid, quick);
   strip.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "center", block: "nearest" });
+}
+
+// -- the calendar in fullscreen: a month with 1, 2 or 6 pictures on each day, and a day by the hour --
+const FS_ICONS = {
+  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  left: '<path d="M15 18l-6-6 6-6"/>', right: '<path d="M9 18l6-6-6-6"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
+};
+function svgIcon(path) {
+  const span = document.createElement("span");
+  span.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  return span.firstChild;
+}
+const FULL_SHAPES = { 1: [1, 1], 2: [1, 2], 6: [2, 3] };   // pictures per day: columns × rows
+const full = { tab: "month", month: null, day: null, per: 2, gen: 0, cache: null };
+try { const n = +localStorage.getItem("imagesorter.phone.calendar.per"); if (FULL_SHAPES[n]) full.per = n; } catch { /* fine */ }
+
+function openFullCal() {
+  full.month = cal.month;
+  full.tab = "month";
+  closeCalendar();
+  let box = $("cal-full");
+  if (!box) {
+    box = h("div", { class: "cal-full", id: "cal-full", role: "dialog", "aria-modal": "true", "aria-label": "Calendar" });
+    document.body.append(box);
+  }
+  document.body.classList.add("sheet-open");
+  renderFullCal();
+}
+
+function closeFullCal() {
+  full.gen++;
+  $("cal-full")?.remove();
+  document.body.classList.remove("sheet-open");
+}
+
+async function fullDays(ym) {
+  const p = datesFilters();
+  p.set("month", ym);
+  p.set("per", String(full.per));
+  const key = String(p);
+  if (full.cache?.key !== key) full.cache = { key, r: await api(`/api/dates?${p}`) };
+  return full.cache.r;
+}
+
+async function renderFullCal() {
+  const box = $("cal-full");
+  if (!box) return;
+  const gen = ++full.gen;
+  try {
+    if (full.tab === "day") await fullCalDay(box, gen); else await fullCalMonth(box, gen);
+  } catch (e) {
+    if (gen === full.gen) box.replaceChildren(h("div", { class: "full-head" }, h("strong", {}, "Dates"),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closeFullCal }, svgIcon(FS_ICONS.close))), h("p", { class: "warn" }, e.message));
+  }
+}
+
+function fullCount(n, videos) {
+  const p = n - (videos || 0);
+  return [p ? plural(p, "photo") : "", videos ? plural(videos, "video") : ""].filter(Boolean).join(", ");
+}
+
+async function fullCalMonth(box, gen) {
+  const ym = full.month;
+  const r = await fullDays(ym);
+  if (gen !== full.gen) return;
+  const keys = r.months.map((m) => m[0]);
+  const older = keys.find((k) => k < ym), newer = [...keys].reverse().find((k) => k > ym);
+  const go = (k) => k && (() => { full.month = k; renderFullCal(); });
+  const days = Object.values(r.days || {});
+  const total = days.reduce((a, d) => a + d.n, 0), videos = days.reduce((a, d) => a + d.videos, 0);
+  const years = [];
+  for (const [k, n] of r.months) {
+    const y = k.slice(0, 4);
+    if (years.length && years[years.length - 1].y === y) years[years.length - 1].n += n;
+    else years.push({ y, n, newest: k });
+  }
+  const strip = h("div", { class: "cal-years", role: "group", "aria-label": "Years" },
+    years.map((y) => h("button", { type: "button", class: "pill", "aria-pressed": String(y.y === ym.slice(0, 4)), onclick: go(y.newest) },
+      h("strong", {}, y.y), " ", h("span", { class: "sub" }, y.n.toLocaleString(UI.locale)))));
+  const per = h("div", { class: "full-per", role: "group", "aria-label": "Pictures per day" },
+    Object.keys(FULL_SHAPES).map((n) => h("button", { type: "button", "aria-pressed": String(+n === full.per),
+      onclick: () => { full.per = +n; try { localStorage.setItem("imagesorter.phone.calendar.per", n); } catch { /* fine */ } renderFullCal(); } }, n)));
+  const head = h("div", { class: "full-head" },
+    h("div", { class: "full-row" },
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Older month with pictures", disabled: !older, onclick: go(older) }, svgIcon(FS_ICONS.left)),
+      h("div", { class: "full-title" }, h("strong", {}, monthLabel(ym)),
+        h("span", { class: "sub" }, total ? `${fullCount(total, videos)} · ${plural(days.length, "day")}` : "Nothing this month")),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Newer month with pictures", disabled: !newer, onclick: go(newer) }, svgIcon(FS_ICONS.right)),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closeFullCal }, svgIcon(FS_ICONS.close))),
+    strip,
+    h("div", { class: "full-row per-row" }, h("span", { class: "sub" }, "Pictures per day"), per));
+  const [cols, rows] = FULL_SHAPES[full.per];
+  const first = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1);
+  const len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const weeks = Math.ceil(((first.getDay() + 6) % 7 + len) / 7);
+  const grid = h("div", { class: "full-month", style: `grid-template-rows: auto repeat(${weeks}, minmax(0, 1fr))` });
+  for (const w of ["M", "T", "W", "T", "F", "S", "S"]) grid.append(h("span", { class: "wd" }, w));
+  for (let i = 0; i < (first.getDay() + 6) % 7; i++) grid.append(h("span", {}));
+  for (let n = 1; n <= len; n++) {
+    const day = `${ym}-${pad2(n)}`;
+    const d = r.days?.[day];
+    if (!d) { grid.append(h("span", { class: "day none" }, String(n))); continue; }
+    const pics = (d.covers || [d.cover]).slice(0, cols * rows);
+    const more = d.n - pics.length;
+    const rowsUsed = Math.max(1, Math.ceil(pics.length / cols)), fitCols = Math.max(1, Math.ceil(pics.length / rowsUsed));
+    const fit = { cols: fitCols, span: fitCols * rowsUsed - pics.length + 1 };
+    grid.append(h("button", { type: "button", class: "day has",
+      "aria-label": `${dayLabel(day, { day: "numeric", month: "long", year: "numeric" })}: ${plural(d.n, "item")}`, onclick: () => { full.tab = "day"; full.day = day; renderFullCal(); } },
+      h("span", { class: "mosaic", style: `grid-template-columns: repeat(${fit.cols}, 1fr)` },
+        pics.map((id, i) => h("span", { class: "pic", style: i === pics.length - 1 && fit.span > 1 ? `grid-column: span ${fit.span}` : null }, h("img", { src: withKey(`/thumb/${id}`), alt: "", loading: "lazy" }),
+          more > 0 && i === pics.length - 1 ? h("span", { class: "more" }, `+${more + 1}`) : null))),
+      h("span", { class: "n" }, String(n)), h("span", { class: "c" }, String(d.n))));
+  }
+  const md = isoDay(new Date()).slice(5);
+  box.replaceChildren(head, grid, h("div", { class: "full-foot" },
+    h("button", { type: "button", class: "pill", onclick: () => { closeFullCal(); pickDates({ md }); } }, "This day in other years"),
+    h("button", { type: "button", class: "pill primary", onclick: () => { closeFullCal(); pickDates({ from: ym, to: ym }); } }, "Whole month")));
+  strip.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "center", block: "nearest" });
+}
+
+async function fullCalDay(box, gen) {
+  const day = full.day;
+  const p = datesFilters();
+  p.set("from", day); p.set("to", day); p.set("limit", "1000");
+  const [r, list] = await Promise.all([fullDays(day.slice(0, 7)), api(`/api/media?${p}`)]);
+  if (gen !== full.gen) return;
+  const items = [...list.items].sort((a, b) => (a.taken || "").localeCompare(b.taken || ""));
+  const withPics = Object.keys(r.days || {}).sort();
+  const at = withPics.indexOf(day);
+  const prev = withPics[at - 1], next = withPics[at + 1];
+  const goDay = (d) => d && (() => { full.day = d; renderFullCal(); });
+  const short = (d) => dayLabel(d, { day: "numeric", month: "short" });
+  const videos = items.filter((it) => it.kind === "video").length;
+  const head = h("div", { class: "full-head" },
+    h("div", { class: "full-row" },
+      h("button", { type: "button", class: "icon-btn", "aria-label": `Back to ${monthLabel(day.slice(0, 7))}`, onclick: () => { full.tab = "month"; renderFullCal(); } }, svgIcon(FS_ICONS.left)),
+      h("div", { class: "full-title left" }, h("strong", {}, dayLabel(day, { weekday: "short", day: "numeric", month: "long", year: "numeric" })),
+        h("span", { class: "sub" }, fullCount(items.length, videos))),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closeFullCal }, svgIcon(FS_ICONS.close))),
+    h("nav", { class: "full-strip", "aria-label": "Days with pictures" }, withPics.map((d) => h("button", {
+      type: "button", class: d === day ? "on" : "", "aria-current": d === day ? "date" : null, "aria-label": short(d), onclick: goDay(d) },
+      h("img", { src: withKey(`/thumb/${r.days[d].cover}`), alt: "", loading: "lazy" }), h("span", { class: "n" }, String(+d.slice(8)))))));
+  const main = h("div", { class: "full-day" });
+  let hour = null, tiles = null;
+  for (const it of items) {
+    const hh = (it.taken || "").slice(11, 13) || "00";
+    if (hh !== hour) {
+      hour = hh;
+      tiles = h("div", { class: "tiles" });
+      const n = items.filter((x) => ((x.taken || "").slice(11, 13) || "00") === hh).length;
+      main.append(h("section", {}, h("h2", {}, `${hh}:00 `, h("span", { class: "sub" }, `· ${plural(n, "item")}`)), tiles));
+    }
+    tiles.append(h("button", { type: "button", class: "pic", "aria-label": it.kind === "video" ? "Video" : "Photo", onclick: () => fullOpen(day, it.id) },
+      it.thumb ? h("img", { src: withKey(`/thumb/${it.id}`), alt: "", loading: "lazy" }) : null,
+      it.kind === "video" ? h("span", { class: "badge" }, "▶ " + fmtDuration(it.duration)) : null));
+  }
+  if (!items.length) main.append(h("p", { class: "sub" }, "Nothing on this day."));
+  box.replaceChildren(head, main, h("div", { class: "full-foot" },
+    h("button", { type: "button", class: "pill", disabled: !prev, onclick: goDay(prev) }, `‹ ${prev ? short(prev) : ""}`),
+    h("button", { type: "button", class: "pill primary grow", onclick: () => { closeFullCal(); pickDates({ from: day, to: day }); } }, "Show in library"),
+    h("button", { type: "button", class: "pill", disabled: !next, onclick: goDay(next) }, `${next ? short(next) : ""} ›`)));
+  box.querySelector(".full-strip .on")?.scrollIntoView({ inline: "center", block: "nearest" });
+}
+
+// The viewer opens over the fullscreen calendar, with the library behind showing that day.
+async function fullOpen(day, id) {
+  state.dates = { from: day, to: day };
+  show("library");
+  reload();
+  for (let i = 0; i < 200; i++) {
+    const at = state.items.findIndex((x) => x.id === id);
+    if (at >= 0) { openViewer(at); return; }
+    if (state.done && !state.loading) return;
+    if (!state.loading) loadMore();
+    await new Promise((r) => setTimeout(r, 50));
+  }
 }
 
 $("date-btn").addEventListener("click", openCalendar);

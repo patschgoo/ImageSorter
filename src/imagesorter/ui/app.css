@@ -442,6 +442,59 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .cal-pop.year { width: 720px; }
 .cal-pop.years { width: 420px; }
 .cal-tabs { align-self: flex-start; }
+.cal-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cal-full-btn { width: 34px; min-height: 34px; padding: 0; justify-content: center; }
+.cal-full-btn svg { width: 17px; height: 17px; }
+/* The calendar in fullscreen (calendar-full.js) */
+.cal-full { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; background: var(--bg); }
+.cal-full-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 24px; background: var(--side); border-bottom: 1px solid var(--line); }
+.cal-full-head .grow { flex: 1; }
+.cal-full .btn.icon-only { width: 36px; min-height: 36px; padding: 0; justify-content: center; }
+.cal-full .btn svg { width: 16px; height: 16px; }
+.cal-full-arrows { display: flex; gap: 6px; }
+.cal-full-title { display: flex; flex-direction: column; min-width: 220px; }
+.cal-full-title strong, .cal-full-title .strong { font-size: 21px; font-weight: 650; line-height: 1.2; color: var(--text-strong); text-decoration: none; text-align: left; }
+.cal-full-title .sub, .cal-full-label, .cal-full-foot { font-size: 12.5px; }
+.cal-full .segmented.small button { min-height: 28px; min-width: 34px; padding: 0 10px; }
+.cal-full-foot { margin: 0; padding: 6px 24px 12px; }
+.cal-full-note { padding: 24px; }
+.cal-full-month { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding: 10px 24px 6px; }
+.cal-full-month .wd { font-size: 12px; font-weight: 600; color: var(--faint); padding-left: 4px; }
+.cal-full-month .day { position: relative; min-width: 0; min-height: 0; border-radius: 10px; font-size: 14px; }
+.cal-full-month .day.none { padding: 6px 8px; color: var(--faint2); background: var(--side); border: 1px solid var(--line); }
+.cal-full-month .day.has { padding: 0; overflow: hidden; background: #111; border: 2px solid var(--line); cursor: pointer; }
+.cal-full-month .day.has:hover, .cal-full-month .day.has:focus-visible { border-color: var(--accent-line); }
+.cal-full-month .day.picked { border-color: var(--accent); }
+.cal-full-month .mosaic { position: absolute; inset: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 2px; }
+.cal-full .pic { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.cal-full-month .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .9; }
+.cal-full-month .day.has:hover img { opacity: 1; }
+.cal-full-month .more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(14, 16, 19, .62); color: #F3F4F7; font-weight: 650; font-size: 15px; }
+.cal-full-month .day.has .n { position: absolute; left: 6px; top: 3px; color: #fff; font-weight: 650; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
+.cal-full-month .day.has .c { position: absolute; right: 5px; top: 4px; padding: 0 6px; border-radius: 6px; background: rgba(0, 0, 0, .7); color: var(--accent); font-size: 11.5px; font-weight: 650; }
+.cal-full-strip { display: flex; gap: 6px; padding: 10px 24px; overflow-x: auto; border-bottom: 1px solid var(--line); flex: none; }
+.cal-full-strip button { position: relative; flex: none; width: 72px; height: 50px; padding: 0; border-radius: 8px; overflow: hidden; background: #111; border: 2px solid transparent; }
+.cal-full-strip button.on { border-color: var(--accent); }
+.cal-full-strip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .85; }
+.cal-full-strip .n { position: absolute; left: 4px; top: 1px; font-size: 12px; font-weight: 650; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
+.cal-full-day { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 24px 20px; display: flex; flex-direction: column; gap: 16px; }
+.cal-full-day h2 { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--soft); }
+.cal-full-day .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; }
+.cal-full-day .pic { aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: 8px; background: var(--tile-bg); color: var(--ph); display: grid; place-items: center; cursor: pointer; }
+.cal-full-day .pic > svg { width: 28px; height: 28px; }
+.cal-full-day .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .2s; }
+.cal-full-day .pic:hover img { transform: scale(1.04); }
+.cal-full-day .dur { position: absolute; right: 6px; bottom: 6px; display: flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, .7); color: #fff; font-size: 11.5px; }
+.cal-full-day .dur svg { width: 10px; height: 10px; }
+.cal-full-year { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 16px 24px 8px; }
+.cal-full-year .m { min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+.cal-full-year .m > .link { align-self: flex-start; font-weight: 650; color: var(--text-strong); text-decoration: none; }
+.cal-full-year .m > .link .count { margin-left: 6px; font-size: 12px; color: var(--accent); }
+.cal-full-year .days { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 3px; }
+.cal-full-year .d { position: relative; min-height: 0; padding: 0; border: 0; border-radius: 3px; overflow: hidden; background: #111; cursor: pointer; }
+.cal-full-year .d.none { background: var(--tile-bg); cursor: default; }
+.cal-full-year .d img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cal-full-year .d:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cal-head { display: flex; align-items: center; gap: 8px; }
 .cal-head .btn.icon { width: 34px; min-height: 34px; padding: 0; justify-content: center; }
 .cal-head .btn.icon svg { width: 16px; height: 16px; }
