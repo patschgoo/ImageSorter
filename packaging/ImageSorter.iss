@@ -72,6 +72,12 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; "Update now" in ImageSorter runs this setup with /SILENT /RELAUNCH=1: start ImageSorter again afterwards.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: RelaunchAfterUpdate
+
+[Registry]
+; "Start with Windows" (Settings, off at first) is written by the app itself; take it away on uninstall.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#AppName}"; Flags: uninsdeletevalue dontcreatekey
 
 [UninstallRun]
 ; Take ImageSorter out of Claude Desktop's settings (if it was added there), so Claude Desktop
@@ -87,6 +93,11 @@ english.DeleteData=Also delete your ImageSorter library index?%n%nThis deletes t
 german.DeleteData=Auch den ImageSorter-Index löschen?%n%nDas löscht den Index, die Vorschaubilder, die benannten Personen und die heruntergeladenen KI-Modelle in%n%n%1%n%nDeine Fotos und Videos bleiben unverändert. Wähle Nein, um alles für eine spätere Installation zu behalten.
 
 [Code]
+function RelaunchAfterUpdate(): Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
 function DataDir(): String;
 begin
   Result := ExpandConstant('{localappdata}\{#AppName}');

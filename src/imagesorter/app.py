@@ -10,15 +10,18 @@ import argparse
 import json
 import logging
 import os
+import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.request
 import webbrowser
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from imagesorter import __version__
-from imagesorter.paths import IS_WINDOWS, default_data_dir
+from imagesorter.paths import IS_WINDOWS, default_data_dir, moved_index
 
 log = logging.getLogger("imagesorter")
 
@@ -50,7 +53,16 @@ class SingleInstance:
         self.path = data_dir / "app.lock"
         self.handle = None
 
-    def acquire(self) -> bool:
+    def acquire(self, wait: float = 0) -> bool:
+        """Take the lock; with wait, keep trying that many seconds (the app that restarts us is closing)."""
+        end = time.time() + wait
+        while not self._try():
+            if time.time() >= end:
+                return False
+            time.sleep(0.5)
+        return True
+
+    def _try(self) -> bool:
         self.handle = open(self.path, "a+b")  # noqa: SIM115 - held for the app's lifetime
         try:
             if IS_WINDOWS:
@@ -70,6 +82,29 @@ class SingleInstance:
 
 
 _RUNNING = None
+RUNNING_FILE = "app-running.json"   # port and key of the running app, so a second start can show its window
+
+
+def _show_running(data_dir: Path) -> bool:
+    """Ask the ImageSorter that is already running (maybe only in the tray) to show its window."""
+    try:
+        info = json.loads((data_dir / RUNNING_FILE).read_text(encoding="utf-8"))
+        req = urllib.request.Request(f"http://127.0.0.1:{int(info['port'])}/api/app/show", data=b"{}", method="POST",
+                                     headers={"X-Token": info["token"], "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5):
+            return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def _start_again(argv: list[str]) -> None:
+    """Start a new ImageSorter that waits for this one to close (after moving the index)."""
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, *argv]
+    else:
+        cmd = [sys.executable, "-m", "imagesorter.app", *argv]
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([*cmd, "--wait-lock", "60"], creationflags=flags, close_fds=True)
 
 
 def _announce_running() -> None:
@@ -112,6 +147,20 @@ class JsApi:
 
     def pick_exiftool(self):
         return self._dialog("file", file_types=("Programs (*.exe)", "All files (*.*)"))
+
+    def pick_backup(self):
+        return self._dialog("file", file_types=("ImageSorter backup (*.json)", "All files (*.*)"))
+
+    def pick_save(self, name):
+        import webview
+
+        enum = getattr(webview, "FileDialog", None)
+        dialog = enum.SAVE if enum else webview.SAVE_DIALOG
+        result = self._window.create_file_dialog(dialog, save_filename=str(name or "ImageSorter backup.json"),
+                                                 file_types=("ImageSorter backup (*.json)",))
+        if not result:
+            return None
+        return result[0] if isinstance(result, (list, tuple)) else result
 
 
 WINDOW_PROBE = """JSON.stringify({
@@ -168,6 +217,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--smart", action="store_true",
                    help="with --check: also test smart search (downloads the model unless IMAGESORTER_MODELS has it)")
     p.add_argument("--no-index", action="store_true", help="do not start indexing on launch")
+    p.add_argument("--background", action="store_true", help="start in the tray without a window (Start with Windows)")
+    p.add_argument("--wait-lock", type=float, default=0, help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     if sys.stdout is None:  # windowed exe or pythonw: no console to print to
         sys.stdout = sys.stderr = open(os.devnull, "w")  # noqa: SIM115
@@ -175,20 +226,34 @@ def main(argv: list[str] | None = None) -> int:
     if args.check and args.data_dir is None:  # never touch the real library
         args.data_dir = Path(tempfile.mkdtemp(prefix="imagesorter-check-"))
     data_dir = (args.data_dir or default_data_dir()).resolve()
+    moved = None if args.data_dir else moved_index()
+    if moved is not None and moved.resolve() != data_dir:
+        # The index was moved to a drive that is not connected now: do not start an empty one.
+        _message_box(f"ImageSorter's index is in {moved}, which cannot be reached right now.\n\n"
+                     "Connect that drive and start ImageSorter again.")
+        return 1
     data_dir.mkdir(parents=True, exist_ok=True)
     _setup_logging(data_dir)
     log.info("ImageSorter %s starting, data in %s", __version__, data_dir)
 
     lock = SingleInstance(data_dir)
-    if not lock.acquire():
-        _message_box("ImageSorter is already running.")
+    if not lock.acquire(args.wait_lock):
+        if not args.background and not _show_running(data_dir):
+            _message_box("ImageSorter is already running.")
         return 0
     _announce_running()
 
+    from imagesorter import relocate
     from imagesorter.server import AppServer
 
+    relocate.finish_move(data_dir)   # after the index was moved: tidy up where it was
     server = AppServer(data_dir, port=args.port)
     server.start()
+    running_file = data_dir / RUNNING_FILE
+    try:
+        running_file.write_text(json.dumps({"port": server.port, "token": server.token}), encoding="utf-8")
+    except OSError:
+        log.warning("could not write %s", running_file)
     try:
         if args.check:
             from imagesorter import selfcheck
@@ -205,28 +270,73 @@ def main(argv: list[str] | None = None) -> int:
                 if conn.execute("SELECT COUNT(*) FROM roots").fetchone()[0]:
                     server.indexer.start()  # quick check for new files on every start
 
+        restart: list[list[str]] = []
         if not args.browser and _window_available():
-            import webview
-
-            api = JsApi()
-            window = webview.create_window(
-                TITLE, server.url, js_api=api, width=1360, height=860, min_size=(960, 620),
-                background_color="#0E1013", text_select=False,
-            )
-            api._window = window
-            webview.start(private_mode=False, storage_path=str(data_dir / "webview"))
+            _run_window(server, data_dir, args, restart)
         else:
-            webbrowser.open(server.url)
+            quit_now = threading.Event()
+            server.quit_app = quit_now.set
+            server.restart_app = lambda: (restart.append([]), quit_now.set())
+            if not args.background:
+                webbrowser.open(server.url)
             print(f"ImageSorter is running at {server.url}\nPress Ctrl+C to quit.")
             try:
-                while True:
-                    time.sleep(1)
+                while not quit_now.wait(1):
+                    pass
             except KeyboardInterrupt:
                 pass
+        if restart:
+            _start_again(["--data-dir", str(relocate.current_data_dir())] if args.data_dir else [])
         return 0
     finally:
         log.info("shutting down")
         server.stop()
+        try:
+            running_file.unlink(missing_ok=True)
+        except (OSError, NameError):
+            pass
+
+
+def _run_window(server, data_dir: Path, args, restart: list) -> None:
+    """The app window. With Start with Windows on, closing it keeps ImageSorter in the tray."""
+    import webview
+
+    from imagesorter import autostart
+    from imagesorter.tray import Tray
+
+    tray = Tray(on_open=lambda: show(), on_check=server.indexer.start, on_quit=lambda: quit_app())
+    in_tray = (args.background or autostart.is_on()) and tray.start()
+    api = JsApi()
+    window = webview.create_window(
+        TITLE, server.url, js_api=api, width=1360, height=860, min_size=(960, 620),
+        background_color="#0E1013", text_select=False, hidden=bool(args.background and in_tray),
+    )
+    api._window = window
+    quitting = threading.Event()
+
+    def show() -> None:
+        window.show()
+        window.restore()
+
+    def quit_app() -> None:
+        quitting.set()
+        tray.stop()
+        window.destroy()
+
+    def on_closing():
+        if tray.running and not quitting.is_set():
+            window.hide()        # stays in the tray; Quit in the tray menu closes it
+            return False
+        return None
+
+    window.events.closing += on_closing
+    server.quit_app = quit_app
+    server.restart_app = lambda: (restart.append([]), quit_app())
+    server.show_app = show
+    server.tray_start = lambda: tray.running or tray.start()
+    server.tray_stop = tray.stop
+    webview.start(private_mode=False, storage_path=str(data_dir / "webview"))
+    tray.stop()
 
 
 if __name__ == "__main__":

@@ -76,6 +76,11 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     if re.fullmatch(r"\d{2}-\d{2}", md or ""):
         where.append(f"{DATED} AND substr(m.taken_sort, 6, 5)=?")
         args.append(md)
+    if str(q.get("fav") or "") in ("1", "yes", "true"):
+        where.append("m.content_id IN (SELECT content_id FROM favorites)")
+    for aid in _ids(q.get("album")):
+        where.append("m.content_id IN (SELECT content_id FROM album_items WHERE album_id=?)")
+        args.append(aid)
     for pid in _ids(q.get("person")):
         where.append("m.content_id IN (SELECT content_id FROM faces WHERE person_id=?)")
         args.append(pid)

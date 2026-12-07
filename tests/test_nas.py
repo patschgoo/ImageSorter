@@ -147,6 +147,20 @@ def test_only_shared_folders_can_be_browsed_added_and_downloaded(nas_server, tmp
     assert b.go("POST", f"/api/media/{hexid}/open", {})[0] == 400      # nothing opens on the NAS itself
     assert Browser(nas_server).go("GET", f"/file/{hexid}")[0] == 401    # not logged in
 
+    # Copy out on a NAS: a zip to download, once, only when logged in.
+    status, r, _ = b.go("POST", "/api/copyout", {"ids": [hexid], "layout": "date", "name": "Holiday"})
+    assert status == 200 and r["count"] == 1 and r["zip"].startswith("/api/copyout/zip/")
+    assert Browser(nas_server).go("GET", r["zip"])[0] == 401
+    status, raw, resp = b.go("GET", r["zip"])
+    assert status == 200 and "Holiday.zip" in resp.getheader("Content-Disposition")
+    import io
+    import zipfile
+
+    names = zipfile.ZipFile(io.BytesIO(raw)).namelist()
+    assert len(names) == 1 and names[0].endswith("/IMG_0001.jpg")
+    assert b.go("GET", r["zip"])[0] == 404                               # used up
+    assert b.go("POST", "/api/index/move", {"folder": str(tmp_path)})[0] == 400
+
 
 def test_password_hashes():
     stored = nas.hash_password("correct horse")

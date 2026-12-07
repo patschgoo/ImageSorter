@@ -24,7 +24,7 @@ a = Analysis(
     binaries=collect_dynamic_libs("onnxruntime"),
     datas=[(os.path.join(SRC, "imagesorter", "ui"), os.path.join("imagesorter", "ui")),
            (os.path.join(SRC, "imagesorter", "data"), os.path.join("imagesorter", "data"))],
-    hiddenimports=collect_submodules("imagesorter") + ["onnxruntime", "tokenizers"] + WINRT,
+    hiddenimports=collect_submodules("imagesorter") + ["onnxruntime", "tokenizers", "pystray._win32"] + WINRT,
     # Optional parts of onnxruntime (model conversion tools) are not needed to run a model.
     excludes=["tkinter", "pytest", "sympy", "torch", "onnxruntime.transformers", "onnxruntime.quantization",
               "onnxruntime.tools", "matplotlib", "IPython"],

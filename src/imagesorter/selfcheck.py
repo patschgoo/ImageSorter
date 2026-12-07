@@ -185,6 +185,13 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
         rep.add("webp", bool(features.check("webp")))
     except Exception as e:  # noqa: BLE001
         rep.add("webp", False, repr(e))
+    if frozen and sys.platform == "win32":     # the tray icon of Start with Windows
+        try:
+            import pystray
+
+            rep.add("tray", pystray.Icon.__module__.endswith("_win32"), pystray.Icon.__module__)
+        except Exception as e:  # noqa: BLE001
+            rep.add("tray", False, repr(e))
 
     # 4. index a small sample folder like a user would
     samples = Path(tempfile.mkdtemp(prefix="imagesorter-sample-"))
@@ -223,6 +230,7 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
         if "video" in made:
             _check_kept_frames(rep, server, client, timeout)
         _check_phone(rep, server, client)
+        _check_collect(rep, client, items)
         if smart:
             _check_smart(rep, server, client, data_dir, timeout, photo["id"] if photo else None)
             _check_faces(rep, server, client, data_dir, timeout)
@@ -237,6 +245,21 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
         server.indexer.stop(wait=10)
         shutil.rmtree(samples, ignore_errors=True)
     return rep
+
+
+def _check_collect(rep: Report, client: _Client, items: list[dict]) -> None:
+    """Favourites, an album, the backup file and Clean up answer."""
+    ids = [i["id"] for i in items]
+    status, made = client.post("/api/albums", {"name": "Self-check", "ids": ids[:2]})
+    client.post("/api/favorite", {"ids": ids[:1], "on": True})
+    fav = client.get("/api/media?fav=1")
+    in_album = client.get(f"/api/media?album={made.get('id')}")
+    rep.add("albums", status == 200 and fav.get("total") == 1 and in_album.get("total") == min(2, len(ids)),
+            f"{status} fav={fav.get('total')} album={in_album.get('total')}")
+    backup = client.get("/api/backup")
+    rep.add("backup", backup.get("favorites") == 1 and backup.get("albums") == 1, json.dumps(backup)[:300])
+    cleanup = client.get("/api/cleanup?kind=series")
+    rep.add("clean up", "counts" in cleanup and cleanup.get("hashed", 0) >= 1, json.dumps(cleanup.get("counts")))
 
 
 def _step_errors(server, stage: str) -> list[str]:

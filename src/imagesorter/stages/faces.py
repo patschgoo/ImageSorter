@@ -150,6 +150,9 @@ def _carry_over(old, t: float, box) -> tuple[int | None, int]:
 
 def after(conn: sqlite3.Connection) -> None:
     if enabled(conn):
+        from imagesorter import backup
+
+        backup.apply_pending(conn)     # faces of a restored backup that were not found before
         people.group(conn)
 
 

@@ -11,7 +11,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -285,6 +285,33 @@ CREATE TABLE IF NOT EXISTS claude_log (
     pictures    INTEGER NOT NULL DEFAULT 0,
     bytes       INTEGER NOT NULL DEFAULT 0,
     error       INTEGER NOT NULL DEFAULT 0
+);
+
+-- Favourites and albums (albums.py). Kept by content, so they survive moving files.
+CREATE TABLE IF NOT EXISTS favorites (
+    content_id  TEXT PRIMARY KEY,
+    added_at    REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS albums (
+    album_id    INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    created_at  REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS album_items (
+    album_id    INTEGER NOT NULL REFERENCES albums(album_id) ON DELETE CASCADE,
+    content_id  TEXT NOT NULL,
+    added_at    REAL NOT NULL,
+    PRIMARY KEY (album_id, content_id)
+);
+CREATE INDEX IF NOT EXISTS album_items_media ON album_items(content_id);
+
+-- Picture fingerprints for finding duplicates and series (dupes.py): a 64-bit difference
+-- hash of the preview, and how sharp the picture is (higher is sharper).
+CREATE TABLE IF NOT EXISTS media_hash (
+    content_id  TEXT PRIMARY KEY,
+    dhash       INTEGER NOT NULL,
+    sharp       REAL,
+    bright      REAL
 );
 """
 

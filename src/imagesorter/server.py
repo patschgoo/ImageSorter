@@ -29,7 +29,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from imagesorter import __version__, ask, claude, clock, dates, library, nas, people, phone, places, tailscale, tools, updates
+from imagesorter import (
+    __version__,
+    albums,
+    ask,
+    autostart,
+    backup,
+    claude,
+    clock,
+    copyout,
+    dates,
+    dupes,
+    library,
+    nas,
+    people,
+    phone,
+    places,
+    relocate,
+    tailscale,
+    tools,
+    updates,
+)
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
@@ -59,7 +79,10 @@ UI_DIR = Path(__file__).parent / "ui"
 PREVIEW_PX = 1600
 HEX = r"([0-9a-f]{32})"
 VIDEO_MIME = {".mts": "video/mp2t", ".m2ts": "video/mp2t", ".mkv": "video/x-matroska", ".3gp": "video/3gpp"}
-BOOL_SETTINGS = ("honor_nomedia", "skip_cloud_only", "search_gpu")
+# Switches in Settings, with what they are until changed.
+BOOL_SETTINGS = {"honor_nomedia": True, "skip_cloud_only": True, "search_gpu": True,
+                 "check_hourly": True, "update_weekly": False}
+HOUR = 3600
 
 
 class ApiError(Exception):
@@ -103,6 +126,17 @@ class AppServer:
         self._tailscale: tuple[float, tailscale.Status] | None = None
         self._sync_marks: dict[int, tuple] = {}
         self._sync_checked = 0.0
+        self.updater = updates.Installer(self.data_dir)
+        self.update_info: dict | None = None     # a newer release found by the weekly check
+        self.quit_app = None                     # set by the desktop app: close ImageSorter
+        self.restart_app = None                  # set by the desktop app: start it again
+        self.show_app = None                     # set by the desktop app: show the window (from the tray)
+        self.tray_start = None                   # set by the desktop app: show the tray icon now
+        self.tray_stop = None
+        self.mover = relocate.Mover()
+        self.copier = copyout.Copier()
+        self.dupes = dupes.Finder()
+        self._zips: dict[str, tuple[float, list[str], str]] = {}   # NAS: prepared zip downloads
         self.httpd = ThreadingHTTPServer((host, port), _Handler)
         self.httpd.daemon_threads = True
         self.httpd.app = self  # type: ignore[attr-defined]
@@ -121,6 +155,45 @@ class AppServer:
         self._thread.start()
         threading.Thread(target=self._check_hardware, name="hardware", daemon=True).start()
         threading.Thread(target=self._phone_loop, name="phone", daemon=True).start()
+        if not self.server:   # on a NAS, nas.py looks for new files every hour, and updates come with the image
+            threading.Thread(target=self._background_loop, name="background", daemon=True).start()
+
+    def _background_loop(self) -> None:
+        """Every hour: look for new files (Settings, on at first). Once a week: ask GitHub for a
+        newer version (Settings, off at first)."""
+        if self._closing.wait(60):
+            return
+        last_scan = time.time()
+        while True:
+            try:
+                with self.db() as conn:
+                    hourly = setting_bool(conn, "check_hourly", BOOL_SETTINGS["check_hourly"])
+                    weekly = setting_bool(conn, "update_weekly", BOOL_SETTINGS["update_weekly"])
+                    last_update = get_setting(conn, "update_last_check")
+                    has_roots = conn.execute("SELECT 1 FROM roots LIMIT 1").fetchone() is not None
+                if (hourly and has_roots and time.time() - last_scan >= HOUR and not self.mover.busy
+                        and not self.indexer.snapshot().get("running")):
+                    last_scan = time.time()
+                    self.indexer.start()
+                if weekly and updates.due(last_update):
+                    self.check_update_now()
+                if not self.mover.busy:
+                    with self.db() as conn:
+                        backup.auto(conn, self.data_dir)
+            except Exception:  # noqa: BLE001 - try again next round
+                log.warning("background check failed", exc_info=True)
+            if self._closing.wait(300):
+                return
+
+    def check_update_now(self) -> dict:
+        info = updates.check()
+        with self.db() as conn, transaction(conn):
+            set_setting(conn, "update_last_check", str(time.time()))
+        self.update_info = info if info.get("newer") else None
+        return info
+
+    def can_update_here(self, info: dict | None) -> bool:
+        return bool(info and info.get("newer") and info.get("setup") and updates.installed_app() and self.quit_app)
 
     def stop(self) -> None:
         self._closing.set()
@@ -553,7 +626,13 @@ def api_state(h: _Handler) -> None:
         audio_state = _audio_state(app, conn)
         understand_state = _understand_state(app, conn)
         placed = conn.execute(f"SELECT COUNT(*) FROM media_place mp WHERE {places.PRESENT_PLACE}").fetchone()[0]
+        dismissed = get_setting(conn, "update_dismissed")
+    info = app.update_info
     h._json({
+        "update": {"latest": info["latest"] if info and info["latest"] != dismissed else None,
+                   "can_install": app.can_update_here(info), "install": app.updater.snapshot()},
+        "move": app.mover.snapshot(),
+        "copy": app.copier.snapshot(),
         "search": search,
         "people": people_state,
         "audio": audio_state,
@@ -643,6 +722,8 @@ def api_remove_root(h: _Handler, root_id: str) -> None:
 
 
 def api_index_start(h: _Handler) -> None:
+    if h.app.mover.busy:
+        raise ApiError(409, "The index is being moved. Indexing starts again after the restart.")
     h.app.indexer.start()
     h._json({"ok": True})
 
@@ -790,6 +871,8 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         understood = understand_stage.of(conn, m["content_id"])
         date_guess = dates.guess_of(conn, m["content_id"]) if m["time_source"] == "nearby" else None
         time_fix = clock.fix_of(conn, m["content_id"])
+        favorite = albums.is_favorite(conn, m["content_id"])
+        in_albums = albums.albums_of(conn, m["content_id"])
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -805,7 +888,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "time_source": m["time_source"], "date_guess": date_guess, "time_fix": time_fix, "gps": gps, "make": m["make"], "model": m["model"],
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
-        "faces": faces, "place": place,
+        "faces": faces, "place": place, "favorite": favorite, "albums": in_albums,
         "speech": said,
         "understood": understood,
         "audio": {"has_audio": bool(heard["has_audio"]), "speech_s": heard["speech_s"], "lang": heard["lang"]}
@@ -825,7 +908,13 @@ def _open_with_system(path: str) -> None:
 def api_media_action(h: _Handler, hexid: str, action: str) -> None:
     with h.app.db() as conn:
         m = _media_row(conn, hexid)
-        primary, _ = h.app.primary_path(conn, m["content_id"])
+        primary, files = h.app.primary_path(conn, m["content_id"])
+    wanted = h.body().get("path")
+    if wanted:      # one copy of several (Clean up → Copies): only a path the index has for this item
+        match = [f["path"] for f in files if f["path"] == wanted and f["online"]]
+        if not match:
+            raise ApiError(409, "That copy is not connected or no longer there.")
+        primary = match[0]
     if action == "map":
         if m["gps_lat"] is None:
             raise ApiError(400, "No location for this file.")
@@ -944,8 +1033,10 @@ def api_search_dismiss(h: _Handler) -> None:
 
 def api_settings(h: _Handler) -> None:
     with h.app.db() as conn:
-        values = {k: (get_setting(conn, k) or "yes").lower() in ("1", "yes", "y", "true", "on") for k in BOOL_SETTINGS}
+        values = {k: setting_bool(conn, k, default) for k, default in BOOL_SETTINGS.items()}
         values["exiftool"] = get_setting(conn, "exiftool") or ""
+    values["start_with_windows"] = autostart.is_on()
+    values["start_with_windows_available"] = autostart.available()
     values["data_dir"] = str(h.app.data_dir)
     h._json(values)
 
@@ -953,6 +1044,18 @@ def api_settings(h: _Handler) -> None:
 def api_set_setting(h: _Handler) -> None:
     body = h.body()
     key, value = body.get("key"), body.get("value")
+    if key == "start_with_windows":
+        try:
+            autostart.set_on(bool(value))
+        except OSError as e:
+            raise ApiError(400, str(e)) from e
+        app = h.app
+        if value and app.tray_start:
+            app.tray_start()           # the tray icon from now on: closing the window keeps ImageSorter running
+        elif not value and app.tray_stop:
+            app.tray_stop()
+        h._json({"ok": True})
+        return
     with h.app.db() as conn:
         if key in BOOL_SETTINGS:
             stored = "yes" if value else "no"
@@ -970,11 +1073,39 @@ def api_set_setting(h: _Handler) -> None:
 
 
 def api_update_check(h: _Handler) -> None:
-    """Only runs when the user clicks "Check for updates"."""
+    """Runs when the user clicks "Check for updates"."""
     try:
-        h._json(updates.check())
+        info = h.app.check_update_now()
     except updates.UpdateError as e:
         raise ApiError(502, str(e)) from e
+    h._json({**info, "can_install": h.app.can_update_here(info), "install": h.app.updater.snapshot()})
+
+
+def api_update_install(h: _Handler) -> None:
+    """Update now: download the new setup, check it, close ImageSorter and run the setup."""
+    app = h.app
+    try:
+        info = app.check_update_now()
+    except updates.UpdateError as e:
+        raise ApiError(502, str(e)) from e
+    if not info.get("newer"):
+        raise ApiError(400, "You already have the newest version.")
+    if not app.can_update_here(info):
+        raise ApiError(400, "This copy of ImageSorter cannot update itself. Download the setup from the release page.")
+
+    def ready(path: Path) -> None:
+        updates.Installer.launch(path)
+        time.sleep(0.5)
+        app.quit_app()
+
+    app.updater.start(info["setup"], ready)
+    h._json({"ok": True, "install": app.updater.snapshot()})
+
+
+def api_update_dismiss(h: _Handler) -> None:
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, "update_dismissed", str(h.body().get("version") or ""))
+    h._json({"ok": True})
 
 
 def api_update_open(h: _Handler) -> None:
@@ -1642,6 +1773,266 @@ def api_browse(h: _Handler) -> None:
         raise ApiError(403, str(e)) from e
 
 
+# -- the app itself (tray, restart after moving the index) ----------------------------------------
+
+def api_app_show(h: _Handler) -> None:
+    """A second start of ImageSorter (or the tray) asks this one to show its window."""
+    if h.app.show_app:
+        h.app.show_app()
+    h._json({"ok": True})
+
+
+def api_app_restart(h: _Handler) -> None:
+    if not h.app.restart_app:
+        raise ApiError(400, "Close ImageSorter and start it again.")
+    h._json({"ok": True})
+    threading.Timer(0.3, h.app.restart_app).start()
+
+
+def api_index_move(h: _Handler) -> None:
+    """Move the index, previews and models to another folder or drive, then start again from there."""
+    app = h.app
+    if app.server is not None:
+        raise ApiError(400, "On a NAS, the index lives where docker-compose.yml puts /data.")
+    folder = str(h.body().get("folder") or "").strip()
+
+    def before() -> None:
+        app.indexer.stop(wait=60)
+        for d in (app.downloader, app.face_downloader, app.audio_downloader, app.understand_downloader):
+            try:
+                d.cancel()
+            except Exception:  # noqa: BLE001 - nothing to cancel
+                pass
+
+    try:
+        target = app.mover.start(app.data_dir, folder, before=before)
+    except relocate.MoveError as e:
+        raise ApiError(400, str(e)) from e
+    h._json({"ok": True, "target": str(target), "can_restart": bool(app.restart_app)})
+
+
+# -- favourites and albums ------------------------------------------------------------------------
+
+def _hex_ids(values) -> list[str]:
+    if not isinstance(values, list):
+        raise ApiError(400, "expected a list of ids")
+    out = []
+    for v in values[:copyout.MAX_ITEMS]:
+        if not isinstance(v, str) or not re.fullmatch(r"[0-9a-f]{32}", v):
+            raise ApiError(400, "bad id")
+        out.append("c1:" + v)
+    return out
+
+
+def api_favorite(h: _Handler) -> None:
+    body = h.body()
+    cids = _hex_ids(body.get("ids"))
+    with h.app.db() as conn:
+        albums.set_favorite(conn, cids, bool(body.get("on", True)))
+    h._json({"ok": True})
+
+
+def api_albums(h: _Handler) -> None:
+    with h.app.db() as conn:
+        h._json({"albums": albums.albums(conn), "favorites": albums.favorite_count(conn)})
+
+
+def api_album_create(h: _Handler) -> None:
+    body = h.body()
+    with h.app.db() as conn:
+        try:
+            aid = albums.create(conn, body.get("name"))
+            added = albums.add(conn, aid, _hex_ids(body.get("ids") or []))
+        except albums.AlbumError as e:
+            raise ApiError(400, str(e)) from e
+    h._json({"id": aid, "added": added})
+
+
+def api_album_change(h: _Handler, album_id: str) -> None:
+    """{"name": …} renames, {"delete": true} deletes the album (not its photos), {"add"/"remove": [ids]}."""
+    body, aid = h.body(), int(album_id)
+    with h.app.db() as conn:
+        try:
+            if body.get("delete"):
+                albums.delete(conn, aid)
+                return h._json({"ok": True})
+            if body.get("name") is not None:
+                albums.rename(conn, aid, body["name"])
+            added = albums.add(conn, aid, _hex_ids(body["add"])) if body.get("add") else 0
+            removed = albums.remove(conn, aid, _hex_ids(body["remove"])) if body.get("remove") else 0
+        except albums.AlbumError as e:
+            raise ApiError(400, str(e)) from e
+        except KeyError as e:
+            raise ApiError(404, "No such album.") from e
+    h._json({"ok": True, "added": added, "removed": removed})
+
+
+# -- clean up: copies, look-alikes, series -------------------------------------------------------
+
+def api_cleanup(h: _Handler) -> None:
+    kind = h.query.get("kind") or "series"
+    if kind not in ("series", "similar", "copies"):
+        raise ApiError(400, "unknown kind")
+    offset = max(int(h.query.get("offset", 0) or 0), 0)
+    limit = min(max(int(h.query.get("limit", 30) or 30), 1), 100)
+    with h.app.db() as conn:
+        groups = h.app.dupes.groups(conn)
+        page = groups[kind][offset:offset + limit]
+        tiles = library.tiles_for(conn, ["c1:" + x for g in page for x in g["items"]])
+        out = []
+        for g in page:
+            items = [tiles["c1:" + x] for x in g["items"] if "c1:" + x in tiles]
+            extra = {}
+            if kind == "copies":
+                _, files = library.files_of(conn, "c1:" + g["best"])
+                extra = {"files": [f for f in files if f["status"] == "present"], "spare_bytes": g["spare_bytes"]}
+            out.append({"items": items, "best": g["best"], **extra})
+        hashed = groups["hashed"]
+        photos = conn.execute(f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT}").fetchone()[0]
+    h._json({"kind": kind, "groups": out, "offset": offset,
+             "counts": {k: len(groups[k]) for k in ("series", "similar", "copies")},
+             "hashed": hashed, "photos": photos})
+
+
+# -- copy out -------------------------------------------------------------------------------------
+
+def _query_cids(app: AppServer, conn, q: dict) -> list[str]:
+    """Everything a library view shows (its search and filters), in its order, up to copyout.MAX_ITEMS."""
+    q = {k: v for k, v in q.items() if isinstance(k, str) and isinstance(v, (str, int, list))}
+    text = str(q.get("q") or "").strip()
+    if text and app.search.ranks(conn):
+        hits, _weak = app.search.find(conn, text, filters=q)
+        return [x.content_id for x in hits[:copyout.MAX_ITEMS]]
+    filters, terms = q, library.terms_of(text)
+    if text:
+        found = split_names(conn, text)
+        if found.people or found.places:
+            filters = {**q, **found.filters()}
+            terms = library.terms_of(found.rest) if found.rest else []
+    where, args = library.filter_sql(filters, terms)
+    return [r[0] for r in conn.execute(
+        f"SELECT m.content_id FROM media m WHERE {where} ORDER BY {library.NEWEST_FIRST}, m.content_id LIMIT ?",
+        [*args, copyout.MAX_ITEMS])]
+
+
+def _copy_items(h: _Handler, body: dict) -> list[dict]:
+    layout = body.get("layout") or "date"
+    with h.app.db() as conn:
+        cids = _hex_ids(body["ids"]) if body.get("ids") else _query_cids(h.app, conn, body.get("query") or {})
+        try:
+            return copyout.plan(conn, cids, layout)
+        except copyout.CopyError as e:
+            raise ApiError(400, str(e)) from e
+
+
+def api_copyout(h: _Handler) -> None:
+    """{"ids": [...]} or {"query": {the library's filters}}, "layout", "folder"."""
+    body = h.body()
+    if h.app.server is not None:        # on a NAS: a zip to download (GET /api/copyout/zip/<key>)
+        items = _copy_items(h, body)
+        key = secrets.token_urlsafe(12)
+        now = time.time()
+        h.app._zips = {k: v for k, v in h.app._zips.items() if now - v[0] < 600}
+        h.app._zips[key] = (now, items, str(body.get("name") or "ImageSorter"))
+        return h._json({"zip": f"/api/copyout/zip/{key}", "count": sum(1 for i in items if i["src"])})
+    items = _copy_items(h, body)
+    try:
+        h.app.copier.start(items, str(body.get("folder") or ""))
+    except copyout.CopyError as e:
+        raise ApiError(400, str(e)) from e
+    h._json({"ok": True, "copy": h.app.copier.snapshot()})
+
+
+def api_copyout_cancel(h: _Handler) -> None:
+    h.app.copier.cancel()
+    h._json({"ok": True})
+
+
+def api_copyout_open(h: _Handler) -> None:
+    target = h.app.copier.snapshot().get("target")
+    if not target or h.app.server is not None:
+        raise ApiError(400, "Nothing was copied.")
+    _open_with_system(target)
+    h._json({"ok": True})
+
+
+def api_copyout_zip(h: _Handler, key: str) -> None:
+    entry = h.app._zips.pop(key, None)
+    if entry is None:
+        raise ApiError(404, "This download has expired. Start it again.")
+    _at, items, name = entry
+    safe = re.sub(r"[^\w .-]", "_", name)[:60] or "ImageSorter"
+    h.send_response(200)
+    h.send_header("Content-Type", "application/zip")
+    h.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(safe + ".zip"))
+    h.send_header("Connection", "close")
+    h.end_headers()
+    h.close_connection = True
+    copyout.zip_stream(items, h.wfile.write)
+
+
+# -- backup of your own work ----------------------------------------------------------------------
+
+def api_backup_download(h: _Handler) -> None:
+    with h.app.db() as conn:
+        data = backup.export(conn)
+    raw = json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8")
+    h.send_response(200)
+    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(backup.file_name()))
+    h.send_header("Content-Length", str(len(raw)))
+    h.end_headers()
+    h.wfile.write(raw)
+
+
+def api_backup_save(h: _Handler) -> None:
+    """Desktop: write the backup to the file chosen in the save dialog."""
+    if h.app.server is not None:
+        raise ApiError(400, "Download the backup instead.")
+    path = Path(str(h.body().get("path") or ""))
+    if not path.is_absolute():
+        raise ApiError(400, "Choose where to save the backup.")
+    if path.suffix.lower() != ".json":
+        path = path.with_suffix(".json")
+    with h.app.db() as conn:
+        data = backup.export(conn)
+    try:
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError as e:
+        raise ApiError(400, f"Could not save there: {e}") from e
+    h._json({"ok": True, "path": str(path), **backup.summary(data)})
+
+
+def api_backup_info(h: _Handler) -> None:
+    with h.app.db() as conn:
+        data = backup.export(conn)
+        last = get_setting(conn, "backup_last")
+    folder = h.app.data_dir / backup.AUTO_DIR
+    files = sorted(folder.glob("imagesorter-backup-*.json"), reverse=True) if folder.is_dir() else []
+    h._json({**backup.summary(data), "auto_folder": str(folder), "auto_files": [f.name for f in files],
+             "last": float(last) if last else None, "file_name": backup.file_name()})
+
+
+def api_backup_restore(h: _Handler) -> None:
+    """The body is the backup file itself, or {"path": a backup file on this PC}."""
+    body = h.body()
+    if "imagesorter_backup" not in body and body.get("path") and h.app.server is None:
+        try:
+            body = backup.parse(Path(str(body["path"])).read_bytes())
+        except OSError as e:
+            raise ApiError(400, f"Could not read that file: {e}") from e
+        except backup.BackupError as e:
+            raise ApiError(400, str(e)) from e
+    try:
+        data = backup.parse(json.dumps(body))
+    except backup.BackupError as e:
+        raise ApiError(400, str(e)) from e
+    with h.app.db() as conn:
+        done = backup.restore(conn, data)
+    h._json({"ok": True, **done})
+
+
+
 ROUTES = [
     ("GET", r"/api/server/logins", api_logins),
     ("DELETE", r"/api/server/logins/(\d+)", api_remove_login),
@@ -1664,6 +2055,24 @@ ROUTES = [
     ("POST", r"/api/setup/exiftool", api_install_exiftool),
     ("GET", r"/api/update", api_update_check),
     ("POST", r"/api/update/open", api_update_open),
+    ("POST", r"/api/update/install", api_update_install),
+    ("POST", r"/api/update/dismiss", api_update_dismiss),
+    ("POST", r"/api/app/show", api_app_show),
+    ("POST", r"/api/app/restart", api_app_restart),
+    ("POST", r"/api/index/move", api_index_move),
+    ("POST", r"/api/favorite", api_favorite),
+    ("GET", r"/api/albums", api_albums),
+    ("POST", r"/api/albums", api_album_create),
+    ("POST", r"/api/albums/(\d+)", api_album_change),
+    ("GET", r"/api/cleanup", api_cleanup),
+    ("POST", r"/api/copyout", api_copyout),
+    ("POST", r"/api/copyout/cancel", api_copyout_cancel),
+    ("POST", r"/api/copyout/open", api_copyout_open),
+    ("GET", r"/api/copyout/zip/([\w-]+)", api_copyout_zip),
+    ("GET", r"/api/backup", api_backup_info),
+    ("GET", r"/api/backup/file", api_backup_download),
+    ("POST", r"/api/backup/save", api_backup_save),
+    ("POST", r"/api/backup/restore", api_backup_restore),
     ("GET", rf"/thumb/{HEX}", serve_thumb),
     ("GET", rf"/file/{HEX}", serve_file),
     ("GET", rf"/preview/{HEX}", serve_preview),
@@ -1726,6 +2135,7 @@ PHONE_ROUTES = [
     ("GET", r"/api/people/(\d+)", api_person),
     ("GET", r"/face/(\d+)", serve_face),
     ("GET", r"/api/places", api_places),
+    ("GET", r"/api/albums", api_albums),
     ("GET", r"/api/ask", api_ask_state),
     ("POST", r"/api/ask", api_ask),        # only reads the library, like the rest
 ]
