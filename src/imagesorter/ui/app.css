@@ -383,6 +383,7 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 /* Places: islands and areas, places without a town, and Set place… */
 .place-list .town.area { font-style: italic; }
 .place-list .town.vague { color: var(--muted); cursor: default; }
+.place-results .sub { margin-left: 8px; color: var(--muted); font-size: 13px; }
 .place-results { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; margin: 8px 0; }
 .place-results .folder-row.picked { background: rgba(245, 165, 36, .16); outline: 1px solid var(--accent); }
 .place-scope { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; }

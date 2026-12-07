@@ -256,7 +256,7 @@ async function setPlace(d, it, panel) {
     results.innerHTML = "";
     for (const p of r.places) {
       const btn = h("button", { type: "button", class: "folder-row", role: "option", onclick: () => pick(p, btn), ondblclick: () => done(p) },
-        icon("pin"), h("span", {}, p.name, h("span", { class: "sub" }, ` ${p.sub}`)));
+        icon("pin"), h("span", {}, p.name, h("span", { class: "sub" }, p.sub)));
       results.append(btn);
     }
     if (!r.places.length) results.append(h("p", { class: "sub" }, "No place of that name."));

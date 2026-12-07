@@ -17,6 +17,7 @@ and on ARM models with a 64-bit processor.
 | AI speed | Slow on a NAS processor (days for the first run of a big library) | Fast, above all with a graphics card |
 | Up to date | Always: the NAS checks for new files on its own | When the PC is on |
 | Ask Claude (Claude Desktop) | Not yet | Yes |
+| Text in pictures (receipts, screenshots) | No (needs Windows) | Yes |
 | Good when | Several people or devices use it; the PC is often off | One main PC; you want the AI to be quick |
 
 An index made by one cannot be moved to the other yet, so pick one to start with. For the second way, see [A Windows PC with the photos on a NAS](#a-windows-pc-with-the-photos-on-a-nas)
@@ -130,6 +131,8 @@ The differences:
   Add it to the home screen to open it like an app.
 - **Ask Claude** (Claude Desktop) is not available yet with the NAS version: Claude Desktop runs on
   your PC and cannot reach the NAS's index.
+- **Text in pictures** (screenshots, receipts, signs) is not read: it uses the text recognition
+  built into Windows. File and folder names, smart search, what is said and everything else work.
 - ImageSorter looks for new files once an hour and when you click **Check for new files**.
 
 ## Away from home
