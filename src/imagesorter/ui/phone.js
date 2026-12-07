@@ -23,7 +23,8 @@ async function fillPhoneCard(card) {
   card.append(h("p", {}, "Search and look through your library on your phone, at home and away. ",
     "The phone talks to this PC through Tailscale, a private network only your own devices are in; ",
     "nothing goes through ImageSorter’s or anyone else’s server, and your photos stay on this PC. ",
-    "From the phone you can only look: nothing can be changed or deleted."));
+    p.edit ? "From the phone you can look, star photos and put them in albums; nothing can be deleted."
+      : "From the phone you can only look: nothing can be changed or deleted."));
 
   const save = async (changes) => {
     try { await api("POST", "/phone/settings", changes); } catch (e) { toast(e.message, 6000); }
@@ -38,6 +39,29 @@ async function fillPhoneCard(card) {
         : p.error ? p.error
         : `On at ${p.url}${p.name_url ? ` (also ${p.name_url})` : ""}: only devices in your Tailscale network can open it.`)),
     h("label", { class: "switch" }, sw, h("span", { class: "track" }))));
+
+  if (p.enabled && !p.error) {
+    const editSw = h("input", { type: "checkbox", role: "switch", "aria-label": "Stars and albums from the phone", ...(p.edit ? { checked: true } : {}) });
+    editSw.addEventListener("change", () => save({ edit: editSw.checked }));
+    card.append(h("div", { class: "setting" },
+      h("div", { class: "txt" }, h("strong", {}, "Stars and albums from the phone"),
+        h("span", {}, p.edit ? "Paired phones can star photos and add them to albums (or take them out). Renaming and deleting albums stays on this PC."
+          : "Off: the phone can only look.")),
+      h("label", { class: "switch" }, editSw, h("span", { class: "track" }))));
+    const hs = p.https;
+    const httpsSw = h("input", { type: "checkbox", role: "switch", "aria-label": "HTTPS for the phone page", ...(hs.on ? { checked: true } : {}) });
+    httpsSw.addEventListener("change", () => save({ https: httpsSw.checked }));
+    const httpsText = !hs.on ? "Off: the page uses plain HTTP inside Tailscale (still encrypted by Tailscale). Phones can add it to the home screen, but not install it as an app."
+      : hs.ready ? "On: the page has a certificate from Tailscale, so phones can install it as an app (browser menu, “Install app” or “Add to Home screen”)."
+      : hs.busy ? "Asking Tailscale for a certificate… (the first time can take a minute)"
+      : hs.error || "Waiting for Tailscale…";
+    card.append(h("div", { class: "setting" },
+      h("div", { class: "txt" }, h("strong", {}, "HTTPS (install as an app)"),
+        h("span", { class: hs.on && !hs.ready && hs.error ? "warn" : "" }, httpsText),
+        hs.on && !hs.ready && hs.error ? h("span", {}, h("button", { type: "button", class: "btn small", onclick: () => save({ https_retry: true }) }, "Try again")) : null),
+      h("label", { class: "switch" }, httpsSw, h("span", { class: "track" }))));
+    if (hs.busy) phoneTimer = setTimeout(() => { if (card.isConnected) fillPhoneCard(card); }, 3000);
+  }
 
   if (!p.enabled || p.error) {
     card.append(h("details", { class: "phone-help", ...(p.enabled && !ts.running ? { open: true } : {}) },
@@ -68,7 +92,9 @@ async function fillPhoneCard(card) {
       qr.innerHTML = r.qr;
       pairBox.append(qr, h("div", { class: "txt" },
         h("strong", {}, "Scan this with the phone’s camera"),
-        h("span", {}, "Tailscale must be on, on the phone. The page opens in the phone’s browser; then use the browser menu, “Add to Home screen”, to keep it like an app."),
+        h("span", {}, p.https && p.https.ready
+          ? "Tailscale must be on, on the phone. The page opens in the phone’s browser; then use the browser menu, “Install app” (Android) or Share → “Add to Home Screen” (iPhone)."
+          : "Tailscale must be on, on the phone. The page opens in the phone’s browser; then use the browser menu, “Add to Home screen”, to keep it like an app."),
         h("span", {}, "Or open ", h("code", {}, p.url), " on the phone and type ", h("code", { class: "code" }, `${r.code.slice(0, 4)}-${r.code.slice(4)}`)),
         left,
         h("div", {}, h("button", { type: "button", class: "btn small", onclick: async () => {

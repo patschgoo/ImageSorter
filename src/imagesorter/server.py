@@ -20,6 +20,8 @@ import queue
 import re
 import secrets
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -41,6 +43,7 @@ from imagesorter import (
     copyout,
     dates,
     dupes,
+    gpslog,
     kinds,
     library,
     nas,
@@ -126,6 +129,12 @@ class AppServer:
         self.phone_pairing = phone.Pairing()
         self.phone_httpd: ThreadingHTTPServer | None = None
         self.phone_error: str | None = None
+        self.phone_name: str | None = None       # the Tailscale name for HTTPS when phone_host is set (tests)
+        self.phone_tls: ssl.SSLContext | None = None
+        self.phone_tls_name: str | None = None
+        self.phone_tls_error: str | None = None
+        self._tls_checked = 0.0
+        self._tls_busy = False
         self._phone_lock = threading.Lock()
         self._phone_wake = threading.Event()
         self._closing = threading.Event()
@@ -240,7 +249,45 @@ class AppServer:
 
     def phone_url(self) -> str | None:
         addr = self.phone_address
+        if addr and self.phone_tls is not None and self.phone_tls_name:
+            return f"https://{self.phone_tls_name}:{addr[1]}/"
         return f"http://{addr[0]}:{addr[1]}/" if addr else None
+
+    TLS_RECHECK_S = 86400        # a certificate is asked for again once a day (Tailscale renews it)
+    TLS_RETRY_S = 3600           # after a failure, once an hour (or at once with "Try again")
+
+    def _phone_tls_soon(self, name: str | None, want: bool) -> None:
+        """Get (or renew) the Tailscale certificate in the background; HTTPS works once it is there."""
+        if not want or not name:
+            self.phone_tls = None
+            self.phone_tls_error = None if not want else "This PC has no Tailscale name (MagicDNS is off): HTTPS needs one."
+            if self.phone_httpd is not None:
+                self.phone_httpd.tls = None   # type: ignore[attr-defined]
+            return
+        wait = self.TLS_RECHECK_S if self.phone_tls is not None else self.TLS_RETRY_S
+        if self._tls_busy or (name == self.phone_tls_name and time.time() - self._tls_checked < wait):
+            return
+        self._tls_busy = True
+
+        def run() -> None:
+            try:
+                crt, key = tailscale.cert(name, self.data_dir / "phone-tls")
+                ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+                ctx.load_cert_chain(crt, key)
+                self.phone_tls, self.phone_tls_error = ctx, None
+                log.info("phone page: HTTPS certificate for %s", name)
+            except (tailscale.CertError, OSError, ssl.SSLError) as e:
+                self.phone_tls, self.phone_tls_error = None, str(e)
+                log.info("phone page: no HTTPS: %s", e)
+            finally:
+                self.phone_tls_name = name
+                self._tls_checked = time.time()
+                self._tls_busy = False
+                httpd = self.phone_httpd
+                if httpd is not None:
+                    httpd.tls = self.phone_tls   # type: ignore[attr-defined]
+
+        threading.Thread(target=run, name="phone-cert", daemon=True).start()
 
     def _close_phone(self) -> None:
         if self.phone_httpd is not None:
@@ -253,16 +300,17 @@ class AppServer:
         """Start, move or stop the phone listener to match the setting and the Tailscale address."""
         with self.db() as conn:
             on, port = phone.enabled(conn) and not self.server, phone.port(conn)  # on a NAS the phone page is /m
+            https = phone.https_wanted(conn)
         with self._phone_lock:
             if self._closing.is_set():
                 return
-            host, error = None, None
+            host, error, name = None, None, None
             if on:
                 if self.phone_host:
-                    host = self.phone_host
+                    host, name = self.phone_host, self.phone_name
                 else:
                     ts = self.tailscale_status(max_age)
-                    host = ts.ip if ts.running else None
+                    host, name = (ts.ip if ts.running else None), ts.name
                     if not host:
                         error = ts.error or ("Tailscale is not running on this PC." if ts.installed
                                              else "Tailscale is not installed on this PC.")
@@ -271,16 +319,18 @@ class AppServer:
                 self.phone_pairing.cancel()
             if on and host and self.phone_httpd is None:
                 try:
-                    httpd = ThreadingHTTPServer((host, port), _PhoneHandler)
+                    httpd = _PhoneHTTPServer((host, port), _PhoneHandler)
                 except OSError as e:
                     error = f"Could not open the phone page on {host}:{port}: {e.strerror or e}"
                 else:
-                    httpd.daemon_threads = True
+                    httpd.tls = self.phone_tls if name == self.phone_tls_name else None
                     httpd.app = self  # type: ignore[attr-defined]
                     threading.Thread(target=httpd.serve_forever, name="phone-http", daemon=True).start()
                     self.phone_httpd = httpd
                     log.info("phone page on http://%s:%s/", host, port)
             self.phone_error = error
+            if on and self.phone_httpd is not None:
+                self._phone_tls_soon(name, https)
 
     def check_synced_folders(self) -> list[int]:
         """Scan the Syncthing folders that changed since the last look (the first look only notes them)."""
@@ -418,6 +468,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def handle_one_request(self) -> None:
         self._body_read = False
+        self._body_cache = {}
         super().handle_one_request()
         # A body nobody read would be taken for the next request on this connection.
         n = int(self.headers.get("Content-Length") or 0) if getattr(self, "headers", None) else 0
@@ -488,9 +539,25 @@ class _Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "Please log in.")
         return True
 
-    def body(self) -> dict:
+    def raw_body(self, limit: int) -> bytes:
+        """A file sent as the request's body (not JSON)."""
         n = int(self.headers.get("Content-Length") or 0)
-        if not n or self._body_read:
+        if n > limit:
+            raise ApiError(413, f"The file is too big (over {limit // (1024 * 1024)} MB).")
+        self._body_read = True
+        data = bytearray()
+        while len(data) < n:
+            chunk = self.rfile.read(min(4 * 1024 * 1024, n - len(data)))
+            if not chunk:
+                break
+            data += chunk
+        return bytes(data)
+
+    def body(self) -> dict:
+        if self._body_read:
+            return getattr(self, "_body_cache", {})
+        n = int(self.headers.get("Content-Length") or 0)
+        if not n:
             return {}
         self._body_read = True
         try:
@@ -499,6 +566,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "invalid JSON") from e
         if not isinstance(data, dict):
             raise ApiError(400, "expected a JSON object")
+        self._body_cache = data
         return data
 
     def _json(self, data, status: int = 200) -> None:
@@ -577,6 +645,33 @@ class _Handler(BaseHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
                 left -= len(chunk)
+
+
+class _PhoneHTTPServer(ThreadingHTTPServer):
+    """The phone listener: plain HTTP and, once Tailscale gave a certificate, HTTPS on the same port.
+    The first byte tells them apart (a TLS handshake starts with 0x16)."""
+
+    daemon_threads = True
+    tls: ssl.SSLContext | None = None
+
+    def finish_request(self, request, client_address) -> None:
+        ctx = self.tls
+        if ctx is not None:
+            try:
+                request.settimeout(15)
+                if request.recv(1, socket.MSG_PEEK) == b"\x16":
+                    request = ctx.wrap_socket(request, server_side=True)
+                request.settimeout(None)
+            except (OSError, ssl.SSLError):
+                return
+        try:
+            self.RequestHandlerClass(request, client_address, self)
+        finally:
+            if isinstance(request, ssl.SSLSocket):
+                try:
+                    request.close()
+                except OSError:
+                    pass
 
 
 class _PhoneHandler(_Handler):
@@ -1615,13 +1710,17 @@ def api_phone(h: _Handler) -> None:
     app.phone_refresh(max_age=5)
     with app.db() as conn:
         on, port = phone.enabled(conn), phone.port(conn)
+        edit = phone.can_edit(conn)
+        https = phone.https_wanted(conn)
         devices = phone.devices(conn)
         synced = phone.synced_roots(conn)
     ts = app.tailscale_status(max_age=5) if not app.phone_host else None
     pairing = app.phone_pairing
     h._json({
-        "enabled": on, "port": port, "url": app.phone_url(), "error": app.phone_error,
-        "name_url": f"http://{ts.name}:{port}/" if ts and ts.name and app.phone_httpd else None,
+        "enabled": on, "port": port, "url": app.phone_url(), "error": app.phone_error, "edit": edit,
+        "https": {"on": https, "ready": app.phone_tls is not None, "busy": app._tls_busy,
+                  "error": app.phone_tls_error if https else None},
+        "name_url": f"http://{ts.name}:{port}/" if ts and ts.name and app.phone_httpd and app.phone_tls is None else None,
         "tailscale": ts.as_dict() if ts else {"installed": True, "running": True, "ip": app.phone_host},
         "devices": devices,
         "synced": synced,
@@ -1635,6 +1734,13 @@ def api_phone_settings(h: _Handler) -> None:
     with h.app.db() as conn:
         if "enabled" in b:
             phone.set_enabled(conn, bool(b["enabled"]))
+        if "edit" in b:
+            phone.set_can_edit(conn, bool(b["edit"]))
+        if "https" in b:
+            with transaction(conn):
+                set_setting(conn, "phone_https", "yes" if b["https"] else "no")
+        if b.get("https_retry"):
+            h.app._tls_checked = 0.0
         if "port" in b:
             port = b["port"]
             if not isinstance(port, int) or not 1024 <= port <= 65535:
@@ -1686,8 +1792,35 @@ def phone_me(h: _Handler) -> None:
             f"SELECT COUNT(*) FROM media m WHERE {library.PRESENT} AND m.gps_lat IS NOT NULL").fetchone()[0]
         smart = h.app.search.ready(conn)
         _, can_ask = ask.spec_and_ready(h.app, conn)
-    h._json({"device": getattr(h, "device", None) or h.login, "version": __version__, "total": total, "people": named, "with_gps": with_gps,
-             "smart": smart, "ask": can_ask})
+        edit = phone.can_edit(conn) if getattr(h, "device", None) else True     # on a NAS: the whole app anyway
+    url = h.app.phone_url() if getattr(h, "device", None) else None
+    h._json({"https_url": url if url and url.startswith("https:") else None,"device": getattr(h, "device", None) or h.login, "version": __version__, "total": total, "people": named, "with_gps": with_gps,
+             "smart": smart, "ask": can_ask, "edit": edit})
+
+
+def _phone_may_edit(h: _Handler) -> None:
+    with h.app.db() as conn:
+        if not phone.can_edit(conn):
+            raise ApiError(403, "Stars and albums can only be changed on the PC (Settings → Phone).")
+
+
+def phone_favorite(h: _Handler) -> None:
+    _phone_may_edit(h)
+    api_favorite(h)
+
+
+def phone_album_create(h: _Handler) -> None:
+    _phone_may_edit(h)
+    api_album_create(h)
+
+
+def phone_album_change(h: _Handler, album_id: str) -> None:
+    """From a phone: only adding and taking out, never renaming or deleting an album."""
+    _phone_may_edit(h)
+    body = h.body()
+    if set(body) - {"add", "remove"}:
+        raise ApiError(403, "Albums are renamed and deleted on the PC.")
+    api_album_change(h, album_id)
 
 
 # -- server mode (a NAS) ---------------------------------------------------------------
@@ -1892,6 +2025,34 @@ def api_album_change(h: _Handler, album_id: str) -> None:
         except KeyError as e:
             raise ApiError(404, "No such album.") from e
     h._json({"ok": True, "added": added, "removed": removed})
+
+
+# -- GPS logs ----------------------------------------------------------------------------------------
+
+def api_gps_logs(h: _Handler) -> None:
+    with h.app.db() as conn:
+        h._json({"logs": gpslog.logs(conn)})
+
+
+def api_gps_log_add(h: _Handler) -> None:
+    """The body is the file itself (GPX, JSON or ZIP); ?name= its file name."""
+    raw = h.raw_body(gpslog.MAX_BYTES)
+    name = str(h.query.get("name") or "GPS log")
+    with h.app.db() as conn:
+        try:
+            added = gpslog.add(conn, name, raw)
+        except gpslog.LogError as e:
+            raise ApiError(400, str(e)) from e
+        places.update(conn)
+        h._json({**added, "logs": gpslog.logs(conn)})
+
+
+def api_gps_log_remove(h: _Handler, log_id: str) -> None:
+    with h.app.db() as conn:
+        if not gpslog.remove(conn, int(log_id)):
+            raise ApiError(404, "No such GPS log.")
+        places.update(conn)
+        h._json({"ok": True, "logs": gpslog.logs(conn)})
 
 
 # -- clean up: copies, look-alikes, series -------------------------------------------------------
@@ -2417,6 +2578,9 @@ ROUTES = [
     ("GET", r"/api/cleanup", api_cleanup),
     ("POST", r"/api/trash", api_trash),
     ("POST", r"/api/kind", api_kind),
+    ("GET", r"/api/gps-logs", api_gps_logs),
+    ("POST", r"/api/gps-logs", api_gps_log_add),
+    ("DELETE", r"/api/gps-logs/(\d+)", api_gps_log_remove),
     ("GET", r"/api/drive-bin", api_drive_bin),
     ("GET", r"/api/cleanup/old-ids", api_cleanup_old_ids),
     ("POST", r"/api/cleanup/drive-copies", api_cleanup_drive_copies),
@@ -2480,8 +2644,11 @@ ROUTES = [
     ("DELETE", r"/api/phone/devices/(\d+)", api_phone_device_remove),
 ]
 
-# What a paired phone may do: look, never change.
+# What a paired phone may do: look, and (if allowed in Settings → Phone) star and use albums.
 PHONE_ROUTES = [
+    ("POST", r"/api/favorite", phone_favorite),
+    ("POST", r"/api/albums", phone_album_create),
+    ("POST", r"/api/albums/(\d+)", phone_album_change),
     ("GET", r"/api/phone/me", phone_me),
     ("GET", r"/api/media", api_media),
     ("GET", r"/api/facets", api_facets),

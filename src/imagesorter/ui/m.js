@@ -1,6 +1,6 @@
 "use strict";
 // The phone page: search and browse the library from a phone, over Tailscale (see phone.py).
-// It can only look: nothing in the library can be changed from here.
+// It looks, and (if allowed on the PC) stars photos and puts them in albums. Nothing is deleted from here.
 
 const KEY = "imagesorter.phone.key";
 const PAGE = 90;
@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   key: localStorage.getItem(KEY),
   view: "library",
-  q: "", kind: "", person: null, place: null, country: null, dates: null,
+  q: "", kind: "", person: null, place: null, country: null, area: null, dates: null,
   items: [], total: 0, offset: 0, mode: "timeline", loading: false, done: false, lastMonth: null, gen: 0,
   me: null,
 };
@@ -123,6 +123,7 @@ function query(offset) {
   if (state.person) p.set("person", state.person.id);
   if (state.place) p.set("place", state.place.id);
   if (state.country) p.set("country", state.country.cc);
+  if (state.area) p.set("bbox", state.area.box);
   if (state.album) p.set(state.album.fav ? "fav" : "album", state.album.fav ? "1" : state.album.id);
   for (const [k, v] of Object.entries(state.dates || {})) p.set(k, v);
   return `/api/media?${p}`;
@@ -171,12 +172,12 @@ function renderCount(r) {
   const c = $("count");
   c.innerHTML = "";
   if (r.mode === "ranked") c.append(h("strong", {}, plural(r.total, "match")), r.weak ? " · nothing very close, these come nearest" : " · best first");
-  else c.append(h("strong", {}, plural(r.total, what)), state.q || state.person || state.place || state.country || state.dates ? "" : " · newest first");
+  else c.append(h("strong", {}, plural(r.total, what)), state.q || state.person || state.place || state.country || state.area || state.dates ? "" : " · newest first");
 }
 
 function renderEmpty() {
   const g = $("grid");
-  if (state.q || state.person || state.place || state.country || state.kind || state.dates) {
+  if (state.q || state.person || state.place || state.country || state.area || state.kind || state.dates) {
     g.append(h("div", { class: "empty" }, h("strong", {}, "Nothing found"), "Try other words, or fewer filters."));
   } else {
     g.append(h("div", { class: "empty" }, h("strong", {}, "The library is empty"), "Add folders in ImageSorter on your PC."));
@@ -210,6 +211,7 @@ function renderScope() {
   if (state.person) s.append(chip(state.person.name, () => { state.person = null; }));
   if (state.place) s.append(chip(state.place.name, () => { state.place = null; }));
   if (state.country) s.append(chip(state.country.name, () => { state.country = null; }));
+  if (state.area) s.append(chip(state.area.name, () => { state.area = null; }));
   if (state.album) s.append(chip(state.album.name, () => { state.album = null; }));
   if (state.dates) s.append(chip(datesLabel(state.dates), () => { state.dates = null; }));
   $("date-btn").classList.toggle("on", !!state.dates);
@@ -241,6 +243,7 @@ function datesFilters() {
   if (state.person) p.set("person", state.person.id);
   if (state.place) p.set("place", state.place.id);
   if (state.country) p.set("country", state.country.cc);
+  if (state.area) p.set("bbox", state.area.box);
   if (state.album) p.set(state.album.fav ? "fav" : "album", state.album.fav ? "1" : state.album.id);
   return p;
 }
@@ -437,7 +440,7 @@ async function renderPeople(cached = false) {
     return;
   }
   const grid = (list) => h("div", { class: "people" }, list.map((p) => h("button", { type: "button", class: "person",
-    onclick: () => { state.person = { id: p.id, name: p.name || "Someone" }; state.place = state.country = state.album = null; show("library"); reload(); } },
+    onclick: () => { state.person = { id: p.id, name: p.name || "Someone" }; state.place = state.country = state.area = state.album = null; show("library"); reload(); } },
     p.cover ? h("img", { src: withKey(`/face/${p.cover}`), alt: "", loading: "lazy" }) : h("span", { class: "noface" }),
     h("span", {}, p.name || "Not named"), h("small", {}, plural(p.items, "item")))));
   if (named.length) { v.append(h("h2", {}, "People"), grid(named)); }
@@ -449,7 +452,7 @@ async function renderPeople(cached = false) {
 }
 
 async function renderPlaces(cached = false) {
-  const v = $("view-places");
+  const v = $("places-list");
   let r = cached && lists.places;
   if (!r) {
     v.innerHTML = "";
@@ -457,21 +460,24 @@ async function renderPlaces(cached = false) {
   }
   v.innerHTML = "";
   if (!r.countries.length) {
+    $("map-box").hidden = true;
     v.append(h("div", { class: "empty" }, h("strong", {}, "No places yet"),
       "Places come from the location your phone or camera saved in each photo."));
     return;
   }
+  $("map-box").hidden = !!nameFilter() || !r.points.length;
+  if (!$("map-box").hidden) showMap(r);
   const list = h("div", { class: "list" });
   for (const c of r.countries) {
     const towns = c.towns.filter((t) => matches(t.name, t.region, c.name));
     const hit = matches(c.name);
     if (!hit && !towns.length) continue;
     list.append(h("button", { type: "button", class: "row country",
-      onclick: () => { state.country = { cc: c.cc, name: c.name }; state.place = state.person = state.album = null; show("library"); reload(); } },
+      onclick: () => { state.country = { cc: c.cc, name: c.name }; state.place = state.person = state.area = state.album = null; show("library"); reload(); } },
       h("span", { class: "grow" }, c.name), h("span", { class: "n" }, c.count.toLocaleString("en-GB"))));
     for (const t of (nameFilter() ? towns : c.towns.slice(0, 12))) {
       list.append(h("button", { type: "button", class: "row town",
-        onclick: () => { state.place = { id: t.id, name: t.name }; state.country = state.person = state.album = null; show("library"); reload(); } },
+        onclick: () => { state.place = { id: t.id, name: t.name }; state.country = state.person = state.area = state.album = null; show("library"); reload(); } },
         h("span", { class: "grow" }, t.name, t.region ? h("small", {}, " · " + t.region) : null),
         h("span", { class: "n" }, t.count.toLocaleString("en-GB"))));
     }
@@ -479,6 +485,216 @@ async function renderPlaces(cached = false) {
   if (!list.children.length) { noneFound(v); return; }
   v.append(h("h2", {}, nameFilter() ? `Places for “${$("q").value.trim()}”` : plural(r.with_gps, "item") + " with a place"), list);
 }
+
+// -- the map: Natural Earth outlines (ui/world.json, no map service) with your photos in groups ------------
+let WORLD = null;
+const MAP = { points: [], towns: [], scale: 1, ox: 0, oy: 0, clusters: [], images: new Map(), fitted: false, ptrs: new Map() };
+
+function project(lon, lat) {
+  const s = Math.sin(Math.max(-85, Math.min(85, lat)) * Math.PI / 180);
+  return [(lon + 180) / 360 * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
+}
+
+async function loadWorld() {
+  if (WORLD) return WORLD;
+  const raw = await (await fetch("/ui/world.json")).json();
+  const decode = (lines) => lines.map((enc) => {
+    const out = new Float32Array(enc.length);
+    let lon = 0, lat = 0;
+    for (let i = 0; i < enc.length; i += 2) {
+      if (i === 0) { lon = enc[0]; lat = enc[1]; } else { lon += enc[i]; lat += enc[i + 1]; }
+      const [x, y] = project(lon / 100, lat / 100);
+      out[i] = x; out[i + 1] = y;
+    }
+    return out;
+  });
+  WORLD = { land: decode(raw.land), borders: decode(raw.borders) };
+  return WORLD;
+}
+
+async function showMap(r) {
+  const same = MAP.points.length === r.points.length && MAP.points[0] && MAP.points[0][2] === r.points[0][2];
+  MAP.points = r.points.map((p) => { const [x, y] = project(p[1], p[0]); return Object.assign([...p], { x, y }); });
+  MAP.towns = r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name })));
+  try { await loadWorld(); } catch { $("map-box").hidden = true; return; }
+  if (!same || !MAP.fitted) { fitMap(); MAP.fitted = true; }
+  drawMap();
+}
+
+function fitMap() {
+  const c = $("map");
+  const W = c.clientWidth || 360, H = c.clientHeight || 300;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of MAP.points) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+  const span = Math.max(x1 - x0, (y1 - y0) * W / H, 0.05);
+  MAP.scale = Math.max(Math.min(W / span * 0.75, 2 ** 15), Math.min(W, H) / 256);
+  MAP.ox = W / 2 - (x0 + x1) / 2 * MAP.scale;
+  MAP.oy = H / 2 - (y0 + y1) / 2 * MAP.scale;
+}
+
+function zoomMap(f, cx, cy) {
+  const c = $("map");
+  const W = c.clientWidth, H = c.clientHeight;
+  cx = cx ?? W / 2; cy = cy ?? H / 2;
+  const ns = Math.min(Math.max(MAP.scale * f, Math.min(W, H) / 256), 2 ** 16);
+  MAP.ox = cx - (cx - MAP.ox) * ns / MAP.scale;
+  MAP.oy = cy - (cy - MAP.oy) * ns / MAP.scale;
+  MAP.scale = ns;
+  drawMap();
+}
+
+function roundRect(g, x, y, w, hh, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + hh, r);
+  g.arcTo(x + w, y + hh, x, y + hh, r);
+  g.arcTo(x, y + hh, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function mapImage(id) {
+  let img = MAP.images.get(id);
+  if (!img) {
+    img = new Image();
+    img.onload = () => requestAnimationFrame(drawMap);
+    img.src = withKey(`/thumb/${id}`);
+    MAP.images.set(id, img);
+  }
+  return img;
+}
+
+function drawMap() {
+  const c = $("map");
+  if (!WORLD || $("map-box").hidden) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  const css = getComputedStyle(document.documentElement);
+  const col = (n) => css.getPropertyValue(n).trim();
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = col("--map-sea");
+  g.fillRect(0, 0, W, H);
+  const { scale, ox, oy } = MAP;
+  const copies = [];
+  for (let k = -1; k <= 1; k++) { const off = k * 256 * scale; if (ox + off < W && ox + off + 256 * scale > 0) copies.push(off); }
+  const path = (lines, close) => {
+    g.beginPath();
+    for (const off of copies) {
+      for (const L of lines) {
+        g.moveTo(L[0] * scale + ox + off, L[1] * scale + oy);
+        for (let i = 2; i < L.length; i += 2) g.lineTo(L[i] * scale + ox + off, L[i + 1] * scale + oy);
+        if (close) g.closePath();
+      }
+    }
+  };
+  path(WORLD.land, true);
+  g.fillStyle = col("--map-land"); g.fill("evenodd");
+  g.strokeStyle = col("--map-coast"); g.lineWidth = 1; g.stroke();
+  path(WORLD.borders, false);
+  g.strokeStyle = col("--map-border"); g.setLineDash([3, 3]); g.stroke(); g.setLineDash([]);
+  const cell = 56;
+  const groups = new Map();
+  for (const p of MAP.points) {
+    const sx = p.x * scale + ox, sy = p.y * scale + oy;
+    if (sx < -cell || sy < -cell || sx > W + cell || sy > H + cell) continue;
+    const key = Math.floor(sx / cell) + ":" + Math.floor(sy / cell);
+    let gr = groups.get(key);
+    if (!gr) { gr = { count: 0, x: 0, y: 0, id: p[2], s: 90, n: -90, w: 180, e: -180 }; groups.set(key, gr); }
+    gr.count++; gr.x += sx; gr.y += sy;
+    gr.s = Math.min(gr.s, p[0]); gr.n = Math.max(gr.n, p[0]); gr.w = Math.min(gr.w, p[1]); gr.e = Math.max(gr.e, p[1]);
+  }
+  MAP.clusters = [...groups.values()].map((gr) => ({ ...gr, sx: gr.x / gr.count, sy: gr.y / gr.count,
+    size: gr.count > 1 ? Math.min(50, 36 + Math.log2(gr.count) * 3) : 36 }));
+  MAP.clusters.sort((a, b) => a.count - b.count);
+  for (const cl of MAP.clusters) {
+    const sz = cl.size, x = cl.sx - sz / 2, y = cl.sy - sz / 2;
+    g.fillStyle = "#F3F4F7";
+    roundRect(g, x - 2, y - 2, sz + 4, sz + 4, 8); g.fill();
+    const img = mapImage(cl.id);
+    g.save();
+    roundRect(g, x, y, sz, sz, 6); g.clip();
+    if (img.complete && img.naturalWidth) {
+      const k = Math.max(sz / img.naturalWidth, sz / img.naturalHeight);
+      g.drawImage(img, cl.sx - img.naturalWidth * k / 2, cl.sy - img.naturalHeight * k / 2, img.naturalWidth * k, img.naturalHeight * k);
+    } else { g.fillStyle = "#2A2F39"; g.fillRect(x, y, sz, sz); }
+    g.restore();
+    if (cl.count > 1) {
+      const label = cl.count > 999 ? `${Math.round(cl.count / 100) / 10}k` : String(cl.count);
+      g.font = "600 12px system-ui, sans-serif";
+      const tw = g.measureText(label).width + 12;
+      g.fillStyle = col("--accent");
+      roundRect(g, x + sz - tw + 6, y - 8, tw, 20, 10); g.fill();
+      g.fillStyle = col("--on-accent");
+      g.textBaseline = "middle";
+      g.fillText(label, x + sz - tw + 12, y + 2);
+    }
+  }
+}
+
+function tapMap(x, y) {
+  const c = MAP.clusters.find((k) => Math.abs(k.sx - x) <= k.size / 2 + 6 && Math.abs(k.sy - y) <= k.size / 2 + 6);
+  if (!c) return;
+  const pad = 0.002;
+  const box = [c.s - pad, c.w - pad, c.n + pad, c.e + pad].map((n) => n.toFixed(5)).join(",");
+  const mid = [(c.s + c.n) / 2, (c.w + c.e) / 2];
+  let best = null, bd = Infinity;
+  for (const t of MAP.towns) {
+    const d = (t.lat - mid[0]) ** 2 + ((t.lon - mid[1]) * Math.cos(mid[0] * Math.PI / 180)) ** 2;
+    if (d < bd) { bd = d; best = t; }
+  }
+  state.area = { box, name: best ? `Around ${best.name}` : "This area" };
+  state.person = state.place = state.country = state.album = null;
+  show("library");
+  reload();
+}
+
+(function bindMap() {
+  const c = $("map");
+  let pinch = null, drag = null, moved = false;
+  const pos = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  c.addEventListener("pointerdown", (e) => {
+    c.setPointerCapture(e.pointerId);
+    MAP.ptrs.set(e.pointerId, pos(e));
+    if (MAP.ptrs.size === 1) { drag = { p: pos(e), ox: MAP.ox, oy: MAP.oy }; moved = false; }
+    if (MAP.ptrs.size === 2) {
+      const [a, b] = [...MAP.ptrs.values()];
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), scale: MAP.scale };
+      drag = null; moved = true;
+    }
+  });
+  c.addEventListener("pointermove", (e) => {
+    if (!MAP.ptrs.has(e.pointerId)) return;
+    MAP.ptrs.set(e.pointerId, pos(e));
+    if (pinch && MAP.ptrs.size === 2) {
+      const [a, b] = [...MAP.ptrs.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      zoomMap(pinch.scale * d / pinch.d / MAP.scale, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    } else if (drag) {
+      const [x, y] = pos(e);
+      if (Math.abs(x - drag.p[0]) + Math.abs(y - drag.p[1]) > 6) moved = true;
+      MAP.ox = drag.ox + x - drag.p[0]; MAP.oy = drag.oy + y - drag.p[1];
+      drawMap();
+    }
+  });
+  const up = (e) => {
+    MAP.ptrs.delete(e.pointerId);
+    if (MAP.ptrs.size < 2) pinch = null;
+    if (!MAP.ptrs.size) {
+      if (drag && !moved && e.type === "pointerup") tapMap(...pos(e));
+      drag = null;
+    }
+  };
+  c.addEventListener("pointerup", up);
+  c.addEventListener("pointercancel", up);
+  c.addEventListener("dblclick", (e) => zoomMap(2, ...pos(e)));
+  $("map-in").addEventListener("click", () => zoomMap(2));
+  $("map-out").addEventListener("click", () => zoomMap(0.5));
+  $("map-all").addEventListener("click", () => { fitMap(); drawMap(); });
+  new ResizeObserver(() => drawMap()).observe($("map-box"));
+})();
 
 async function renderAlbums(cached = false) {
   const v = $("view-albums");
@@ -488,7 +704,7 @@ async function renderAlbums(cached = false) {
     try { r = lists.albums = await api("/api/albums"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
   }
   v.innerHTML = "";
-  const pick = (album) => { state.album = album; state.person = state.place = state.country = null; show("library"); reload(); };
+  const pick = (album) => { state.album = album; state.person = state.place = state.country = state.area = null; show("library"); reload(); };
   const list = h("div", { class: "list" });
   if (matches("Favourites")) {
     list.append(h("button", { type: "button", class: "row country", onclick: () => pick({ fav: true, name: "Favourites" }) },
@@ -500,7 +716,9 @@ async function renderAlbums(cached = false) {
   }
   if (!list.children.length) { noneFound(v); return; }
   v.append(h("h2", {}, "Albums"), list,
-    h("p", { class: "sub", style: "margin: 8px 16px" }, "Albums and favourites are made in ImageSorter on your PC."));
+    h("p", { class: "sub", style: "margin: 8px 16px" }, state.me && state.me.edit
+      ? "Star a photo or add it to an album with the buttons at the top of a photo. Albums are renamed and deleted on your PC."
+      : "Albums and favourites are made in ImageSorter on your PC."));
 }
 
 const PLACEHOLDER = { people: "Find a person", places: "Find a place", albums: "Find an album" };
@@ -543,6 +761,7 @@ function closeViewer(fromCode = false) {
   viewing = -1;
   const v = $("viewer");
   v.hidden = true;
+  $("pick").hidden = true;
   $("v-stage").innerHTML = "";
   document.body.style.overflow = "";
   if (!fromCode && history.state && history.state.viewer) history.back();
@@ -557,12 +776,16 @@ async function fillViewer() {
   stage.innerHTML = "";
   info.innerHTML = "";
   $("v-title").textContent = "";
+  viewed = null;
+  $("v-star").hidden = $("v-album").hidden = true;
   $("viewer").scrollTop = 0;
   if (it.thumb) stage.append(h("img", { src: withKey(`/thumb/${it.id}`), alt: "" }));
   let d;
   try { d = await api(`/api/media/${it.id}`); } catch (e) { info.append(h("p", { class: "warn" }, e.message)); return; }
   if (gen !== viewerGen) return;
 
+  viewed = d;
+  showEditButtons(d);
   const date = parseLocal(d.taken_local);
   const path = d.files && d.files[0] ? d.files[0].path : "";
   $("v-title").textContent = path.split(/[\\/]/).pop();
@@ -591,12 +814,12 @@ async function fillViewer() {
     const p = d.place;
     const where = p.city ? [p.city, p.area || p.region, p.country] : p.area ? [p.area, p.country] : [`Somewhere in ${p.region ? p.region + ", " : ""}${p.country}`];
     info.append(h("div", { class: "where" }, [...new Set(where.filter(Boolean))].join(", ") +
-      (p.how === "gps" || p.manual ? "" : " (probably)")));
+      (p.how === "gps" || p.how === "log" || p.manual ? "" : " (probably)")));
   }
   const people = d.faces.filter((f) => f.person && f.name && !f.hidden);
   if (people.length) {
     info.append(h("div", { class: "faces" }, people.map((f) => h("button", { type: "button", class: "chip",
-      onclick: () => { closeViewer(); state.person = { id: f.person, name: f.name }; state.place = state.country = null; show("library"); reload(); } },
+      onclick: () => { closeViewer(); state.person = { id: f.person, name: f.name }; state.place = state.country = state.area = null; show("library"); reload(); } },
       h("img", { src: withKey(`/face/${f.face}`), alt: "" }), f.name))));
   }
   if (d.understood && d.understood.summary) info.append(h("p", {}, d.understood.summary));
@@ -613,6 +836,86 @@ async function fillViewer() {
   if (d.text) info.append(h("h3", {}, "Text in the picture"), h("p", { class: "sub" }, d.text.slice(0, 400)));
   if (path) info.append(h("div", { class: "file" }, path));
 }
+
+// -- stars and albums (when the PC allows it: Settings → Phone) --------------------------------------
+let viewed = null;      // the item open in the viewer, as /api/media/<id> gave it
+
+function showEditButtons(d) {
+  const can = !!(state.me && state.me.edit);
+  $("v-star").hidden = $("v-album").hidden = !can;
+  $("v-star").setAttribute("aria-pressed", String(!!d.favorite));
+  $("v-star").setAttribute("aria-label", d.favorite ? "Starred: tap to take the star away" : "Star");
+}
+
+$("v-star").addEventListener("click", async () => {
+  if (!viewed) return;
+  const it = state.items[viewing];
+  const on = !viewed.favorite;
+  try {
+    await api("/api/favorite", { method: "POST", body: { ids: [it.id], on } });
+  } catch (e) { toast(e.message); return; }
+  viewed.favorite = on;
+  showEditButtons(viewed);
+  lists.albums = null;
+  toast(on ? "Starred: it is in Favourites." : "Star taken away.");
+});
+
+function closePick() {
+  $("pick").hidden = true;
+  if (viewing < 0) document.body.classList.remove("sheet-open");
+}
+$("pick").addEventListener("click", (e) => { if (e.target === $("pick")) closePick(); });
+
+async function openAlbumPick() {
+  if (!viewed) return;
+  const it = state.items[viewing];
+  const sheet = $("pick-sheet");
+  $("pick").hidden = false;
+  sheet.replaceChildren(h("p", { class: "sub" }, "Loading…"));
+  let r;
+  try { r = await api("/api/albums"); } catch (e) { sheet.replaceChildren(h("p", { class: "warn" }, e.message)); return; }
+  const inAlbum = new Set((viewed.albums || []).map((a) => a.id));
+  const close = h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closePick },
+    h("span", { "aria-hidden": "true" }, "×"));
+  const list = h("div", { class: "list pick-list", role: "group", "aria-label": "Albums" });
+  for (const a of r.albums) {
+    const row = h("button", { type: "button", class: "row", role: "checkbox", "aria-checked": String(inAlbum.has(a.id)) },
+      h("span", { class: "tick", "aria-hidden": "true" }, inAlbum.has(a.id) ? "✓" : ""),
+      h("span", { class: "grow" }, a.name), h("span", { class: "n" }, a.count.toLocaleString("en-GB")));
+    row.addEventListener("click", async () => {
+      const had = inAlbum.has(a.id);
+      try {
+        await api(`/api/albums/${a.id}`, { method: "POST", body: had ? { remove: [it.id] } : { add: [it.id] } });
+      } catch (e) { toast(e.message); return; }
+      if (had) inAlbum.delete(a.id); else inAlbum.add(a.id);
+      row.setAttribute("aria-checked", String(!had));
+      row.querySelector(".tick").textContent = had ? "" : "✓";
+      viewed.albums = r.albums.filter((x) => inAlbum.has(x.id)).map((x) => ({ id: x.id, name: x.name }));
+      lists.albums = null;
+      toast(had ? `Taken out of ${a.name}.` : `Added to ${a.name}.`);
+    });
+    list.append(row);
+  }
+  const name = h("input", { type: "text", placeholder: "New album", "aria-label": "Name of a new album", maxlength: "80", enterkeyhint: "done" });
+  const form = h("form", { class: "pick-new" }, name, h("button", { type: "submit", class: "btn primary" }, "Make"));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const n = name.value.trim();
+    if (!n) return;
+    try { await api("/api/albums", { method: "POST", body: { name: n, ids: [it.id] } }); } catch (err) { toast(err.message); return; }
+    lists.albums = null;
+    toast(`Made the album ${n} with this in it.`);
+    const d = await api(`/api/media/${it.id}`).catch(() => null);
+    if (d) viewed.albums = d.albums;
+    openAlbumPick();
+  });
+  sheet.replaceChildren(
+    h("div", { class: "sheet-head" }, h("strong", {}, "Albums"), close),
+    r.albums.length ? list : h("p", { class: "sub" }, "No albums yet: make the first one."),
+    form,
+    h("p", { class: "sub" }, "Albums are renamed and deleted in ImageSorter on your PC."));
+}
+$("v-album").addEventListener("click", openAlbumPick);
 
 // swipe left / right for the next and previous one
 let touch = null;
@@ -646,6 +949,29 @@ async function start() {
   $("q").placeholder = PLACEHOLDER[state.view] || libraryPlaceholder();
   $("ask-btn").hidden = state.view !== "library" || !state.me.ask;
   reload();
+  moveToHttps();
+}
+
+// Once the PC has a Tailscale certificate, the page moves to https://<pc>.<tailnet>.ts.net:<port>/ (where
+// phones can install it as an app). The phone's key goes along in the address's # part, which never
+// leaves the phone except to that page, inside Tailscale. Only if that address answers from this phone.
+async function moveToHttps() {
+  const url = state.me && state.me.https_url;
+  if (!url || location.protocol !== "http:" || !state.key || ON_NAS) return;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 5000);
+  try {
+    await fetch(`${url}ui/icon.svg`, { mode: "no-cors", cache: "no-store", signal: ctl.signal });
+  } catch { return; } finally { clearTimeout(timer); }
+  location.replace(`${url}#key=${encodeURIComponent(state.key)}`);
+}
+
+function keyFromLink() {
+  const m = /#key=([A-Za-z0-9_-]+)/.exec(location.hash);
+  if (!m) return;
+  state.key = decodeURIComponent(m[1]);
+  localStorage.setItem(KEY, state.key);
+  history.replaceState(null, "", "/");
 }
 
 function libraryPlaceholder() {
@@ -658,6 +984,7 @@ function pairFromLink() {
   return !!m;
 }
 addEventListener("hashchange", pairFromLink);     // a QR code scanned while the page was open
+keyFromLink();
 if (ON_NAS) start();
 else if (!pairFromLink()) {
   if (state.key) start(); else showPair();

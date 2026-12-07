@@ -1,7 +1,11 @@
-"""The phone page: its own listener, pairing a phone, a phone's key, read-only access, Syncthing folders."""
+"""The phone page: its own listener, pairing a phone, a phone's key, what a phone may do (look; stars and
+albums when allowed), HTTPS with a Tailscale certificate, Syncthing folders."""
 
 import json
+import shutil
 import socket
+import ssl
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -135,6 +139,91 @@ def test_a_phone_can_look_but_not_change(srv):
     # The window's token is no phone key, and the phone's key does not open the PC's API.
     assert ask(srv, "GET", "/api/media", key=srv.token)[0] == 401
     assert call(srv, "GET", "/api/media", token=False)[0] == 403
+
+
+def test_a_phone_can_star_and_use_albums_when_allowed(srv):
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    call(srv, "POST", "/api/roots", {"path": str(srv.lib)})
+    wait_idle(srv.indexer)
+    key = pair(srv)
+    assert ask(srv, "GET", "/api/phone/me", key=key)[1]["edit"] is True       # on by default
+    hexid = ask(srv, "GET", "/api/media?limit=5", key=key)[1]["items"][0]["id"]
+
+    assert ask(srv, "POST", "/api/favorite", {"ids": [hexid], "on": True}, key=key)[0] == 200
+    assert ask(srv, "GET", f"/api/media/{hexid}", key=key)[1]["favorite"] is True
+    status, made = ask(srv, "POST", "/api/albums", {"name": "Holiday", "ids": [hexid]}, key=key)
+    assert status == 200 and made["added"] == 1
+    aid = made["id"]
+    assert ask(srv, "POST", f"/api/albums/{aid}", {"remove": [hexid]}, key=key)[1]["removed"] == 1
+    assert ask(srv, "POST", f"/api/albums/{aid}", {"add": [hexid]}, key=key)[1]["added"] == 1
+    # Renaming and deleting albums stays on the PC.
+    assert ask(srv, "POST", f"/api/albums/{aid}", {"name": "x"}, key=key)[0] == 403
+    assert ask(srv, "POST", f"/api/albums/{aid}", {"delete": True}, key=key)[0] == 403
+    assert [a["name"] for a in call(srv, "GET", "/api/albums")[1]["albums"]] == ["Holiday"]
+
+    # Turned off on the PC: the phone can only look again.
+    st = call(srv, "POST", "/api/phone/settings", {"edit": False})[1]
+    assert st["edit"] is False
+    assert ask(srv, "GET", "/api/phone/me", key=key)[1]["edit"] is False
+    assert ask(srv, "POST", "/api/favorite", {"ids": [hexid], "on": False}, key=key)[0] == 403
+    assert ask(srv, "POST", f"/api/albums/{aid}", {"remove": [hexid]}, key=key)[0] == 403
+    assert ask(srv, "GET", f"/api/media/{hexid}", key=key)[1]["favorite"] is True
+
+
+@pytest.mark.skipif(not shutil.which("openssl"), reason="needs openssl to make a test certificate")
+def test_https_with_a_tailscale_certificate(srv, monkeypatch, tmp_path):
+    name = "my-pc.tail1234.ts.net"
+
+    def fake_cert(n, folder):
+        assert n == name
+        folder.mkdir(parents=True, exist_ok=True)
+        crt, keyf = folder / "phone.crt", folder / "phone.key"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", f"/CN={n}",
+                        "-keyout", str(keyf), "-out", str(crt)], check=True, capture_output=True)
+        return str(crt), str(keyf)
+
+    monkeypatch.setattr(tailscale, "cert", fake_cert)
+    srv.phone_name = name
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    for _ in range(100):
+        st = call(srv, "GET", "/api/phone")[1]
+        if st["https"]["ready"]:
+            break
+        time.sleep(0.1)
+    port = srv.phone_address[1]
+    assert st["https"]["ready"] and st["url"] == f"https://{name}:{port}/" and st["name_url"] is None
+    key = pair(srv)
+    assert ask(srv, "GET", "/api/phone/me", key=key)[1]["https_url"] == f"https://{name}:{port}/"
+
+    # The same port answers plain HTTP (shown above) and HTTPS.
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    req = urllib.request.Request(f"https://127.0.0.1:{port}/api/phone/me", headers={"X-Token": key})
+    with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
+        assert r.status == 200 and json.loads(r.read())["device"]["name"] == "Pixel 8"
+    with urllib.request.urlopen(f"https://127.0.0.1:{port}/", timeout=10, context=ctx) as r:
+        assert b"m.js" in r.read()
+    # A handshake that goes wrong does not stop the listener.
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.sendall(b"\x16\x03\x01garbage")
+    assert ask(srv, "GET", "/api/phone/me", key=key)[0] == 200
+
+    # Off: plain HTTP only, and the address goes back to the Tailscale IP.
+    st = call(srv, "POST", "/api/phone/settings", {"https": False})[1]
+    assert st["url"].startswith("http://127.0.0.1") and not st["https"]["on"]
+
+
+def test_tailscale_cert_errors(monkeypatch, tmp_path):
+    monkeypatch.setattr(tailscale, "cli", lambda: "/usr/bin/tailscale")
+
+    class R:
+        returncode, stdout = 1, ""
+        stderr = "500 Internal Server Error: your Tailscale account does not support getting TLS certs; enable HTTPS"
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: R())
+    with pytest.raises(tailscale.CertError, match="Enable HTTPS"):
+        tailscale.cert("my-pc.tail1234.ts.net", tmp_path)
+    with pytest.raises(tailscale.CertError, match="MagicDNS"):
+        tailscale.cert("", tmp_path)
 
 
 def test_synced_folders_are_scanned_when_they_change(srv):

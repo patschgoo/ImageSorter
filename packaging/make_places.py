@@ -1,4 +1,4 @@
-"""Build src/imagesorter/data/places.tsv.gz and countries.tsv from GeoNames.
+"""Build src/imagesorter/data/places.tsv.gz, zones.tsv.gz and countries.tsv from GeoNames.
 
 Run once in a while (place data changes slowly):
 
@@ -43,6 +43,7 @@ def main(cache: Path | None = None) -> None:
         admin1[code] = name
 
     rows = []
+    zones = {}
     for line in cities.splitlines():
         f = line.split("\t")
         if f[7] not in KEEP:
@@ -60,12 +61,15 @@ def main(cache: Path | None = None) -> None:
                 if len(names) >= 60:
                     break
         rows.append((gid, name, "|".join(names), admin1.get(f"{cc}.{a1}", ""), cc, f"{lat:.4f}", f"{lon:.4f}", str(pop)))
+        if f[17]:
+            zones[gid] = f[17]
     rows.sort(key=lambda r: (r[4], -int(r[7])))
     OUT.mkdir(parents=True, exist_ok=True)
     with gzip.open(OUT / "places.tsv.gz", "wt", encoding="utf-8", newline="", compresslevel=9) as out:
         out.write("# GeoNames cities1000 (CC BY 4.0, https://www.geonames.org): id, name, other names, region, country, lat, lon, population\n")
         w = csv.writer(out, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_NONE, escapechar="\\")
         w.writerows(rows)
+    write_zones(zones, [r[0] for r in rows])
 
     from babel import Locale
 
@@ -84,6 +88,19 @@ def main(cache: Path | None = None) -> None:
                     other.append(n)
             out.write(f"{cc}\t{name}\t{'|'.join(other)}\n")
     print("places:", len(rows), (OUT / "places.tsv.gz").stat().st_size, "bytes")
+
+
+def write_zones(zones: dict[str, str], order: list[str]) -> None:
+    """The time zone of each town (for GPS logs, places.Gazetteer.zone_of), one line per line of
+    places.tsv.gz in the same order; empty where it is the same as the line before (the towns
+    are sorted by country, so most lines are empty), "-" where GeoNames gives none."""
+    with gzip.open(OUT / "zones.tsv.gz", "wt", encoding="utf-8", newline="", compresslevel=9) as out:
+        out.write(f"# GeoNames cities1000 (CC BY 4.0): the IANA time zone of each town in places.tsv.gz, {len(order)} lines\n")
+        last = None
+        for gid in order:
+            z = zones.get(gid) or "-"
+            out.write(("" if z == last else z) + "\n")
+            last = z
 
 
 if __name__ == "__main__":

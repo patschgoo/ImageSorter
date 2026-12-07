@@ -295,6 +295,14 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .unnamed-faces .stack img:first-child { margin-left: 0; }
 .names-line { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .name-tag { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 10px; background: #2A2416; color: var(--text-strong); font-size: 12.5px; }
+.gps-logs { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; max-width: 980px; }
+.gps-logs .gps-head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
+.gps-logs h2 { margin: 0 0 4px; font-size: 15px; }
+.gps-logs .gps-head p { margin: 0; max-width: 680px; }
+.gps-logs .gps-head .btn { flex: none; }
+.gps-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.gps-list .row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.gps-list .txt { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .places-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .map-box { position: relative; height: calc(100vh - 150px); min-height: 380px; border-radius: 14px; overflow: hidden; background: #0B1218; border: 1px solid var(--line); }
 .map-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }

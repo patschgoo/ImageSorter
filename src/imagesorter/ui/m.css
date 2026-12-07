@@ -13,6 +13,10 @@
   --accent: #F5A524;
   --on-accent: #1A1206;
   --bad: #FF7A6B;
+  --map-sea: #0B1218;
+  --map-land: #1C2027;
+  --map-coast: #2C323D;
+  --map-border: #3A414E;
   --tab-h: 58px;
   color-scheme: dark;
 }
@@ -103,7 +107,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .viewer { position: fixed; inset: 0; z-index: 20; background: #000; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
 .viewer-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px;
   padding: max(4px, env(safe-area-inset-top)) 8px 4px 2px; background: linear-gradient(rgba(0,0,0,.75), rgba(0,0,0,.35)); }
-.viewer-bar span { color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-bar span { flex: 1; min-width: 0; color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#v-star[aria-pressed="true"] { color: var(--accent); }
+#v-star[aria-pressed="true"] svg { fill: currentColor; }
 .stage { position: relative; display: grid; place-items: center; min-height: 58vh; max-height: 78vh; touch-action: pan-y; }
 .stage img, .stage video { max-width: 100%; max-height: 78vh; display: block; }
 .stage .offline { color: var(--muted); padding: 40px 24px; text-align: center; }
@@ -166,3 +172,19 @@ body.sheet-open { overflow: hidden; }
 .cal-days .day.has .c { position: absolute; right: 2px; bottom: 2px; padding: 0 4px; border-radius: 6px; background: rgba(0, 0, 0, .65); color: var(--accent); font-size: 10.5px; font-weight: 650; }
 .cal-days .day.picked { border-color: var(--accent); }
 .cal-quick { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* Stars and albums from the phone */
+.pick-list { display: flex; flex-direction: column; }
+.pick-list .row { border-radius: 0; }
+.pick-list .row .tick { width: 22px; height: 22px; border-radius: 6px; border: 2px solid #4A5160; display: grid; place-items: center; flex: none; }
+.pick-list .row[aria-checked="true"] .tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pick-new { display: flex; gap: 8px; }
+.pick-new input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #343A46; background: var(--field); font-size: 16px; }
+
+/* The map on Places */
+.map-box { position: relative; margin: 10px 12px 4px; height: 46vh; min-height: 240px; border-radius: 12px; overflow: hidden;
+  border: 1px solid var(--line); background: var(--map-sea); }
+.map-box canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.map-tools { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.map-tools .icon-btn { background: rgba(18, 20, 25, .85); border-radius: 10px; font-size: 20px; min-width: 40px; min-height: 40px; padding: 0; }
+.map-note { position: absolute; left: 8px; bottom: 4px; font-size: 10px; color: var(--faint); }

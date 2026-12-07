@@ -97,3 +97,49 @@ def status(timeout: float = 5) -> Status:
         if st.ip:
             st.running, st.error = True, None
     return st
+
+
+# -- HTTPS for the phone page --------------------------------------------------------------
+# Tailscale can get a real certificate (Let's Encrypt) for this PC's MagicDNS name, once HTTPS is
+# turned on for the tailnet (admin console, DNS page, "Enable HTTPS"). With it the phone page is
+# a secure page: phones offer to install it as an app. The certificate lasts 90 days; `tailscale
+# cert` hands back the one it keeps until it is nearly used up, so asking once a day is cheap.
+
+CERT_TIMEOUT_S = 180
+
+
+class CertError(Exception):
+    pass
+
+
+def cert(name: str, folder) -> tuple[str, str]:
+    """Ask Tailscale for a certificate for `name`; returns (cert file, key file) in `folder`."""
+    from pathlib import Path
+
+    exe = cli()
+    if not exe:
+        raise CertError("Tailscale is not installed on this PC.")
+    if not name or not name.endswith(".ts.net"):
+        raise CertError("This PC has no Tailscale name (MagicDNS is off): HTTPS needs one.")
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    crt, key = folder / "phone.crt", folder / "phone.key"
+    from imagesorter.tools import CREATE_NO_WINDOW
+
+    try:
+        r = subprocess.run([exe, "cert", "--cert-file", str(crt), "--key-file", str(key), name],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=CERT_TIMEOUT_S, creationflags=CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise CertError(f"Could not ask Tailscale for a certificate: {e}") from e
+    out = (r.stderr or "") + (r.stdout or "")
+    if r.returncode != 0 or not crt.is_file() or not key.is_file():
+        low = out.lower()
+        if "https" in low and ("enable" in low or "not enabled" in low or "support" in low):
+            raise CertError("HTTPS is not turned on for your Tailscale network. Turn it on once at "
+                            "login.tailscale.com → DNS → HTTPS Certificates → Enable HTTPS, then try again.")
+        if "access" in low and "denied" in low:
+            raise CertError("Tailscale did not let ImageSorter ask for a certificate (access denied). "
+                            "Sign in to Tailscale on this PC with your own Windows account.")
+        raise CertError("Tailscale could not get a certificate: " + (out.strip().splitlines() or ["no answer"])[-1])
+    return str(crt), str(key)

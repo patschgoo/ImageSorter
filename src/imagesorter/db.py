@@ -377,6 +377,8 @@ CREATE TABLE IF NOT EXISTS gps_points (
     lon         REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS gps_points_local ON gps_points(local);
+CREATE INDEX IF NOT EXISTS gps_points_utc ON gps_points(utc);
+CREATE INDEX IF NOT EXISTS gps_points_log ON gps_points(log_id);
 
 CREATE TABLE IF NOT EXISTS media_hash (
     content_id  TEXT PRIMARY KEY,

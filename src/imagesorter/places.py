@@ -6,6 +6,8 @@ looked up online. A file gets its place from the first of these that applies:
 
 1. **Set by hand** (place_manual): always wins, even over GPS; "none" takes a wrong place away.
 2. **GPS** in the file: the nearest town (a big city wins over a small village next to it).
+   **GPS log** (gpslog.py): a camera file without GPS takes the place of the point in an
+   imported log (GPX, Google location history) nearest in time, at most 15 minutes away.
 3. **Nearby**: a camera file without GPS takes the place of the photo with a place taken
    closest in time, when that is at most BORROW_MINUTES away.
 4. **Stay**: the last photo with a place before it and the first one after it agree. The same
@@ -131,7 +133,9 @@ class Gazetteer:
         for p in places:
             self.grid[(math.floor(p.lat / CELL), math.floor(p.lon / CELL))].append(p)
         self._names: dict[str, list[tuple]] | None = None
+        self._zones: dict[int, str] | None = None
         self._lock = threading.Lock()
+        self.folder: Path | None = None
 
     @classmethod
     def load(cls, folder: Path = DATA) -> Gazetteer:
@@ -163,7 +167,28 @@ class Gazetteer:
                     continue
                 b = tuple(float(v) for v in box.split(",")) if box.strip() else None
                 areas.append(Area(name, names, cc, b))  # type: ignore[arg-type]
-        return cls(places, countries, areas, region_names)
+        gaz = cls(places, countries, areas, region_names)
+        gaz.folder = folder
+        return gaz
+
+    def zone_of(self, lat: float, lon: float) -> str | None:
+        """The IANA time zone at a point: the one of the nearest town (data/zones.tsv.gz), or None
+        far from any town (at sea)."""
+        with self._lock:
+            if self._zones is None:
+                self._zones = {}
+                path = (self.folder or DATA) / "zones.tsv.gz"
+                if path.is_file():
+                    with gzip.open(path, "rt", encoding="utf-8") as f:
+                        lines = [line.rstrip("\n") for line in f if not line.startswith("#")]
+                    if len(lines) == len(self.places):        # made together with places.tsv.gz
+                        last = "-"
+                        for p, z in zip(self.places, lines):
+                            last = z or last
+                            if last != "-":
+                                self._zones[p.id] = last
+        p = self.nearest(lat, lon, max_km=500)
+        return self._zones.get(p.id) if p else None
 
     def country_name(self, cc: str) -> str:
         return self.countries.get(cc, (cc, ()))[0]
@@ -521,6 +546,25 @@ def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None 
         if lat is not None and not (lat == 0 and lon == 0):
             found[cid] = Found(point(lat, lon), "gps")
 
+    # 2b: an imported GPS log (gpslog.py): the point nearest in time, in UTC when the photo knows it.
+    if conn.execute("SELECT 1 FROM gps_logs LIMIT 1").fetchone():
+        from imagesorter import gpslog
+
+        for cid, it in items.items():
+            if cid in found or cid in manual or it["origin"] in NO_BORROW \
+                    or not (it["source_app"] in BORROW_FROM or it["source_app"] is None):
+                continue
+            ts = it["time_source"]
+            if ts in UTC_ONLY or (ts in EXACT and it["taken_utc"]):
+                hit = gpslog.nearest(conn, _minutes(it["taken_utc"]), None)
+            elif ts in EXACT and it["taken_local"]:
+                hit = gpslog.nearest(conn, None, it["taken_local"][:19])
+            else:
+                continue
+            if hit is not None:
+                found[cid] = Found(point(hit["lat"], hit["lon"]), "log", round(hit["gap"], 1),
+                                   {"log": hit["log_id"], "name": hit["log_name"]})
+
     # The photos with a place, on two time lines: the local wall clock, and UTC where known.
     local_d: list[Donor] = []
     utc_d: list[Donor] = []
@@ -623,7 +667,7 @@ def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None 
     # 6: the other files in the folder
     mates: dict[tuple[int, str], list[str]] = defaultdict(list)
     for cid, f in found.items():
-        if f.how in ("gps", "nearby", "manual") and cid in folder_of:
+        if f.how in ("gps", "log", "nearby", "manual") and cid in folder_of:
             mates[folder_of[cid]].append(cid)
     trips: dict[tuple[int, str], tuple[Spot, float, float, int]] = {}
     for key, cids in mates.items():

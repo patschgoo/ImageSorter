@@ -181,6 +181,7 @@ const shortWhen = (iso) => {
 function placeHow(p) {
   const x = p.detail || {};
   if (p.manual) return "Set by you.";
+  if (p.how === "log") return `From your GPS log “${x.name || "GPS log"}”: you were here ${Math.round(p.gap_min) ? `${Math.round(p.gap_min)} min from when it was taken` : "when it was taken"}.`;
   if (p.how === "nearby") return `Probably: a photo with a place was taken ${Math.round(p.gap_min)} min from this one${x.from && x.from.name ? ` (${x.from.name})` : ""}.`;
   if (p.how === "stay" || (p.how === "folder" && x.before)) {
     const b = x.before, a = x.after;
@@ -440,7 +441,8 @@ async function renderPlaces(keepView = false) {
       : "Photos with a location show up here."))));
   if (!total) {
     view.append(h("div", { class: "empty" }, h("h2", {}, "No places yet"),
-      h("p", {}, "Phones save where a photo was taken. Camera photos without GPS get their place from the phone photos taken around them, from the name of their folder (“Mallorca 2019”), or from you (Set place… in the viewer). WhatsApp and most messengers remove the location.")));
+      h("p", {}, "Phones save where a photo was taken. Camera photos without GPS get their place from the phone photos taken around them, from a GPS log, from the name of their folder (“Mallorca 2019”), or from you (Set place… in the viewer). WhatsApp and most messengers remove the location.")),
+      gpsLogsBox());
     return;
   }
   const canvas = h("canvas", { "aria-label": "Map of your photos. Click a group of photos to see them." });
@@ -466,7 +468,7 @@ async function renderPlaces(keepView = false) {
     if (c.vague) list.append(h("div", { class: "town vague", title: "Worked out from the photos before and after them, or from a folder's name; the town is not known" },
       `Somewhere in ${c.name}`, h("span", { class: "n" }, fmtNum(c.vague))));
   }
-  view.append(h("div", { class: "places-layout" }, box, list));
+  view.append(h("div", { class: "places-layout" }, box, list), gpsLogsBox());
   MAP = { canvas, points: r.points, towns: r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name }))),
     scale: 1, ox: 0, oy: 0, clusters: [], images: new Map(), ro: null };
   MAP.points.forEach((p) => { const [x, y] = project(p[1], p[0]); p.x = x; p.y = y; });
@@ -474,6 +476,45 @@ async function renderPlaces(keepView = false) {
   MAP.ro = new ResizeObserver(() => { if (!old && !MAP.sized) { fitMap(); MAP.sized = true; } drawMap(); });
   MAP.ro.observe(box);
   bindMap(canvas);
+}
+
+// GPS logs (gpslog.py): GPX files and Google location history give camera photos without GPS a place.
+function gpsLogsBox() {
+  const box = h("section", { class: "gps-logs", "aria-label": "GPS logs" });
+  const file = h("input", { type: "file", accept: ".gpx,.json,.zip,application/gpx+xml,application/json,application/zip", hidden: true });
+  const fill = (logs) => {
+    box.replaceChildren(
+      h("div", { class: "gps-head" },
+        h("div", {}, h("h2", {}, "GPS logs"),
+          h("p", { class: "sub" }, "A camera without GPS saves when, not where. Add where you were from your phone — a GPX file from a tracking app or watch, or your Google location history (Timeline export, Records.json, or a Takeout .zip) — and photos taken within 15 minutes of a point get that place. The log stays on this PC.")),
+        h("button", { type: "button", class: "btn", onclick: () => file.click() }, icon("map"), "Add a GPS log…")),
+      file,
+      logs.length ? h("div", { class: "gps-list", role: "list" }, logs.map((l) => h("div", { class: "row", role: "listitem" },
+        h("div", { class: "txt" }, h("strong", {}, l.name),
+          h("span", { class: "sub" }, `${l.first.slice(0, 10)} to ${l.last.slice(0, 10)} · ${plural(l.points, "point")} · ${l.placed ? `${plural(l.placed, "photo")} placed from it` : "no photo placed from it yet"}`)),
+        h("button", { type: "button", class: "btn small", onclick: async () => {
+          const ok = await dialog({ title: `Remove ${l.name}?`, message: "Its points are taken out of the index, and the places that came from them. The file itself stays where it is.", okLabel: "Remove" });
+          if (!ok) return;
+          try { fill((await api("DELETE", `/gps-logs/${l.id}`)).logs); toast("GPS log removed."); renderPlaces(true); } catch (e) { toast(e.message); }
+        } }, "Remove")))) : null);
+  };
+  file.addEventListener("change", async () => {
+    const f = file.files[0];
+    file.value = "";
+    if (!f) return;
+    toast(`Reading ${f.name}…`, 60000);
+    try {
+      const res = await fetch(`/api/gps-logs?name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "X-Token": TOKEN }, body: f });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error || `Request failed (${res.status})`);
+      const placed = r.logs.find((l) => l.id === r.id)?.placed || 0;
+      toast(`${plural(r.points, "point")} from ${r.first.slice(0, 10)} to ${r.last.slice(0, 10)}. ${placed ? `${plural(placed, "photo")} got a place from it.` : "No photo without a place was taken at those times."}`, 8000);
+      fill(r.logs);
+      renderPlaces(true);
+    } catch (e) { toast(e.message, 8000); }
+  });
+  api("GET", "/gps-logs").then((r) => fill(r.logs)).catch(() => fill([]));
+  return box;
 }
 
 function fitMap() {

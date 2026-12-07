@@ -4,7 +4,9 @@ When turned on (Settings, Phone), a second small web server listens on this
 PC's Tailscale address only (tailscale.py), never on the home network or the
 internet. It serves a page made for phones (ui/m.html) and a read-only part of
 the app's API: search, the timeline, a photo or video, people and places.
-Nothing can be changed from the phone.
+The only changes a phone can make are stars (favourites) and albums, and only
+while "Phones may star photos and add them to albums" is on (it is by default).
+Nothing on the drives is ever changed from the phone.
 
 A phone is paired once: Settings shows a QR code with a one-time code (valid for
 10 minutes); the page trades it for a key of its own, which it keeps. Settings
@@ -47,6 +49,21 @@ def port(conn: sqlite3.Connection) -> int:
 def set_enabled(conn: sqlite3.Connection, on: bool) -> None:
     with transaction(conn):
         set_setting(conn, "phone", "yes" if on else "no")
+
+
+def can_edit(conn: sqlite3.Connection) -> bool:
+    """May a paired phone star photos and put them in albums?"""
+    return setting_bool(conn, "phone_edit", True)
+
+
+def set_can_edit(conn: sqlite3.Connection, on: bool) -> None:
+    with transaction(conn):
+        set_setting(conn, "phone_edit", "yes" if on else "no")
+
+
+def https_wanted(conn: sqlite3.Connection) -> bool:
+    """Serve the page over HTTPS too, with a Tailscale certificate (tailscale.cert), when one can be had."""
+    return setting_bool(conn, "phone_https", True)
 
 
 def _hash(key: str) -> str:
