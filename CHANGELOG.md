@@ -38,6 +38,21 @@ Milestone 7: your library on your phone. And asking questions without the intern
   video while its USB drive is unplugged. About 0.2 MB per minute of video; one button deletes
   them again
 - ImageSorter is now free software under the GNU General Public License, version 3 (GPL-3.0)
+- **Dates from the photos around it:** a file without a date of its own (an editor or messenger
+  removed it) gets one from the files the camera numbered just before and after it, in the same
+  folder and from the same camera, when those are at most 3 days apart. The viewer shows "About …"
+  and which two files it came from. The guess goes again if those files change or go away
+- **No date:** files with only a file date (often the day they were copied) come last in the
+  library under "No date", and are left out of years, date ranges and the dates in answers, so
+  they no longer show up as taken on the day you copied them
+- Words that match exactly (in the file, its text or what is said) now hide pictures that only
+  look a little alike
+- Settings has links at the top to each section
+- On the phone, the search box finds a name on the People and Places tabs; the library search is
+  kept for when you go back
+- The viewer shows faces without a name as one line ("3 people without a name") that opens to
+  bigger pictures of them, instead of a row of identical "Who is this?" chips
+- "Understanding pictures" is now called "Making pictures searchable"
 
 ## 0.5.0
 

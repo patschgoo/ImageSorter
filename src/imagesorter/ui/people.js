@@ -208,9 +208,28 @@ function peopleInPanel(d, it, panel) {
       } }, icon("close")) : null;
     return h("span", { class: "face-chip" }, h("img", { src: faceUrl(f.face), alt: "" }), main, x);
   };
+  // A face without a name: a bigger picture, so you can tell who it is before naming them.
+  const tile = (f) => {
+    const c = chip(f);
+    c.className = "face-tile";
+    c.querySelector("img").addEventListener("click", () => c.querySelector(".who").click());
+    return c;
+  };
   const shown = d.faces.filter((f) => !f.hidden);
+  const named = shown.filter((f) => f.name);
+  const unnamed = shown.filter((f) => !f.name);
+  let rest = null;
+  if (unnamed.length >= 3) {
+    // Many faces without a name would be a row of identical chips: one line, opened to name them.
+    rest = h("details", { class: "unnamed-faces" },
+      h("summary", {}, h("span", { class: "stack" }, unnamed.slice(0, 4).map((f) => h("img", { src: faceUrl(f.face), alt: "" }))),
+        `${unnamed.length} people without a name`),
+      h("div", { class: "face-tiles" }, unnamed.map(tile)));
+  } else if (unnamed.length) {
+    rest = h("div", { class: "face-tiles" }, unnamed.map(tile));
+  }
   return h("div", {}, h("h3", {}, d.kind === "video" ? "People in this video" : "People in this photo"),
-    h("div", { class: "people-row" }, shown.map(chip)));
+    named.length ? h("div", { class: "people-row" }, named.map(chip)) : null, rest);
 }
 
 // ---------------------------------------------------------------------------

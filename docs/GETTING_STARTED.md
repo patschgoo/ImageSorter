@@ -55,7 +55,7 @@ your pictures.
 
 **Smart search.** After the first indexing, a banner offers **Turn on smart search**. It downloads
 the search model once (504 MB; you can keep using the app meanwhile, and an interrupted download
-continues where it stopped). Then a new step, *Understanding pictures*, looks at every photo and
+continues where it stopped). Then a new step, *Making pictures searchable*, looks at every photo and
 at every video every 2 seconds. With a graphics card this is quick; on the processor alone it can
 take around an hour per 10,000 photos, so leave it running. Pause works as for the other steps,
 and you can search while it works (pictures it has not looked at yet are not found yet).
@@ -274,7 +274,8 @@ where ExifTool is, and smart search:
 | `filename_date+mtime` | Day from the file name, time from the file date | WhatsApp-style name with only the day; the time of day comes from the file's modified time on that day |
 | `filename_date` | Only the day is known (from the file name) | Sorted as noon |
 | `other_tag` | Date from the file | A creation date in a PNG, AVI or MKV file |
-| `mtime` | File date only (may be when it was copied) | Nothing better was found; copying can change it |
+| `nearby` | About … (worked out from the photos before and after it) | The file has no date of its own, but the camera numbered it between two files that do (`IMG_0411` between `IMG_0410` and `IMG_0413`, same folder and camera, at most 3 days apart). Its date is put between theirs |
+| `mtime` | No date (the file date is shown, as it may be when it was copied) | Nothing better was found. Such files come last in the library, under **No date**, and are left out of years, date ranges and answers |
 
 ## 4. Run from source (for developers)
 

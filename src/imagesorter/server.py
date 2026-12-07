@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from imagesorter import __version__, ask, claude, library, people, phone, places, tailscale, tools, updates
+from imagesorter import __version__, ask, claude, dates, library, people, phone, places, tailscale, tools, updates
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
@@ -629,7 +629,7 @@ def api_media(h: _Handler) -> None:
         total = conn.execute(f"SELECT COUNT(*) FROM media m WHERE {where}", args).fetchone()[0]
         rows = conn.execute(
             f"SELECT {library.TILE_COLUMNS} FROM media m WHERE {where}"
-            " ORDER BY m.taken_sort IS NULL, m.taken_sort DESC, m.content_id LIMIT ? OFFSET ?",
+            f" ORDER BY {library.NEWEST_FIRST}, m.content_id LIMIT ? OFFSET ?",
             [*args, limit, offset],
         ).fetchall()
     h._json({"total": total, "offset": offset, "items": [library.tile(r) for r in rows],
@@ -664,8 +664,9 @@ def api_facets(h: _Handler) -> None:
             f"SELECT COALESCE(source_app,'unknown') AS s, COUNT(*) AS n FROM media m WHERE {base} GROUP BY s ORDER BY n DESC"
         ).fetchall()
         years = conn.execute(
-            f"SELECT COALESCE(substr(taken_sort,1,4),'unknown') AS y, COUNT(*) AS n FROM media m WHERE {base}"
-            " GROUP BY y ORDER BY y DESC"
+            f"SELECT CASE WHEN {library.UNDATED} THEN 'unknown' ELSE substr(taken_sort,1,4) END AS y, COUNT(*) AS n"
+            f" FROM media m WHERE {base}"
+            " GROUP BY y ORDER BY y='unknown', y DESC"
         ).fetchall()
         tags = conn.execute(
             f"SELECT t.tag, COUNT(*) AS n FROM media_tags t JOIN media m USING (content_id) WHERE {base}"
@@ -697,6 +698,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         heard = conn.execute("SELECT has_audio, speech_s, lang FROM media_audio WHERE content_id=?",
                              (m["content_id"],)).fetchone()
         understood = understand_stage.of(conn, m["content_id"])
+        date_guess = dates.guess_of(conn, m["content_id"]) if m["time_source"] == "nearby" else None
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -709,7 +711,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
     h._json({
         "id": hexid, "kind": m["kind"], "size": m["size"],
         "taken_local": m["taken_local"], "tz_offset_min": m["tz_offset_min"], "taken_utc": m["taken_utc"],
-        "time_source": m["time_source"], "gps": gps, "make": m["make"], "model": m["model"],
+        "time_source": m["time_source"], "date_guess": date_guess, "gps": gps, "make": m["make"], "model": m["model"],
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
         "faces": faces, "place": place,

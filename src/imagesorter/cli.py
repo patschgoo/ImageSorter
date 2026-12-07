@@ -190,6 +190,13 @@ def cmd_run(app: App, args) -> int:
             print("\nStopped. Finished work is saved; the rest continues next time.")
             return 130
         print(f"\r  {stage.name}: {rs.done:,} done, {rs.failed:,} failed".ljust(70))
+        if stage.after:
+            print(f"{stage.after_title or stage.name} ...")
+            try:
+                stage.after(app.conn)
+            except Exception as e:  # noqa: BLE001 - shown to the user as is
+                print(f"  {stage.after_title or stage.name} failed: {e}", file=sys.stderr)
+                code = 1
     waiting = app.conn.execute(
         "SELECT COUNT(DISTINCT s.content_id) FROM stage_state s WHERE s.status='pending' AND NOT EXISTS"
         " (SELECT 1 FROM files f JOIN volumes v USING (volume_id)"

@@ -46,6 +46,10 @@ SEEN_ENOUGH = 0.6      # share of the words a description needs (all of them for
 SOUND_SCALE = 0.5      # a sound score of HEARD ranks like a picture just at the line; 0.45 like a clear picture
 BOTH_BONUS = 0.02      # it looks and sounds like the description
 WEAK_SHOWN = 30        # closest results shown when nothing is a clear match
+# When the words are found exactly (said in a video, in a name or in a picture's text), a result
+# that only looks a little like them must be clearer than usual to be shown with them: "loud and
+# clear" found the video moment, then two pictures just over the line that had nothing to do with it.
+EXACT_PICTURE_P = 2e-3
 # "Find similar": unrelated pictures already score about 0.5 with each other, so
 # a fixed line does not work. A result has to stand out from this picture's
 # own background: its median score plus SIMILAR_SPREAD robust deviations.
@@ -439,6 +443,9 @@ class Search:
             h = base(cid)
             h.score += WORD_BONUS
             h.why.append("words")
+        if any("said" in h.why or "words" in h.why for h in hits.values()):
+            bar = spec.cos_for(EXACT_PICTURE_P)
+            hits = {cid: h for cid, h in hits.items() if h.why != ["picture"] or h.score >= bar}
         ranked = sorted(hits.values(), key=lambda h: -h.score)
         if ranked or best is None:
             return ranked, False
@@ -458,7 +465,7 @@ class Search:
         where, args = library.filter_sql(filters)
         why = (["person"] if names.people else []) + (["place"] if names.places else [])
         rows = conn.execute(
-            f"SELECT m.content_id FROM media m WHERE {where} ORDER BY m.taken_sort IS NULL, m.taken_sort DESC", args
+            f"SELECT m.content_id FROM media m WHERE {where} ORDER BY {library.NEWEST_FIRST}", args
         ).fetchall()
         return [Hit(r[0], 1.0, None, list(why)) for r in rows], False
 

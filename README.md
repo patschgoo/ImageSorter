@@ -45,7 +45,7 @@ Under it, **milestone 1 (skeleton)**:
   searchable; words in file and folder names count too
 - The model is a one-time download (504 MB, or 1.6 GB for the "Best" model), pinned and checked,
   and resumes after an interrupted connection; nothing is uploaded
-- A new indexing step, "Understanding pictures", runs in the background with the others and can be
+- A new indexing step, "Making pictures searchable", runs in the background with the others and can be
   paused and resumed like them
 
 **Milestone 5 (people and places)** came next, ahead of audio:

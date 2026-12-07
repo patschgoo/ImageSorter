@@ -58,9 +58,11 @@ function fmtDuration(s) {
   const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
   return hh ? `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${mm}:${String(ss).padStart(2, "0")}`;
 }
-function monthOf(it) { return it.taken ? it.taken.slice(0, 7) : "none"; }
+// Only a file date (often the day it was copied) is no date: such items come last, under "No date".
+const undated = (it) => !it.taken || !it.time_source || it.time_source === "mtime";
+function monthOf(it) { return undated(it) ? "none" : it.taken.slice(0, 7); }
 function monthLabel(key) {
-  if (key === "none") return "Date unknown";
+  if (key === "none") return "No date";
   const [y, m] = key.split("-");
   return new Date(+y, +m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 }
@@ -183,7 +185,7 @@ function renderTiles(items, start) {
       const m = monthOf(it);
       if (m !== state.lastMonth) { g.append(h("div", { class: "month" }, monthLabel(m))); state.lastMonth = m; }
     }
-    const d = parseLocal(it.taken);
+    const d = undated(it) ? null : parseLocal(it.taken);
     const label = [it.kind === "video" ? "Video" : "Photo",
       d ? d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : null,
       it.said ? `says “${it.said}”` : null].filter(Boolean).join(", ");
@@ -217,8 +219,10 @@ $("search-form").addEventListener("submit", (e) => {
   reload();
 });
 $("q").addEventListener("search", () => {      // the clear (×) button of the search field
+  if (state.view !== "library") return;
   if (!$("q").value && state.q) { state.q = ""; reload(); }
 });
+$("q").addEventListener("input", () => { if (state.view !== "library") show(state.view, true); });
 for (const b of document.querySelectorAll("#kind button")) {
   b.addEventListener("click", () => {
     state.kind = b.dataset.kind;
@@ -281,12 +285,23 @@ async function askQuestion() {
 $("ask-btn").addEventListener("click", askQuestion);
 
 // -- people and places ----------------------------------------------------------------------------
-async function renderPeople() {
+// On People and Places the search box finds a name in the list; the library search is kept for later.
+const lists = { people: null, places: null };
+const nameFilter = () => $("q").value.trim().toLocaleLowerCase();
+const matches = (...names) => { const f = nameFilter(); return !f || names.some((n) => n && n.toLocaleLowerCase().includes(f)); };
+const noneFound = (v) => v.append(h("div", { class: "empty" }, h("strong", {}, `Nothing called “${$("q").value.trim()}”`),
+  h("button", { type: "button", class: "btn", onclick: () => { $("q").value = ""; show(state.view, true); } }, "Show all")));
+
+async function renderPeople(cached = false) {
   const v = $("view-people");
+  let r = cached && lists.people;
+  if (!r) {
+    v.innerHTML = "";
+    try { r = lists.people = await api("/api/people"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
+  }
   v.innerHTML = "";
-  let r;
-  try { r = await api("/api/people"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
-  const named = r.people.filter((p) => p.name);
+  if (nameFilter() && !r.people.some((p) => p.name && matches(p.name))) { noneFound(v); return; }
+  const named = r.people.filter((p) => p.name && matches(p.name));
   if (!r.people.length) {
     v.append(h("div", { class: "empty" }, h("strong", {}, "No people yet"),
       "Turn on People in ImageSorter on your PC; faces are found while it indexes."));
@@ -297,48 +312,63 @@ async function renderPeople() {
     p.cover ? h("img", { src: withKey(`/face/${p.cover}`), alt: "", loading: "lazy" }) : h("span", { class: "noface" }),
     h("span", {}, p.name || "Not named"), h("small", {}, plural(p.items, "item")))));
   if (named.length) { v.append(h("h2", {}, "People"), grid(named)); }
-  const others = r.people.filter((p) => !p.name);
+  const others = nameFilter() ? [] : r.people.filter((p) => !p.name);
   if (others.length) {
     v.append(h("h2", {}, "Not named yet"), grid(others.slice(0, 60)));
     v.append(h("p", { class: "sub", style: "margin: 4px 16px" }, "Names are given in ImageSorter on your PC."));
   }
 }
 
-async function renderPlaces() {
+async function renderPlaces(cached = false) {
   const v = $("view-places");
+  let r = cached && lists.places;
+  if (!r) {
+    v.innerHTML = "";
+    try { r = lists.places = await api("/api/places"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
+  }
   v.innerHTML = "";
-  let r;
-  try { r = await api("/api/places"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
   if (!r.countries.length) {
     v.append(h("div", { class: "empty" }, h("strong", {}, "No places yet"),
       "Places come from the location your phone or camera saved in each photo."));
     return;
   }
-  v.append(h("h2", {}, plural(r.with_gps, "item") + " with a place"));
   const list = h("div", { class: "list" });
   for (const c of r.countries) {
+    const towns = c.towns.filter((t) => matches(t.name, t.region, c.name));
+    const hit = matches(c.name);
+    if (!hit && !towns.length) continue;
     list.append(h("button", { type: "button", class: "row country",
       onclick: () => { state.country = { cc: c.cc, name: c.name }; state.place = state.person = null; show("library"); reload(); } },
       h("span", { class: "grow" }, c.name), h("span", { class: "n" }, c.count.toLocaleString("en-GB"))));
-    for (const t of c.towns.slice(0, 12)) {
+    for (const t of (nameFilter() ? towns : c.towns.slice(0, 12))) {
       list.append(h("button", { type: "button", class: "row town",
         onclick: () => { state.place = { id: t.id, name: t.name }; state.country = state.person = null; show("library"); reload(); } },
         h("span", { class: "grow" }, t.name, t.region ? h("small", {}, " · " + t.region) : null),
         h("span", { class: "n" }, t.count.toLocaleString("en-GB"))));
     }
   }
-  v.append(list);
+  if (!list.children.length) { noneFound(v); return; }
+  v.append(h("h2", {}, nameFilter() ? `Places for “${$("q").value.trim()}”` : plural(r.with_gps, "item") + " with a place"), list);
 }
 
-function show(view) {
+const PLACEHOLDER = { people: "Find a person", places: "Find a place" };
+
+function show(view, cached = false) {
+  const was = state.view;
   state.view = view;
+  if (view !== was) {
+    // Leaving the library keeps its search; the box starts empty to find a name. Coming back puts the search back.
+    $("q").value = view === "library" ? state.q : "";
+    $("q").placeholder = PLACEHOLDER[view] || libraryPlaceholder();
+    $("ask-btn").hidden = view !== "library" || !(state.me && state.me.ask);
+  }
   for (const b of document.querySelectorAll(".tabs button")) {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   for (const name of ["library", "people", "places"]) $(`view-${name}`).hidden = name !== view;
-  if (view === "people") renderPeople();
-  if (view === "places") renderPlaces();
-  scrollTo(0, 0);
+  if (view === "people") renderPeople(cached);
+  if (view === "places") renderPlaces(cached);
+  if (!cached) scrollTo(0, 0);
 }
 for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => show(b.dataset.view));
 
@@ -398,10 +428,12 @@ async function fillViewer() {
     stage.append(h("img", { src: withKey(`/preview/${it.id}`), alt: d.understood ? d.understood.summary : "" }));
   }
 
-  info.append(h("div", { class: "when" }, date
-    ? date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
-      ", " + date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
-    : "Date unknown"));
+  const dated = date && d.time_source && d.time_source !== "mtime";
+  info.append(h("div", { class: "when" }, dated
+    ? (d.time_source === "nearby" ? "About " : "") +
+      date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
+      (d.time_source === "filename_date" ? "" : ", " + date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))
+    : "No date"));
   if (d.place) {
     info.append(h("div", { class: "where" }, [d.place.city, d.place.region, d.place.country].filter(Boolean).join(", ")));
   }
@@ -455,9 +487,13 @@ async function start() {
     if (state.key) toast(e.message);
     return;
   }
-  $("q").placeholder = state.me.smart ? "Search: “birthday cake”, a name, a place…" : "Search file names, dates, places…";
-  $("ask-btn").hidden = !state.me.ask;
+  $("q").placeholder = PLACEHOLDER[state.view] || libraryPlaceholder();
+  $("ask-btn").hidden = state.view !== "library" || !state.me.ask;
   reload();
+}
+
+function libraryPlaceholder() {
+  return state.me && state.me.smart ? "Search: “birthday cake”, a name, a place…" : "Search file names, dates, places…";
 }
 
 function pairFromLink() {

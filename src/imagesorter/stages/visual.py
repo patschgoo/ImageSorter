@@ -166,6 +166,6 @@ STAGE = Stage(
     requires=("thumbs",),
     batch_size=64,
     lane="gpu",
-    title="Understanding pictures",
+    title="Making pictures searchable",
     check=check,
 )

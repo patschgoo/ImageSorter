@@ -131,7 +131,7 @@ def _context(conn) -> dict:
         countries.append(c["name"])
         towns += [t["name"] for t in c["towns"][:6]]
     years = [r[0] for r in conn.execute(
-        f"SELECT DISTINCT substr(m.taken_sort,1,4) FROM media m WHERE {library.PRESENT} AND m.taken_sort IS NOT NULL"
+        f"SELECT DISTINCT substr(m.taken_sort,1,4) FROM media m WHERE {library.PRESENT} AND {library.DATED}"
         " ORDER BY 1")]
     span = f"{years[0]} to {years[-1]}" if len(years) > 1 else (years[0] if years else "unknown")
     return {"people": ", ".join(named) or "none named yet",
@@ -269,18 +269,20 @@ def _line(n: int, it: dict) -> str:
 def _places(conn, filters: dict, dropped: list[str]) -> dict:
     where, args = library.filter_sql(filters)
     rows = conn.execute(
-        f"SELECT mp.place_id, mp.city, mp.country, COUNT(*) AS n, MIN(m.taken_sort) AS a, MAX(m.taken_sort) AS b"
+        f"SELECT mp.place_id, mp.city, mp.country, COUNT(*) AS n,"
+        f" MIN(CASE WHEN {library.DATED} THEN m.taken_sort END) AS a, MAX(CASE WHEN {library.DATED} THEN m.taken_sort END) AS b"
         f" FROM media_place mp JOIN media m USING (content_id)"
-        f" WHERE mp.cc IS NOT NULL AND {where} GROUP BY mp.place_id ORDER BY a", args).fetchall()
+        f" WHERE mp.cc IS NOT NULL AND {where} GROUP BY mp.place_id ORDER BY a IS NULL, a", args).fetchall()
     lines, cids, out = [], [], []
     for i, r in enumerate(rows[:30]):
-        span = (r["a"] or "")[:10] if (r["a"] or "")[:10] == (r["b"] or "")[:10] else f"{(r['a'] or '')[:10]} to {(r['b'] or '')[:10]}"
+        a, b = (r["a"] or "")[:10], (r["b"] or "")[:10]
+        span = "date unknown" if not a else a if a == b else f"{a} to {b}"
         lines.append(f"[{i + 1}] {r['city']}, {r['country']}: {r['n']} photos and videos, {span}")
         out.append({"town": r["city"], "country": r["country"], "items": r["n"], "first": (r["a"] or "")[:10],
                     "last": (r["b"] or "")[:10]})
         first = conn.execute(           # one photo or video from each place, to show
             f"SELECT m.content_id FROM media_place mp JOIN media m USING (content_id)"
-            f" WHERE mp.place_id=? AND {where} ORDER BY m.taken_sort LIMIT 1", [r["place_id"], *args]).fetchone()
+            f" WHERE mp.place_id=? AND {where} ORDER BY {library.OLDEST_FIRST} LIMIT 1", [r["place_id"], *args]).fetchone()
         if first:
             cids.append(first[0])
     found = f"{len(rows)} places" + (f"; nothing in the library is called {', '.join(dropped)}" if dropped else "")

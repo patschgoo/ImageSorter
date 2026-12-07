@@ -9,6 +9,12 @@ from imagesorter.paths import join_rel
 from imagesorter.volumes import describe
 
 PRESENT = "EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.status='present')"
+# Only the file's own modified time (or nothing) says when: often the day it was copied, not taken.
+# These are shown at the end as "No date" and left out of dates, years and date ranges.
+UNDATED = "(m.time_source IS NULL OR m.time_source='mtime')"
+DATED = f"NOT {UNDATED}"
+NEWEST_FIRST = f"{UNDATED}, m.taken_sort DESC"
+OLDEST_FIRST = f"{UNDATED}, m.taken_sort ASC"
 
 
 def like(term: str) -> str:
@@ -46,12 +52,15 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
         where.append("(m.source_app IS NULL OR m.source_app<>'sticker')")
     year = q.get("year", "")
     if year == "unknown":
-        where.append("m.taken_sort IS NULL")
+        where.append(UNDATED)
     elif re.fullmatch(r"\d{4}", year or ""):
+        where.append(DATED)
         where.append("substr(m.taken_sort,1,4)=?")
         args.append(year)
     # A date range, by local date ("2024-08-01" to "2024-08-31", both included).
     start, end = q.get("from"), q.get("to")
+    if any(re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", v or "") for v in (start, end)):
+        where.append(DATED)
     if re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", start or ""):
         where.append("m.taken_sort >= ?")
         args.append(start)

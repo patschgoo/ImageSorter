@@ -286,7 +286,7 @@ def _items(app, conn, st: dict, cids: list[str], extra: dict[str, dict] | None =
         return []
     marks = ",".join("?" * len(cids))
     rows = {r["content_id"]: r for r in conn.execute(
-        f"SELECT content_id, kind, taken_local, taken_sort, duration_s, source_app FROM media WHERE content_id IN ({marks})",
+        f"SELECT content_id, kind, taken_local, taken_sort, time_source, duration_s, source_app FROM media WHERE content_id IN ({marks})",
         cids)}
     plc = {r["content_id"]: dict(r) for r in conn.execute(
         f"SELECT content_id, city, region, country, how FROM media_place WHERE content_id IN ({marks})", cids)}
@@ -301,7 +301,11 @@ def _items(app, conn, st: dict, cids: list[str], extra: dict[str, dict] | None =
         r = rows.get(cid)
         if r is None:
             continue
-        it = {"id": cid.split(":", 1)[1], "kind": r["kind"], "taken": _when(r["taken_local"] or r["taken_sort"])}
+        undated = r["time_source"] in (None, "mtime")
+        it = {"id": cid.split(":", 1)[1], "kind": r["kind"],
+              "taken": None if undated else _when(r["taken_local"] or r["taken_sort"])}
+        if undated and r["taken_sort"]:     # the file date is often when it was copied: not a date to answer with
+            it["file_date_only"] = r["taken_sort"][:10]
         if r["kind"] == "video" and r["duration_s"]:
             it["length_s"] = round(r["duration_s"], 1)
         if r["source_app"] and r["source_app"] != "camera":
@@ -367,11 +371,11 @@ def library_overview(app, conn, st, args) -> Result:
     base = library.PRESENT
     kinds = dict(conn.execute(f"SELECT m.kind, COUNT(*) FROM media m WHERE {base} GROUP BY m.kind").fetchall())
     first, last = conn.execute(
-        f"SELECT MIN(m.taken_sort), MAX(m.taken_sort) FROM media m WHERE {base} AND m.taken_sort IS NOT NULL").fetchone()
+        f"SELECT MIN(m.taken_sort), MAX(m.taken_sort) FROM media m WHERE {base} AND {library.DATED}").fetchone()
     sources = conn.execute(
         f"SELECT COALESCE(m.source_app,'unknown'), COUNT(*) FROM media m WHERE {base} GROUP BY 1 ORDER BY 2 DESC").fetchall()
     years = conn.execute(
-        f"SELECT substr(m.taken_sort,1,4), COUNT(*) FROM media m WHERE {base} AND m.taken_sort IS NOT NULL"
+        f"SELECT substr(m.taken_sort,1,4), COUNT(*) FROM media m WHERE {base} AND {library.DATED}"
         " GROUP BY 1 ORDER BY 1").fetchall()
     one = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
     data = {
@@ -433,11 +437,10 @@ def search(app, conn, st, args) -> Result:
             else:
                 terms = library.terms_of(text)
         where, wargs = library.filter_sql(filters, terms)
-        order = "ASC" if sort == "oldest" else "DESC"
         total = conn.execute(f"SELECT COUNT(*) FROM media m WHERE {where}", wargs).fetchone()[0]
         cids = [r[0] for r in conn.execute(
             f"SELECT m.content_id FROM media m WHERE {where}"
-            f" ORDER BY m.taken_sort IS NULL, m.taken_sort {order} LIMIT ?", [*wargs, limit])]
+            f" ORDER BY {library.OLDEST_FIRST if sort == 'oldest' else library.NEWEST_FIRST} LIMIT ?", [*wargs, limit])]
     items = _items(app, conn, st, cids, extra)
     data = {"total": total, "shown": len(items), "items": items}
     if weak:

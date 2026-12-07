@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS media (
     tz_offset_min INTEGER,               -- NULL when the time zone is unknown
     taken_utc     TEXT,                  -- only when the offset is known
     taken_sort    TEXT,                  -- best value for sorting a timeline
-    time_source   TEXT,                  -- exif | exif_offset | quicktime | xmp | filename | filename_date | mtime
+    time_source   TEXT,                  -- exif | quicktime | xmp | filename | filename_date | other_tag | nearby | mtime
     gps_lat       REAL,
     gps_lon       REAL,
     gps_alt       REAL,
@@ -231,6 +231,14 @@ CREATE TABLE IF NOT EXISTS phone_devices (
     key_hash    TEXT NOT NULL UNIQUE,
     created_at  REAL NOT NULL,
     last_seen   REAL
+);
+
+-- Dates worked out from the files taken just before and after (see dates.py).
+CREATE TABLE IF NOT EXISTS date_guess (
+    content_id  TEXT PRIMARY KEY,
+    own         TEXT NOT NULL,           -- JSON: the item's own time values, put back when the guess goes
+    before      TEXT NOT NULL,           -- name of the file taken just before
+    after       TEXT NOT NULL            -- and just after
 );
 
 -- What Claude asked through the MCP bridge and what was sent to it (shown in Settings).

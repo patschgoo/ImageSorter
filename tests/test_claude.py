@@ -38,11 +38,11 @@ def _people_and_places(c, cid):
                   " VALUES (?, 47.37, 8.54, 'gps', 2657896, 'Zurich', 'Zurich', 'Switzerland', 'CH')", (cid["lake.mp4"],))
         c.execute("INSERT INTO speech(content_id, t0, t1, text, lang) VALUES (?, 3, 5, 'Look at the boat!', 'en')",
                   (cid["lake.mp4"],))
-        c.execute("UPDATE media SET taken_sort='2024-08-03T14:00:00', taken_local='2024-08-03T14:00:00',"
+        c.execute("UPDATE media SET taken_sort='2024-08-03T14:00:00', taken_local='2024-08-03T14:00:00', time_source='exif',"
                   " duration_s=45 WHERE content_id=?", (cid["lake.mp4"],))
-        c.execute("UPDATE media SET taken_sort='2023-12-24T18:30:00', taken_local='2023-12-24T18:30:00'"
+        c.execute("UPDATE media SET taken_sort='2023-12-24T18:30:00', taken_local='2023-12-24T18:30:00', time_source='exif'"
                   " WHERE content_id=?", (cid["party.mp4"],))
-        c.execute("UPDATE media SET taken_sort='2024-05-01T09:00:00' WHERE content_id=?", (cid["cake.jpg"],))
+        c.execute("UPDATE media SET taken_sort='2024-05-01T09:00:00', time_source='exif' WHERE content_id=?", (cid["cake.jpg"],))
 
 
 @pytest.fixture

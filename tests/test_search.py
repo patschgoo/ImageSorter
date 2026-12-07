@@ -128,7 +128,7 @@ def index_pictures(conn):
     return jobs.run_stage(conn, visual.STAGE)
 
 
-# --- the 'Understanding pictures' step ------------------------------------------
+# --- the 'Making pictures searchable' step ------------------------------------------
 
 def test_visual_step_is_off_without_a_model(tmp_path, resolver, conn, monkeypatch):
     monkeypatch.setattr(ai_models, "is_ready", lambda data_dir, spec: False)
@@ -202,6 +202,16 @@ def test_words_add_to_the_picture_score(indexed, conn):
     assert not weak
     assert [name_of(conn, h.content_id) for h in hits] == ["Rechnung 2024.jpg"]
     assert hits[0].why == ["words"]
+
+
+def test_exact_words_raise_the_bar_for_look_alikes(indexed, conn, monkeypatch):
+    """When the words are found exactly, pictures that only look a little like them need to be clearer."""
+    monkeypatch.setattr(search_mod, "EXACT_PICTURE_P", 0.999)
+    hits, _ = indexed.find(conn, "red")
+    assert [name_of(conn, h.content_id) for h in hits] == ["red.jpg"]      # orange.jpg looks only a bit red
+    monkeypatch.setattr(search_mod, "EXACT_PICTURE_P", 1e-9)
+    indexed._rcache.clear()
+    assert "orange.jpg" in [name_of(conn, h.content_id) for h in indexed.find(conn, "red")[0]]
 
 
 def test_no_clear_match_shows_the_closest(indexed, conn):

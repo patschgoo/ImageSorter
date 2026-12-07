@@ -142,6 +142,7 @@ const TIME_NOTES = {
   filename_date: "Only the day is known (from the file name)",
   other_tag: "Date from the file",
   mtime: "File date only (may be when it was copied)",
+  nearby: "Worked out from the photos taken just before and after it",
 };
 
 function toast(msg, ms = 3500) {
@@ -223,15 +224,17 @@ document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click"
 const grid = $("#grid");
 let lastMonth = null, lastGrid = null;
 
-function monthKey(taken) { return taken ? taken.slice(0, 7) : "none"; }
+// Only a file date (often the day it was copied) is no date: such items come last, under "No date".
+const undated = (it) => !it.taken || !it.time_source || it.time_source === "mtime";
+function monthKey(it) { return undated(it) ? "none" : it.taken.slice(0, 7); }
 function monthLabel(key) {
-  if (key === "none") return "Date unknown";
+  if (key === "none") return "No date";
   const [y, m] = key.split("-");
   return new Date(+y, +m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 }
 
 function tileLabel(it) {
-  const d = parseLocal(it.taken);
+  const d = undated(it) ? null : parseLocal(it.taken);
   const parts = [it.kind === "video" ? "Video" : "Photo"];
   if (d) parts.push(d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }));
   if (it.source && it.source !== "camera") parts.push(sourceLabel(it.source));
@@ -291,7 +294,7 @@ function appendItems(items, start) {
     return;
   }
   items.forEach((it, k) => {
-    const key = monthKey(it.taken);
+    const key = monthKey(it);
     if (key !== lastMonth) {
       lastMonth = key;
       lastGrid = h("div", { class: "grid" });
@@ -510,7 +513,7 @@ function renderFacets() {
   const sel = $("#year");
   sel.innerHTML = "";
   sel.append(h("option", { value: "" }, "All years"));
-  for (const y of fc.years) sel.append(h("option", { value: y.key }, `${y.key === "unknown" ? "Date unknown" : y.key} (${fmtNum(y.count)})`));
+  for (const y of fc.years) sel.append(h("option", { value: y.key }, `${y.key === "unknown" ? "No date" : y.key} (${fmtNum(y.count)})`));
   sel.value = S.filters.year;
   renderTagFacets(fc);
 }
@@ -603,11 +606,16 @@ function renderPanel(panel, it, d) {
   panel.innerHTML = "";
   const date = parseLocal(d.taken_local);
   const dayOnly = d.time_source === "filename_date";
-  const when = date
-    ? date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
+  const fileOnly = d.time_source === "mtime";
+  const longDate = (x) => x.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const when = date && !fileOnly
+    ? (d.time_source === "nearby" ? "About " : "") + longDate(date) +
       (dayOnly ? "" : ", " + date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))
-    : "Date unknown";
-  const note = [TIME_NOTES[d.time_source] || (d.time_source ? d.time_source : "Not read yet"), tzText(d.tz_offset_min)].filter(Boolean).join(" · ");
+    : "No date";
+  const how = fileOnly && date ? `File date only: ${longDate(date)} (may be when it was copied)`
+    : d.time_source === "nearby" && d.date_guess ? `Worked out from ${d.date_guess.before} and ${d.date_guess.after}, taken just before and after it`
+    : TIME_NOTES[d.time_source] || (d.time_source ? d.time_source : "Not read yet");
+  const note = [how, tzText(d.tz_offset_min)].filter(Boolean).join(" · ");
 
   panel.append(h("div", { class: "panel-top" },
     h("div", {}, h("div", { class: "when" }, when), h("div", { class: "sub" }, note)),
@@ -819,6 +827,19 @@ async function renderSettings() {
     h("p", {}, "Previews and the index are kept here. Your original files are never changed."),
     h("span", { class: "mono" }, s.data_dir)));
   view.append(renderAboutCard(st));
+  addSettingsJumps(view);
+}
+
+// A row of links at the top of Settings that scrolls to each card, so the long page is easy to find your way in.
+function addSettingsJumps(view) {
+  const cards = [...view.querySelectorAll(":scope > .card")];
+  const links = cards.map((card, i) => {
+    const title = card.querySelector("h2")?.textContent || "";
+    card.id ||= `settings-${i}`;
+    card.style.scrollMarginTop = "64px";
+    return h("button", { type: "button", class: "chip", onclick: () => card.scrollIntoView({ behavior: "smooth", block: "start" }) }, title);
+  });
+  view.querySelector(".page-head").after(h("nav", { class: "chips settings-jumps", "aria-label": "Settings sections" }, links));
 }
 
 function renderAboutCard(st) {

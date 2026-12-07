@@ -5,7 +5,9 @@ EXIF capture time (with its time zone if the phone wrote one), the QuickTime
 creation date phones put in videos, XMP, the UTC creation date of videos,
 the file name (the only date WhatsApp and Telegram leave), and finally the
 file's modified time. `time_source` records which one was used, so later
-stages (and you) can tell a sure date from a guess.
+stages (and you) can tell a sure date from a guess. Afterwards dates.py gives
+files without a date of their own one from the files taken just before and
+after (time_source 'nearby').
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timedelta
 
-from imagesorter import places, tools
+from imagesorter import dates, places, tools
 from imagesorter.db import get_setting, transaction
 from imagesorter.filenames import FilenameInfo, classify, parse_name, utc_to_local_guess
 from imagesorter.jobs import Stage, WorkItem
@@ -410,6 +412,7 @@ def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None
                 f"UPDATE media SET {', '.join(c + '=?' for c in _COLUMNS)} WHERE content_id=?",
                 [values[c] for c in _COLUMNS] + [item.content_id],
             )
+            conn.execute("DELETE FROM date_guess WHERE content_id=?", (item.content_id,))  # read anew: guess again
             results[item.content_id] = None
     return results
 
@@ -422,6 +425,6 @@ STAGE = Stage(
     lane="cpu",
     title="Dates, GPS, camera and size (ExifTool)",
     check=check,
-    after=lambda conn: places.update(conn),
-    after_title="Working out places",
+    after=lambda conn: (dates.update(conn), places.update(conn)),
+    after_title="Working out dates and places",
 )

@@ -270,6 +270,22 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .face-chip .x { color: var(--faint); display: inline-grid; place-items: center; }
 .face-chip .x svg { width: 14px; height: 14px; }
 .face-chip .x:hover { color: var(--bad); }
+.face-tiles { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.face-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 76px; font-size: 12px; }
+.face-tile img { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; cursor: pointer; border: 1px solid var(--line-strong); }
+.face-tile button { border: 0; background: none; padding: 0; color: inherit; }
+.face-tile .who { color: var(--muted); text-align: center; line-height: 1.25; }
+.face-tile .who:hover { color: var(--text-strong); }
+.face-tile .x { position: absolute; top: -6px; right: 0; width: 20px; height: 20px; border-radius: 10px; background: var(--side); border: 1px solid var(--line-strong); color: var(--faint); display: grid; place-items: center; }
+.face-tile .x svg { width: 12px; height: 12px; }
+.face-tile .x:hover { color: var(--bad); }
+.unnamed-faces { margin-top: 8px; }
+.unnamed-faces summary { display: inline-flex; align-items: center; gap: 10px; min-height: 34px; padding: 3px 12px 3px 3px; border-radius: 18px; border: 1px solid var(--line-strong); background: var(--field); color: var(--muted); font-size: 13px; cursor: pointer; list-style: none; }
+.unnamed-faces summary::-webkit-details-marker { display: none; }
+.unnamed-faces summary:hover { color: var(--text-strong); }
+.unnamed-faces .stack { display: inline-flex; }
+.unnamed-faces .stack img { width: 28px; height: 28px; border-radius: 14px; object-fit: cover; border: 2px solid var(--field); margin-left: -8px; }
+.unnamed-faces .stack img:first-child { margin-left: 0; }
 .names-line { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .name-tag { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 10px; background: #2A2416; color: var(--text-strong); font-size: 12.5px; }
 .places-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
@@ -301,6 +317,8 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 /* What happens in a video */
 .tile .said-box.seen .q { font-style: italic; color: #E4E7EE; }
 .chips#tags:empty { display: none; }
+.settings-jumps { position: sticky; top: 0; z-index: 5; margin: -4px -28px 0; padding: 10px 28px; background: linear-gradient(var(--bg) 85%, rgba(14, 16, 19, 0)); }
+.settings-jumps .chip { min-height: 28px; font-size: 12.5px; }
 .chip.tag { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
 .chip.tag.small { min-height: 26px; }
 .understood .summary { margin: 0 0 8px; color: var(--text-strong); line-height: 1.5; }

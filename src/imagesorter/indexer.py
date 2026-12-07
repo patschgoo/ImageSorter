@@ -24,11 +24,13 @@ PHASE_LABELS = {
     "scan": "Looking for new files",
     "metadata": "Reading dates and places",
     "thumbs": "Making previews",
-    "visual": "Understanding pictures",
+    "visual": "Making pictures searchable",
     "text": "Reading text in pictures",
     "faces": "Finding faces",
     "speech": "Listening to what is said",
     "sounds": "Listening to sounds",
+    "understand": "Describing videos and photos",
+    "frames": "Keeping video frames",
 }
 
 
