@@ -293,13 +293,15 @@ Under it, **milestone 1 (skeleton)**:
   town they start from
 - **Originals next to their edits** in the library, if you want them (Settings → Edited photos)
 
-**The photo globe** (after 0.9.0, not released yet):
+**The photo globe and the fullscreen calendar** (0.10.0):
 
 - **Places opens on a globe** with terrain and place names: spin it, zoom down to the exact GPS
   spots, click a point for its photos. **Globe / Map** switches to the flat map. Also on the phone
 - **Pins** for places you want to go, with a note and your photos from nearby, listed on Travel
 - **Streets and terrain close up** from OpenTopoMap when there is internet (Settings → Globe turns
   it off); without it the globe uses only the map that comes with ImageSorter
+- **The calendar in fullscreen**, with several pictures on each day, the day by the hour and a
+  whole year at a glance (the button at the top right of the calendar, or F). Also on the phone
 
 Next: measuring all of this on a graphics card (see [docs/RESEARCH.md](docs/RESEARCH.md),
 section 10).

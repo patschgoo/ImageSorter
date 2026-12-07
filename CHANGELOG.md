@@ -6,6 +6,21 @@ how to install.
 
 ## Unreleased
 
+- **ImageSorter for Android:** an app for Android phones (ImageSorter-android.apk on the release
+  page, or scan the QR code in Settings → Phone). It opens your library like the phone page, and its
+  **Backup to PC** sends new photos and videos to the PC by themselves, also when the app is closed:
+  pick the folders (Camera, Screenshots, WhatsApp…), only on Wi-Fi, only while charging, videos too.
+  It reaches the PC through Tailscale, at home and away. Photos the PC already has are skipped
+  before anything is sent, files go in full quality with their GPS position, and a dropped
+  connection goes on where it stopped. **Share → Send to PC** from any app, into an album if you
+  like. Pair it with the same QR code as the phone page. In English and German
+- Settings → Phone lists which phones use the app, whether their backup is on, and when the last
+  photo arrived. iPhones keep using the phone page
+
+## 0.10.0
+
+A globe of your photos with pins for places you want to go, and the calendar in fullscreen.
+
 - **Calendar in fullscreen:** the new button at the top right of the calendar (or F while it is
   open) puts the month on the whole screen, with up to 12 pictures on each day: **Pictures per day**
   sets 1, 6 or 12 and is remembered, and a day with more shows +N. Click a day to see all its
@@ -29,17 +44,6 @@ how to install.
   sees which area you look at, never your photos. Without internet the globe keeps working with
   the map that comes with ImageSorter, which fades to a clean map close up. Settings → **Globe** →
   **Online map close up** turns it off, and **Map service** takes another map
-- **ImageSorter for Android:** an app for Android phones (ImageSorter-android.apk on the release
-  page, or scan the QR code in Settings → Phone). It opens your library like the phone page, and its
-  **Backup to PC** sends new photos and videos to the PC by themselves, also when the app is closed:
-  pick the folders (Camera, Screenshots, WhatsApp…), only on Wi-Fi, only while charging, videos too.
-  It reaches the PC through Tailscale, at home and away. Photos the PC already has are skipped
-  before anything is sent, files go in full quality with their GPS position, and a dropped
-  connection goes on where it stopped. **Share → Send to PC** from any app, into an album if you
-  like. Pair it with the same QR code as the phone page. In English and German
-- Settings → Phone lists which phones use the app, whether their backup is on, and when the last
-  photo arrived. iPhones keep using the phone page
-
 ## 0.9.0
 
 Upload from any phone, four more languages, a Travel page and originals next to their edits.
