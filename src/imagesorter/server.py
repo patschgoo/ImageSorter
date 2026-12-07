@@ -43,6 +43,7 @@ from imagesorter import (
     copyout,
     dates,
     dupes,
+    edits,
     gpslog,
     kinds,
     library,
@@ -732,7 +733,7 @@ def api_state(h: _Handler) -> None:
     app.refresh_volumes_soon()
     with app.db() as conn:
         lib = conn.execute(
-            "SELECT COUNT(*) AS n, SUM(kind='photo') AS photos, SUM(kind='video') AS videos FROM media m"
+            f"SELECT SUM({library.NOT_STACKED}) AS n, SUM(kind='photo') AS photos, SUM(kind='video') AS videos FROM media m"
             " WHERE EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.status='present')"
         ).fetchone()
         roots = conn.execute("SELECT COUNT(*) FROM roots").fetchone()[0]
@@ -997,6 +998,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         favorite = albums.is_favorite(conn, m["content_id"])
         made = conn.execute("SELECT origin, why, host, how FROM media_kind WHERE content_id=?", (m["content_id"],)).fetchone()
         in_albums = albums.albums_of(conn, m["content_id"])
+        stack = edits.versions(conn, m["content_id"])
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -1012,7 +1014,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "time_source": m["time_source"], "date_guess": date_guess, "time_fix": time_fix, "gps": gps, "make": m["make"], "model": m["model"],
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
-        "faces": faces, "place": place, "favorite": favorite, "albums": in_albums,
+        "faces": faces, "place": place, "favorite": favorite, "albums": in_albums, "versions": stack,
         "made": dict(made) if made and (made["origin"] or made["how"] == "hand") else None,
         "speech": said,
         "understood": understood,
@@ -2214,7 +2216,7 @@ def api_cleanup_drive_copies(h: _Handler) -> None:
 
 def api_cleanup(h: _Handler) -> None:
     kind = h.query.get("kind") or "series"
-    if kind not in ("series", "similar", "copies", "old"):
+    if kind not in ("series", "similar", "copies", "old", "edited"):
         raise ApiError(400, "unknown kind")
     offset = max(int(h.query.get("offset", 0) or 0), 0)
     limit = min(max(int(h.query.get("limit", 30) or 30), 1), 100)
@@ -2225,7 +2227,7 @@ def api_cleanup(h: _Handler) -> None:
         bin_count = conn.execute("SELECT COUNT(*) FROM drive_bin").fetchone()[0]
         if kind == "old":
             h._json({"kind": kind, "groups": old, "offset": 0, "hashed": groups["hashed"], "photos": 0,
-                     "counts": {**{k: len(groups[k]) for k in ("series", "similar", "copies")},
+                     "counts": {**{k: len(groups[k]) for k in ("series", "similar", "copies", "edited")},
                                 "old": sum(g["count"] for g in old), "bin": bin_count}})
             return
         listed = groups[kind]
@@ -2243,11 +2245,13 @@ def api_cleanup(h: _Handler) -> None:
             if kind == "copies":
                 _, files = library.files_of(conn, "c1:" + g["best"])
                 extra = {"files": [f for f in files if f["status"] == "present"], "spare_bytes": g["spare_bytes"]}
+            elif kind == "edited":
+                extra = {"edits": g["edits"], "originals": g["originals"]}
             out.append({"items": items, "best": g["best"], **extra})
         hashed = groups["hashed"]
         photos = conn.execute(f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT}").fetchone()[0]
     h._json({"kind": kind, "groups": out, "offset": offset, "listed": len(listed), "drives": drives,
-             "counts": {**{k: len(groups[k]) for k in ("series", "similar", "copies")},
+             "counts": {**{k: len(groups[k]) for k in ("series", "similar", "copies", "edited")},
                         "old": sum(g["count"] for g in old), "bin": bin_count},
              "hashed": hashed, "photos": photos})
 

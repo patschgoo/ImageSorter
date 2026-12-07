@@ -64,6 +64,7 @@ function icon(name) {
     bin: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/>',
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    layers: '<path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16.5 8.5 4.5 8.5-4.5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   };
   const span = document.createElement("span");
@@ -329,6 +330,7 @@ function makeTile(it, index) {
     tile.append(h("span", { class: "made", title: MADE[it.made].one },
       it.made === "download" ? "Web" : it.made === "screen_recording" ? "Screen" : "Screenshot"));
   }
+  if (it.stacked) tile.append(h("span", { class: "stack", title: "Edited: the original is behind it (open it to switch)" }, icon("layers"), "Edited"));
   if (!it.online) tile.append(h("span", { class: "off", title: "The drive with this file is not connected" }, "offline"));
   return tile;
 }
@@ -617,6 +619,32 @@ async function openViewer(index) {
   panel.querySelector(".close").focus();
 }
 
+// An edited photo or video and its original (edits.py): switch between them in the viewer.
+async function showVersion(index, id) {
+  const base = S.items[index];
+  if (!base || S.viewer !== index) return;
+  const it = id === base.id ? base : { ...base, id, at: null, thumb: true, said: null, seen: null };
+  let d;
+  try { d = await api("GET", `/media/${id}`); } catch (e) { toast(e.message); return; }
+  if (S.viewer !== index) return;
+  const stage = viewer.querySelector(".stage"), panel = viewer.querySelector(".panel");
+  renderStage(stage, it, d);
+  addNavButtons(stage, index);
+  renderPanel(panel, it, d);
+}
+
+function versionSwitch(it, d) {
+  if (!d.versions || d.versions.length < 2) return null;
+  const index = S.viewer;
+  const now = d.versions.find((v) => v.id === it.id);
+  return h("div", { class: "versions" },
+    h("div", { class: "segmented", role: "group", "aria-label": "Versions" }, d.versions.map((v) =>
+      h("button", { type: "button", "aria-pressed": String(v.id === it.id), onclick: () => { if (v.id !== it.id) showVersion(index, v.id); } },
+        tr(v.label)))),
+    now?.role === "edited" && now.why ? h("span", { class: "sub why" }, tr(now.why))
+      : now?.role === "original" ? h("span", { class: "sub why" }, "The original, before it was edited. The library shows the edit.") : null);
+}
+
 function addNavButtons(stage, index) {
   stage.querySelectorAll(".nav-btn").forEach((b) => b.remove());
   if (index > 0) stage.append(h("button", { type: "button", class: "nav-btn prev", "aria-label": "Previous", onclick: () => openViewer(index - 1) }, icon("left")));
@@ -691,6 +719,8 @@ function renderPanel(panel, it, d) {
   panel.append(h("div", { class: "panel-top" },
     h("div", {}, h("div", { class: "when" }, when), h("div", { class: "sub" }, note)),
     h("button", { type: "button", class: "close", "aria-label": "Close (Esc)", onclick: closeViewer }, icon("close"))));
+  const versions = versionSwitch(it, d);
+  if (versions) panel.append(versions);
 
   const rows = [];
   const add = (k, v) => { if (v) rows.push(h("dt", {}, k), h("dd", {}, v)); };

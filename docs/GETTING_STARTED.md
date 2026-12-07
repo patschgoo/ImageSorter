@@ -339,6 +339,18 @@ drive and connect it to put its copies away. **Old screenshots and downloads** l
 screen recordings and pictures from the internet from more than a year ago (favourites left out),
 to clear away in one go. **Bin on drives** is explained below.
 
+**Edited photos and videos.** When you edit a photo and the editor saves the edit as a new file,
+ImageSorter pairs it with the original: by name (iPhone's `IMG_E1234` next to `IMG_1234`, Google
+Photos' `-edited` or `~2`, Lightroom's and Photoshop's `-Edit`), or because it comes from the same
+camera at the same second, looks alike (also cropped) and was saved by an editing program. The
+library shows the edit with an **Edited** mark; the original is behind it. In the viewer,
+**Edited / Original** switches between them. Clean up never offers one of the two as a duplicate of
+the other; its **Edited** tab lists every pair, with **Keep only the edit…** and **Keep only the
+original…** (keeping both is fine). A star, albums, and a kind or place you set on the original are
+copied to the edit when the pair is first found, and when a photo is edited and saved over itself,
+they stay with it. With smart search on, a trimmed video is paired with the full one too, and the
+same video re-encoded (sent on, made smaller) is listed under **Look the same**.
+
 **The Recycle Bin.** ImageSorter never deletes a file for good. **Recycle Bin…** (in Clean up, in the
 viewer, and in the bar under **Select**) moves files to the Windows Recycle Bin, where you restore
 them like any file deleted in Explorer. Not on a NAS.

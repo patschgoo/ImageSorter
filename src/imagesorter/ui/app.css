@@ -581,6 +581,13 @@ body.selecting .tile .src { display: none; }
 .chip-gap { width: 1px; align-self: stretch; background: var(--line-strong); margin: 4px 4px; }
 .viewer .why { font-size: 12.5px; }
 body.selecting .tile .made { display: none; }
+.tile .stack { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 7px; background: rgba(0, 0, 0, 0.62); color: #C9D1DE; font-size: 10.5px; pointer-events: none; }
+.tile .stack svg { width: 11px; height: 11px; }
+.tile:has(.vid) .stack { bottom: auto; top: 6px; }
+.tile:has(.vid) .stack:has(~ .off), .tile .stack:has(~ .off) { right: 64px; }
+.viewer .versions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 12px 0 4px; }
+.viewer .versions .segmented button { min-height: 30px; padding: 0 12px; }
+.cleanup-group.edited .role { font-size: 12px; color: var(--muted); text-align: center; margin-top: 3px; }
 
 /* Clean up: copies by drive, old screenshots, the bin folders on USB drives */
 .copy-drives { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
@@ -649,3 +656,5 @@ body.selecting .tile .made { display: none; }
 :root[data-theme="light"] .viewer { --bg: #0E1013; --side: #121419; --text: #E7E9EE; --text-strong: #F3F4F7; --muted: #A3ABB9; --faint: #8C94A3;
   --line: #22262E; --line-strong: #343A46; --raised: #1C2027; --card: #15181E; --field: #171A20; --soft: #C9CFDA;
   --hover: #20242C; --hover-soft: #191C23; --accent-bg: #2A2416; color-scheme: dark; }
+.cleanup-pair .cleanup-row { gap: 10px; }
+.cleanup-pair .pair-tile { flex: none; }

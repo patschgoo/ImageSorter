@@ -4,6 +4,27 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+Edited photos and videos are kept together with their originals.
+
+- **Edits are recognised:** iPhone's `IMG_E1234` next to `IMG_1234`, Google Photos' `-edited`
+  (also `-bearbeitet` and other languages) and `~2`, Lightroom's and Photoshop's `-Edit`, and
+  exports from the same camera and second that look alike (cropped too) and were saved by an
+  editing program. Bursts and RAW + JPEG pairs from the camera are not taken for edits
+- **Stacked in the library:** the edit is shown, marked **Edited**, with the original behind it.
+  **Edited / Original** in the viewer switches between them. When the edit is gone, the original
+  is back
+- **Clean up is safe for them:** an original and its edit are never a Series or Look the same.
+  The new **Edited** tab lists every pair: **Keep only the edit…** or **Keep only the original…**
+  (to the Recycle Bin), or keep both
+- **Your work moves along:** a star, albums, and a kind or place set by hand are copied from the
+  original to its edit when the pair is first found. A photo edited and saved over itself keeps
+  them too (when it is still the same picture). An edit without a kind of its own takes its
+  original's
+- **Videos:** with smart search on, a trimmed copy is paired with the full video, and the same
+  video re-encoded (sent on, made smaller) is listed under **Look the same**
+
 ## 0.7.0
 
 Your phone becomes a full companion, places come from your GPS log, and ImageSorter speaks German.

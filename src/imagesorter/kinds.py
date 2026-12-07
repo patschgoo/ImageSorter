@@ -5,7 +5,8 @@ downloads, its shape. A picture someone sent on WhatsApp has lost all of that. T
 
 1. **Its twin** (how='twin'): the same picture is in the library with a known kind, for
    example your own camera photo that you sent around, or a screenshot that came back in a
-   chat. Look-alikes are found by Clean up's fingerprints (dupes.py, "Look the same").
+   chat. Look-alikes are found by Clean up's fingerprints (dupes.py, "Look the same"). An
+   edit takes the kind of its original (edits.py).
 2. **What it looks like** (how='look'): with smart search on, the picture's vector is compared
    with descriptions of camera photos, screenshots and graphics (memes, drawings, charts). Only
    a clear winner counts. Measured on 478 pictures re-saved the way messengers do (154 camera
@@ -56,7 +57,8 @@ def _fingerprint(conn: sqlite3.Connection, model: str | None) -> str:
         "SELECT (SELECT COUNT(*) FROM media_hash), (SELECT COUNT(*) || ':' || COUNT(origin) FROM media_origin),"
         " (SELECT COUNT(*) || ':' || COALESCE(MAX(set_at), 0) FROM origin_hand),"
         " (SELECT COUNT(*) FROM files WHERE status='present'),"
-        " (SELECT COUNT(DISTINCT content_id) FROM vectors WHERE model=?)", (model or "",)
+        " (SELECT COUNT(DISTINCT content_id) FROM vectors WHERE model=?),"
+        " (SELECT COUNT(*) FROM edit_pairs)", (model or "",)
     ).fetchone()
     return f"v1:{model}:" + ":".join(str(v) for v in r)
 
@@ -101,6 +103,10 @@ def from_twins(conn: sqlite3.Connection, unknown: set[str]) -> dict[str, tuple[s
         for c in cids:
             if c in unknown:
                 out[c] = (kind, why)
+    # An edit is what its original is (a cropped camera photo is still a camera photo).
+    for orig, edited in conn.execute("SELECT original, edited FROM edit_pairs"):
+        if edited in unknown and orig in known:
+            out[edited] = (known[orig], f"An edit of {_name(conn, orig)}, which is {LABEL.get(known[orig], known[orig])}.")
     return out
 
 

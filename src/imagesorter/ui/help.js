@@ -58,6 +58,7 @@ const HELP = [
     "Or keep them: Favourite the best, put the others in an album to look at later, or click a photo to see it large.",
     "Old screenshots and downloads: screenshots, screen recordings and pictures from the internet older than a year, favourites left out, to clear away in one go. Copies also lists drives that are not connected now, such as a backup drive; connect it to put its copies away.",
     "Bin on drives: what you put away on USB sticks and memory cards. Put back returns it to where it was; Delete for good really deletes it, after a warning.",
+    "Edited: a photo or video you edited and saved as a new file is kept with its original (iPhone’s IMG_E…, Google Photos’ -edited, Lightroom’s -Edit, or the same camera and second). The library shows the edit; Edited / Original in the viewer switches. Clean up never offers one of them as a duplicate of the other, and its Edited tab can keep only the edit or only the original. Stars, albums and a kind or place you set move to the edit.",
   ]],
   ["audio", "Speech, sounds and descriptions", [
     "Settings → What is said: every video’s speech is written down with the second it was said, in about 100 languages. The viewer shows the transcript; click a line to jump there.",

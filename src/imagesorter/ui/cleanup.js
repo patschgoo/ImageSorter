@@ -1,12 +1,14 @@
 "use strict";
-// Clean up: series of almost the same photo, photos that look the same (a smaller copy from
-// WhatsApp, saved again), copies of the same file (by drive), old screenshots and pictures from
+// Clean up: series of almost the same photo, photos and videos that look the same (a smaller copy
+// from WhatsApp, saved again), edits with their originals, copies of the same file (by drive), old
+// screenshots and pictures from
 // the internet, and the bin folders on USB sticks and memory cards. Nothing is deleted for good
 // without a warning. Uses the helpers in app.js.
 
 const CLEANUP_KINDS = [
   ["series", "Series", "Photos the same camera took a few seconds apart that look alike: bursts, or the same scene shot several times. The sharpest, best lit one is suggested."],
-  ["similar", "Look the same", "Different files of the same picture: sent through a messenger, made smaller or saved again. The biggest one is suggested."],
+  ["similar", "Look the same", "Different files of the same picture or video: sent through a messenger, made smaller or saved again. The biggest one is suggested."],
+  ["edited", "Edited", "Photos and videos you edited, with the original they were made from. The library shows the edit with the original behind it, so keeping both is fine; nothing here is offered as a duplicate in the other tabs."],
   ["copies", "Copies", "The very same file in more than one place. ImageSorter shows it once; here is where each copy is. Pick a drive to tidy it, also a backup drive that is not connected now."],
   ["old", "Old screenshots and downloads", "Screenshots, screen recordings and pictures from the internet from more than a year ago. Favourites are left out."],
   ["bin", "Bin on drives", "USB sticks and memory cards have no Recycle Bin, so what you put away there waits in a folder named “bin” on that drive. Put it back, or delete it for good."],
@@ -43,7 +45,7 @@ async function renderCleanup(more = false) {
       h("p", {}, checking ? "Come back when all photos are checked." : cleanupKind === "copies" ? "No file is in more than one place." : "Nothing like this in your library.")));
     return;
   }
-  for (const g of cleanupGroups) view.append(cleanupKind === "copies" ? copiesCard(g) : groupCard(g));
+  for (const g of cleanupGroups) view.append(cleanupKind === "copies" ? copiesCard(g) : cleanupKind === "edited" ? editedCard(g) : groupCard(g));
   const total = r.listed ?? r.counts[cleanupKind];
   if (cleanupGroups.length < total) {
     view.append(h("div", {}, h("button", { type: "button", class: "btn", onclick: () => renderCleanup(true) },
@@ -159,13 +161,60 @@ async function renderDriveBin(view) {
   }
 }
 
+// Edited: an edit and its original(s). Keep both (nothing to do), only the edit or only the original.
+function editedCard(g) {
+  const { tiles, big, pick } = compareParts(g, (it) => (g.edits.includes(it.id) ? "The edit: shown in the library" : "The original"));
+  g.items.forEach((it) => {
+    const t = tiles.querySelector(`[data-id="${it.id}"]`);
+    if (t) t.after(h("div", { class: "role" }, g.edits.includes(it.id) ? "Edited" : "Original"));
+  });
+  const [first] = g.items;
+  const kind = first?.kind === "video" ? "video" : "photo";
+  const away = async (ids, what) => { if (await moveToBin({ ids, what })) renderCleanup(); };
+  const card = h("div", { class: "card cleanup-group edited" },
+    h("div", { class: "group-head" },
+      h("strong", {}, `${tr(kind === "video" ? "Video" : "Photo")}${first?.taken && !undated(first) ? " · " + parseLocal(first.taken)?.toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" }) : ""}`),
+      h("span", { class: "grow" }),
+      S.state?.can_trash ? h("button", { type: "button", class: "btn small", onclick: () => away(g.originals, g.originals.length > 1 ? "the originals" : "the original") },
+        icon("bin"), "Keep only the edit…") : null,
+      S.state?.can_trash ? h("button", { type: "button", class: "btn small", onclick: () => away(g.edits, g.edits.length > 1 ? "the edits" : "the edit") },
+        icon("bin"), "Keep only the original…") : null),
+    h("div", { class: "cleanup-pair" }, tiles), big);
+  pick(g.items[0]);
+  return card;
+}
+
+function compareParts(g, title) {
+  const big = h("div", { class: "compare" });
+  const tiles = h("div", { class: "cleanup-row" });
+  const pick = (it) => {
+    tiles.querySelectorAll(".tile").forEach((t) => t.classList.toggle("current", t.dataset.id === it.id));
+    big.innerHTML = "";
+    const url = it.online && it.kind !== "video" ? withToken(`/preview/${it.id}`) : thumbUrl(it.id);
+    big.append(h("img", { src: url, alt: "", onerror: (e) => { e.target.src = thumbUrl(it.id); } }),
+      h("div", { class: "compare-info" },
+        h("strong", {}, title(it)),
+        h("span", {}, [it.w && it.h ? `${it.w} × ${it.h}` : "", it.kind === "video" && it.duration ? fmtDuration(it.duration) : ""].filter(Boolean).join(" · ")),
+        h("div", { class: "row" },
+          it.online && !isServer() ? h("button", { type: "button", class: "btn small", onclick: () => mediaAction(it.id, "reveal") }, icon("folder"), "Show in folder") : null,
+          it.online && !isServer() ? h("button", { type: "button", class: "btn small", onclick: () => mediaAction(it.id, "open") }, icon("open"), "Open") : null,
+          isServer() ? h("button", { type: "button", class: "btn small", onclick: () => download(it.id) }, icon("download"), "Download") : null,
+          !it.online ? h("span", { class: "sub" }, "Its drive is not connected.") : null)));
+  };
+  for (const it of g.items) {
+    tiles.append(h("div", { class: "pair-tile" }, h("button", { type: "button", class: `tile ${it.id === g.best ? "best" : ""}`, "data-id": it.id, onclick: () => pick(it), "aria-label": tileLabel(it) },
+      it.thumb ? h("img", { src: thumbUrl(it.id), alt: "", loading: "lazy" }) : h("span", { class: "ph" }, icon(it.kind === "video" ? "video" : "photo")))));
+  }
+  return { tiles, big, pick };
+}
+
 function groupCard(g) {
   const big = h("div", { class: "compare" });
   const tiles = h("div", { class: "cleanup-row" });
   const pick = (it) => {
     tiles.querySelectorAll(".tile").forEach((t) => t.classList.toggle("current", t.dataset.id === it.id));
     big.innerHTML = "";
-    const url = it.online ? withToken(`/preview/${it.id}`) : thumbUrl(it.id);
+    const url = it.online && it.kind !== "video" ? withToken(`/preview/${it.id}`) : thumbUrl(it.id);
     big.append(h("img", { src: url, alt: "", onerror: (e) => { e.target.src = thumbUrl(it.id); } }),
       h("div", { class: "compare-info" },
         h("strong", {}, it.id === g.best ? "Suggested: keep this one" : "Another one of these"),
@@ -184,7 +233,7 @@ function groupCard(g) {
   }
   const card = h("div", { class: "card cleanup-group" },
     h("div", { class: "group-head" },
-      h("strong", {}, `${plural(g.items.length, "photo")}${g.items[0]?.taken && !undated(g.items[0]) ? " · " + parseLocal(g.items[0].taken)?.toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" }) : ""}`),
+      h("strong", {}, `${plural(g.items.length, g.items[0]?.kind === "video" ? "video" : "photo")}${g.items[0]?.taken && !undated(g.items[0]) ? " · " + parseLocal(g.items[0].taken)?.toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" }) : ""}`),
       h("span", { class: "grow" }),
       h("button", { type: "button", class: "btn small", onclick: async () => {
         try { await api("POST", "/favorite", { ids: [g.best], on: true }); toast("The best one is in Favourites now."); } catch (e) { toast(e.message); }
@@ -193,7 +242,7 @@ function groupCard(g) {
         icon("album"), "Put the others in an album…"),
       S.state?.can_trash ? h("button", { type: "button", class: "btn small", onclick: async () => {
         const others = g.items.filter((x) => x.id !== g.best).map((x) => x.id);
-        if (await moveToBin({ ids: others, what: `the ${plural(others.length, "other photo")}` })) renderCleanup();
+        if (await moveToBin({ ids: others, what: g.items[0]?.kind === "video" ? (others.length > 1 ? "the other videos" : "the other video") : `the ${plural(others.length, "other photo")}` })) renderCleanup();
       } }, icon("bin"), "Others to the Recycle Bin…") : null),
     tiles, big);
   pick(g.items.find((x) => x.id === g.best) || g.items[0]);

@@ -106,8 +106,9 @@ STAGE = Stage(
 
 
 def _kinds_then_places(conn: sqlite3.Connection) -> None:
-    from imagesorter import kinds     # a look-alike of a known photo or screenshot gets its kind
+    from imagesorter import edits, kinds     # a look-alike of a known photo or screenshot gets its kind
 
+    edits.update(conn)                        # edits first: Clean up and kinds use them
     kinds.then_places(conn)
 
 
@@ -194,7 +195,17 @@ def find_groups(conn: sqlite3.Connection) -> dict:
             FROM media m JOIN media_hash h USING (content_id)
             WHERE m.kind='photo' AND {PRESENT} ORDER BY m.taken_sort, m.content_id"""
     ).fetchall()
-    usable = [r for r in rows if (r["sharp"] or 0) >= MIN_SHARP]
+    # An original stacked behind its edit is not offered here (the "Edited" tab is for that), and
+    # two items of one stack (an original and its edit, two edits of one photo) are never paired.
+    from imagesorter import edits
+
+    stack: dict[str, int] = {}
+    behind: set[str] = set()
+    for k, st in enumerate(edits.stacks(conn)):
+        for c in st["edits"] + st["middle"] + st["originals"]:
+            stack[c] = k
+        behind.update(st["middle"] + st["originals"])
+    usable = [r for r in rows if (r["sharp"] or 0) >= MIN_SHARP and r["content_id"] not in behind]
     n = len(usable)
     hashes = np.array([to_unsigned(r["dhash"]) for r in usable], dtype=np.uint64) if n else np.zeros(0, np.uint64)
 
@@ -209,13 +220,16 @@ def find_groups(conn: sqlite3.Connection) -> dict:
         gap = _seconds_between(a["taken_sort"], b["taken_sort"])
         if gap is None or gap > SERIES_GAP_S:
             continue
+        if _same_stack(stack, a["content_id"], b["content_id"]):
+            continue
         if bin(int(hashes[i]) ^ int(hashes[i + 1])).count("1") <= SERIES_BITS:
             series_pairs.append((i, i + 1))
     series = [g for g in _components(n, series_pairs) if len(g) <= MAX_GROUP]
     in_series = {i: k for k, g in enumerate(series) for i in g}
 
     # Look the same: close hashes, except two photos of the same series.
-    similar_pairs = [(a, b) for a, b in close_pairs(hashes) if in_series.get(a, -1) != in_series.get(b, -2)]
+    similar_pairs = [(a, b) for a, b in close_pairs(hashes) if in_series.get(a, -1) != in_series.get(b, -2)
+                     and not _same_stack(stack, usable[a]["content_id"], usable[b]["content_id"])]
     similar = [g for g in _components(n, similar_pairs) if len(g) <= MAX_GROUP]
 
     def biggest(g: list[int]) -> int:
@@ -228,9 +242,36 @@ def find_groups(conn: sqlite3.Connection) -> dict:
         return {"items": [_hex(usable[i]["content_id"]) for i in g], "best": _hex(usable[best]["content_id"]),
                 "taken": usable[g[0]]["taken_sort"]}
 
-    similar_out = sorted((out(g, biggest(g)) for g in similar), key=lambda x: x["taken"] or "", reverse=True)
+    similar_out = sorted([*(out(g, biggest(g)) for g in similar), *_video_twins(conn, behind)],
+                         key=lambda x: x["taken"] or "", reverse=True)
     series_out = sorted((out(g, best_shot(g)) for g in series), key=lambda x: x["taken"] or "", reverse=True)
     return {"similar": similar_out, "series": series_out, "hashed": len(rows)}
+
+
+def _same_stack(stack: dict[str, int], a: str, b: str) -> bool:
+    return a in stack and stack.get(a) == stack.get(b)
+
+
+def _video_twins(conn: sqlite3.Connection, behind: set[str]) -> list[dict]:
+    """The same video more than once, re-encoded (edits.py): the biggest one is suggested."""
+    rows = conn.execute(
+        f"""SELECT t.a, t.b FROM video_twins t
+            WHERE EXISTS (SELECT 1 FROM media m WHERE m.content_id=t.a AND {PRESENT})
+              AND EXISTS (SELECT 1 FROM media m WHERE m.content_id=t.b AND {PRESENT})""").fetchall()
+    ids = sorted({c for r in rows for c in r if c not in behind})
+    if not ids:
+        return []
+    at = {c: i for i, c in enumerate(ids)}
+    groups = _components(len(ids), [(at[a], at[b]) for a, b in rows if a in at and b in at])
+    info = {r["content_id"]: r for r in conn.execute(
+        f"SELECT content_id, width, height, size, taken_sort FROM media WHERE content_id IN ({','.join('?' * len(ids))})", ids)}
+    out = []
+    for g in groups:
+        cids = [ids[i] for i in g]
+        best = max(cids, key=lambda c: ((info[c]["width"] or 0) * (info[c]["height"] or 0), info[c]["size"] or 0))
+        out.append({"items": [_hex(c) for c in cids], "best": _hex(best),
+                    "taken": max((info[c]["taken_sort"] or "") for c in cids) or None})
+    return out
 
 
 def _seconds_between(a: str | None, b: str | None) -> float | None:
@@ -242,6 +283,18 @@ def _seconds_between(a: str | None, b: str | None) -> float | None:
     except (TypeError, ValueError):
         return None
     return abs((tb - ta).total_seconds())
+
+
+def _edited(conn: sqlite3.Connection) -> list[dict]:
+    """Clean up → Edited: each edited photo or video with its original(s); the edit is suggested."""
+    from imagesorter import edits
+
+    out = []
+    for st in edits.stacks(conn):
+        items = st["edits"] + st["middle"] + st["originals"]
+        out.append({"items": [_hex(c) for c in items], "best": _hex(st["edits"][0]) if st["edits"] else _hex(items[0]),
+                    "edits": [_hex(c) for c in st["edits"]], "originals": [_hex(c) for c in st["middle"] + st["originals"]]})
+    return out
 
 
 class Finder:
@@ -256,12 +309,14 @@ class Finder:
     def groups(self, conn: sqlite3.Connection) -> dict:
         key = conn.execute(
             "SELECT (SELECT COUNT(*) FROM media_hash), (SELECT COUNT(*) FROM files WHERE status='present'),"
-            " (SELECT COALESCE(MAX(updated_at), 0) FROM files)").fetchone()
+            " (SELECT COALESCE(MAX(updated_at), 0) FROM files),"
+            " (SELECT COUNT(*) FROM edit_pairs), (SELECT COUNT(*) FROM video_twins)").fetchone()
         key = tuple(key)
         with self._lock:
             if self._groups is not None and key == self._key and time.time() - self._at < 3600:
                 return self._groups
             groups = find_groups(conn)
             groups["copies"] = copies(conn)
+            groups["edited"] = _edited(conn)
             self._key, self._groups, self._at = key, groups, time.time()
             return groups

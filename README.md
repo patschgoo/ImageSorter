@@ -265,6 +265,18 @@ Under it, **milestone 1 (skeleton)**:
 - **Ask Claude** with a library on a NAS, with a key made on the NAS
 - **Light theme** and **German** (Settings → Appearance)
 
+**Edited photos** (not released yet):
+
+- **Edits are paired with their originals**: iPhone's `IMG_E…`, Google Photos' `-edited` and `~2`,
+  Lightroom's `-Edit`, and exports that keep the camera and the second they were taken
+- **Stacked** in the library: the edit is shown, with an **Edited / Original** switch in the viewer
+- **Clean up** never offers one of the two as a duplicate of the other, and has an **Edited** tab:
+  keep both, only the edit or only the original
+- **Stars, albums and a kind or place set by hand** move to the edit, and stay when a photo is
+  edited and saved over itself
+- **Videos**: a trimmed copy is stacked with the full video; the same video re-encoded (sent on,
+  made smaller) is in **Look the same**. Both need smart search
+
 Next: measuring all of this on a graphics card (see [docs/RESEARCH.md](docs/RESEARCH.md),
 section 10).
 

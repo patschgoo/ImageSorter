@@ -13,7 +13,7 @@ import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from imagesorter import jobs
+from imagesorter import edits, jobs
 from imagesorter.content_id import content_id as default_hasher
 from imagesorter.db import now, transaction
 from imagesorter.mediatypes import kind_of
@@ -287,6 +287,7 @@ def scan_root(
             else:
                 if row["content_id"] and cid and row["content_id"] != cid:
                     stats.changed += 1
+                    edits.note_replaced(conn, row["content_id"], cid)    # edited and saved over itself
                 elif row["status"] != "present":
                     stats.returned += 1
                 else:

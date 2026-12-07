@@ -389,6 +389,36 @@ CREATE INDEX IF NOT EXISTS gps_points_local ON gps_points(local);
 CREATE INDEX IF NOT EXISTS gps_points_utc ON gps_points(utc);
 CREATE INDEX IF NOT EXISTS gps_points_log ON gps_points(log_id);
 
+-- Edited photos and videos (edits.py): which file is an edit of which. how: name | camera | trim.
+CREATE TABLE IF NOT EXISTS edit_pairs (
+    original    TEXT NOT NULL,
+    edited      TEXT NOT NULL,
+    how         TEXT NOT NULL,
+    why         TEXT,
+    PRIMARY KEY (original, edited)
+);
+CREATE INDEX IF NOT EXISTS edit_pairs_edited ON edit_pairs(edited);
+-- Pairs whose stars, albums, hand-set kind and place were carried from the original to the edit
+-- (once: taking a star off the edit later stays that way).
+CREATE TABLE IF NOT EXISTS edit_carried (
+    original    TEXT NOT NULL,
+    edited      TEXT NOT NULL,
+    PRIMARY KEY (original, edited)
+);
+-- A file saved over itself with new content (scanner.py), until edits.py has carried things over.
+CREATE TABLE IF NOT EXISTS edit_replaced (
+    old         TEXT NOT NULL,
+    new         TEXT NOT NULL,
+    at          REAL NOT NULL,
+    PRIMARY KEY (old, new)
+);
+-- The same video twice, re-encoded (sent on, made smaller): "Look the same" in Clean up.
+CREATE TABLE IF NOT EXISTS video_twins (
+    a           TEXT NOT NULL,
+    b           TEXT NOT NULL,
+    PRIMARY KEY (a, b)
+);
+
 CREATE TABLE IF NOT EXISTS media_hash (
     content_id  TEXT PRIMARY KEY,
     dhash       INTEGER NOT NULL,

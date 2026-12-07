@@ -11,6 +11,9 @@ from imagesorter.volumes import describe
 PRESENT = "EXISTS (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND f.status='present')"
 # Only the file's own modified time (or nothing) says when: often the day it was copied, not taken.
 # These are shown at the end as "No date" and left out of dates, years and date ranges.
+# An original with an edit of it present is stacked behind the edit (edits.py): the edit is shown.
+NOT_STACKED = ("NOT EXISTS (SELECT 1 FROM edit_pairs e JOIN files f ON f.content_id=e.edited AND f.status='present'"
+               " WHERE e.original=m.content_id)")
 UNDATED = "(m.time_source IS NULL OR m.time_source='mtime')"
 DATED = f"NOT {UNDATED}"
 NEWEST_FIRST = f"{UNDATED}, m.taken_sort DESC"
@@ -43,6 +46,8 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     """
     where = [PRESENT]
     args: list = []
+    if str(q.get("originals") or "") not in ("1", "yes", "true"):
+        where.append(NOT_STACKED)
     kind = q.get("kind")
     if kind in ("photo", "video"):
         where.append("m.kind=?")
@@ -158,7 +163,9 @@ TILE_COLUMNS = """
     EXISTS (SELECT 1 FROM files f JOIN volumes v USING (volume_id)
              WHERE f.content_id=m.content_id AND f.status='present' AND v.is_online=1) AS online,
     EXISTS (SELECT 1 FROM stage_state s
-             WHERE s.content_id=m.content_id AND s.stage='thumbs' AND s.status='done') AS thumb
+             WHERE s.content_id=m.content_id AND s.stage='thumbs' AND s.status='done') AS thumb,
+    EXISTS (SELECT 1 FROM edit_pairs e JOIN files f ON f.content_id=e.original AND f.status='present'
+             WHERE e.edited=m.content_id) AS stacked
 """
 
 
@@ -167,7 +174,7 @@ def tile(r: sqlite3.Row) -> dict:
         "id": r["content_id"].split(":", 1)[1], "kind": r["kind"], "taken": r["taken_sort"],
         "time_source": r["time_source"], "source": r["source_app"], "w": r["width"], "h": r["height"],
         "duration": r["duration_s"], "online": bool(r["online"]), "thumb": bool(r["thumb"]),
-        "made": r["origin"],
+        "made": r["origin"], "stacked": bool(r["stacked"]),
     }
 
 

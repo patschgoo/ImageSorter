@@ -160,8 +160,9 @@ def requeue(conn: sqlite3.Connection) -> int:
 
 
 def _after(conn: sqlite3.Connection) -> None:
-    from imagesorter import kinds
+    from imagesorter import edits, kinds
 
+    edits.update(conn)      # crops of a photo, trimmed and re-encoded videos: from the vectors
     kinds.update(conn)
     clock.work_out(conn)
 
