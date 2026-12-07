@@ -1566,5 +1566,18 @@ window.UI_FR = {
 "new photos": "nouvelles photos",
 "Backup off": "Sauvegarde désactivée",
 "Last photo arrived {0}": "Dernière photo reçue {0}",
-"On Android, the ImageSorter app above does this without Syncthing.": "Sur Android, l’application ImageSorter ci-dessus le fait sans Syncthing."
+"On Android, the ImageSorter app above does this without Syncthing.": "Sur Android, l’application ImageSorter ci-dessus le fait sans Syncthing.",
+"less than a minute": "moins d’une minute",
+"said at {0}": "dit à {0}",
+"heard at {0}": "entendu à {0}",
+"at {0}": "à {0}",
+"its drive": "son lecteur",
+"nothing shared": "rien partagé",
+"Home": "Domicile",
+"this file": "ce fichier",
+"this copy": "cette copie",
+"this photo": "cette photo",
+"this video": "cette vidéo",
+"About {0}": "Vers le {0}",
+"{0} (probably)": "{0} (probablement)"
 };

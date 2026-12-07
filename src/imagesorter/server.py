@@ -468,7 +468,12 @@ class AppServer:
         threading.Thread(target=work, daemon=True).start()
 
 
+DRAIN_LIMIT = 1024 * 1024          # an unread request body up to this size is read and dropped
+JSON_LIMIT = 512 * 1024 * 1024     # the biggest JSON body (a backup of a large library)
+
+
 class _Handler(BaseHTTPRequestHandler):
+    timeout = 300      # a connection that sends nothing for 5 minutes is closed
     protocol_version = "HTTP/1.1"
     server_version = "ImageSorter"
 
@@ -498,11 +503,29 @@ class _Handler(BaseHTTPRequestHandler):
         self._body_read = False
         self._body_cache = {}
         super().handle_one_request()
-        # A body nobody read would be taken for the next request on this connection.
-        n = int(self.headers.get("Content-Length") or 0) if getattr(self, "headers", None) else 0
+        # A body nobody read would be taken for the next request on this connection. A small one is
+        # read and dropped; for a big or odd one the connection is closed instead.
+        try:
+            n = int(self.headers.get("Content-Length") or 0) if getattr(self, "headers", None) else 0
+        except ValueError:
+            n = -1
         if n and not self._body_read and not self.close_connection:
-            self.rfile.read(n)
-            self._body_read = True
+            if 0 < n <= DRAIN_LIMIT:
+                self.rfile.read(n)
+                self._body_read = True
+            else:
+                self.close_connection = True
+
+    def _length(self) -> int:
+        """The request's Content-Length; 0 when there is none."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError as e:
+            raise ApiError(400, "bad Content-Length") from e
+        if n < 0:
+            self.close_connection = True
+            raise ApiError(400, "bad Content-Length")
+        return n
 
     def _dispatch(self, method: str) -> None:
         url = urlparse(self.path)
@@ -534,7 +557,7 @@ class _Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as e:  # noqa: BLE001
-            log.exception("request failed: %s %s", method, self.path)
+            log.exception("request failed: %s %s", method, url.path)   # not the query: it can hold the token
             self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
     login: dict | None = None
@@ -580,8 +603,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def raw_body(self, limit: int) -> bytes:
         """A file sent as the request's body (not JSON)."""
-        n = int(self.headers.get("Content-Length") or 0)
+        n = self._length()
         if n > limit:
+            self.close_connection = True
             raise ApiError(413, f"The file is too big (over {limit // (1024 * 1024)} MB).")
         self._body_read = True
         data = bytearray()
@@ -595,9 +619,17 @@ class _Handler(BaseHTTPRequestHandler):
     def body(self) -> dict:
         if self._body_read:
             return getattr(self, "_body_cache", {})
-        n = int(self.headers.get("Content-Length") or 0)
+        n = self._length()
         if not n:
             return {}
+        if n > JSON_LIMIT:
+            self.close_connection = True
+            raise ApiError(413, "The request is too big.")
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if self.app.server is not None and ctype != "application/json":
+            # On a NAS the login is a cookie: a plain form from another page on the same host must not
+            # pass for a JSON request (a JSON content type makes the browser ask first).
+            raise ApiError(415, "expected application/json")
         self._body_read = True
         try:
             data = json.loads(self.rfile.read(n).decode("utf-8"))
@@ -675,6 +707,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(length))
             self.send_header("Cache-Control", cache)
+            if not ctype.startswith(("image/webp", "text/", "application/javascript", "application/json")):
+                # A library file: never let the browser run it as a page in the app's own origin.
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "sandbox")
             if download:
                 self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(download))
             if status == 206:
@@ -1132,6 +1168,8 @@ def serve_file(h: _Handler, hexid: str) -> None:
         raise ApiError(409, "drive not connected")
     ext = os.path.splitext(primary)[1].lower()
     ctype = VIDEO_MIME.get(ext) or m["mime"] or mimetypes.guess_type(primary)[0] or "application/octet-stream"
+    if not ctype.startswith(("image/", "video/", "audio/")) or "svg" in ctype or "xml" in ctype:
+        ctype = "application/octet-stream"     # the type ExifTool read from the content, not something to render
     h._file(primary, ctype, download=os.path.basename(primary) if h.query.get("download") else None)
 
 
@@ -2061,6 +2099,8 @@ def phone_upload(h: _Handler) -> None:
         length = int(h.headers.get("Content-Length") or "")
     except ValueError as e:
         raise ApiError(411, "The upload has no length.") from e
+    if length < 0:
+        raise ApiError(400, "bad Content-Length")
     try:
         mtime = float(h.query.get("mtime") or 0) / 1000 or None
     except ValueError:
@@ -2473,8 +2513,9 @@ def api_cleanup_drive_copies(h: _Handler) -> None:
         todo: list[dict] = []
         for g in groups:
             files = _present_files(conn, "c1:" + g["best"])
-            here = [f for f in files if f["volume_id"] == vid]
-            elsewhere = [f for f in files if f["volume_id"] != vid]
+            here = [f for f in files if f["volume_id"] == vid and os.path.exists(long_path(f["path"]))]
+            # The other copy must really be there now, not only at the last scan.
+            elsewhere = [f for f in files if f["volume_id"] != vid and os.path.exists(long_path(f["path"]))]
             if here and elsewhere:
                 todo += here
             elif len(here) > 1:          # several copies on this drive only: keep one

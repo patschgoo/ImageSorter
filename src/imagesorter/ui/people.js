@@ -131,7 +131,7 @@ function peopleOffer(ps) {
     h("div", { style: "display:flex;flex-direction:column;align-items:flex-end;gap:14px" },
       h("div", { class: "offer-faces", "aria-hidden": "true" }, h("span"), h("span"), h("span")),
       dl.running
-        ? h("button", { type: "button", class: "btn", onclick: async () => { await api("POST", "/people/cancel"); pollSoon(); setTimeout(renderPeople, 300); } }, "Cancel")
+        ? h("button", { type: "button", class: "btn", onclick: async () => { try { await api("POST", "/people/cancel"); pollSoon(); setTimeout(renderPeople, 300); } catch (e) { toast(e.message, 6000); } } }, "Cancel")
         : h("button", { type: "button", class: "btn primary big", onclick: () => enablePeople(true) }, dl.error ? "Try again" : "Turn on")));
 }
 

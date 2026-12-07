@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- App updates from the GitHub release page; Android asks the person once. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: later updates of this same app can install without asking each time. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Without it Android removes the GPS position from photos the app reads, and the PC would lose places. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -32,6 +34,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ImageSorter"
         android:usesCleartextTraffic="true">
+
+        <!-- The QR scanner comes from Google Play services: fetch it at install, not at the first scan. -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
 
         <activity
             android:name=".MainActivity"

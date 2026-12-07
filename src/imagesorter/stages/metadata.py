@@ -71,6 +71,22 @@ def read_tags(exe: str, paths: list[str]) -> tuple[dict[str, dict], str]:
     """Run ExifTool once for many files. Returns ({path key: tags}, stderr)."""
     if not paths:
         return {}, ""
+    # An argfile holds one argument per line, so a file name with a line break in it (possible on
+    # Linux, e.g. a NAS share) would turn into extra ExifTool options. Such files are read one by
+    # one with the name as a plain command-line argument instead.
+    odd = [p for p in paths if "\n" in p or "\r" in p]
+    if odd:
+        found, err = read_tags(exe, [p for p in paths if p not in odd])
+        for p in odd:
+            try:
+                proc = subprocess.run([exe, *EXIFTOOL_ARGS, "--", p], capture_output=True, timeout=120)
+                data = json.loads(proc.stdout.decode("utf-8", "replace").strip() or "[]")
+            except (OSError, subprocess.SubprocessError, ValueError):
+                continue
+            for d in data if isinstance(data, list) else []:
+                if isinstance(d, dict):
+                    found[_key(d.get("SourceFile", ""))] = d
+        return found, err
     fd, argfile = tempfile.mkstemp(prefix="imagesorter-", suffix=".args")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
@@ -392,6 +408,10 @@ _COLUMNS = [
 def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None]:
     exe = find_exiftool(conn)
     tags_by_path, stderr = read_tags(exe, [i.path for i in items])
+    if not tags_by_path and any(os.path.exists(long_path(i.path)) for i in items):
+        # ExifTool gave nothing at all (blocked by antivirus, crashed): retry later rather than
+        # date every file of the batch from its name and never read it again.
+        raise RuntimeError("ExifTool gave no output: " + (stderr.strip()[-300:] or "nothing on stderr"))
     results: dict[str, str | None] = {}
     with transaction(conn):
         for item in items:

@@ -68,6 +68,7 @@ class Indexer:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._again = threading.Event()
+        self._finishing = False   # the worker decided to end; a new start needs a new thread
         self._thread: threading.Thread | None = None
         self._roots: set[int] | None = None     # the next run scans only these folders (None: all)
         self._state = {
@@ -87,7 +88,8 @@ class Indexer:
         With `root_ids`, only those folders are scanned (the AI steps run as always)."""
         with self._lock:
             want = set(root_ids) if root_ids is not None else None
-            if self._thread and self._thread.is_alive():
+            if self._thread and self._thread.is_alive() and not self._finishing:
+                self._stop.clear()   # Continue right after Pause: the running pass goes on
                 if self._again.is_set():
                     self._roots = None if want is None or self._roots is None else self._roots | want
                 else:
@@ -97,7 +99,9 @@ class Indexer:
             self._roots = want
             self._stop.clear()
             self._again.clear()
-            self._thread = threading.Thread(target=self._loop, name="indexer", daemon=True)
+            self._finishing = False
+            prev = self._thread if self._thread and self._thread.is_alive() else None
+            self._thread = threading.Thread(target=self._loop, args=(prev,), name="indexer", daemon=True)
             self._state.update(running=True, started_at=time.time(), problems=[], skipped_steps=[])
             self._thread.start()
             return True
@@ -119,15 +123,23 @@ class Indexer:
             self._state.update(kw)
             self._state["generation"] += 1
 
-    def _loop(self) -> None:
+    def _loop(self, prev: threading.Thread | None = None) -> None:
+        if prev is not None:   # the last run was just ending when this one was asked for
+            prev.join()
+            self._set(running=True)
         try:
             while True:
                 self._run_once()
-                if self._stop.is_set() or not self._again.is_set():
-                    break
-                self._again.clear()
+                with self._lock:   # decided under the lock, so a start() now is not lost
+                    if self._stop.is_set() or not self._again.is_set():
+                        self._finishing = True
+                        break
+                    self._again.clear()
         finally:
-            self._set(running=False, phase="idle", done=0, total=0, finished_at=time.time())
+            with self._lock:
+                last = self._thread is threading.current_thread()
+            if last:
+                self._set(running=False, phase="idle", done=0, total=0, finished_at=time.time())
 
     def _run_once(self) -> None:
         conn = connect(self.db_path)

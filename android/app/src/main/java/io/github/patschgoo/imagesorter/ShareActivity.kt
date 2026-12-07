@@ -154,8 +154,8 @@ fun ShareSheet(uris: List<Uri>, onDone: () -> Unit) {
                             ShareWorker.enqueue(ctx, dir, album, if (album == NEW_ALBUM) newName.trim() else "")
                             Toast.makeText(ctx, ctx.getString(R.string.share_sending, uris.size), Toast.LENGTH_SHORT).show()
                             onDone()
-                        } catch (e: IOException) {
-                            error = e.message; busy = false
+                        } catch (e: Exception) {      // IOException, or SecurityException without access to a file
+                            error = e.message ?: e.javaClass.simpleName; busy = false
                         }
                     }
                 }, enabled = !busy && !(album == NEW_ALBUM && newName.isBlank()), modifier = Modifier.weight(2f).heightIn(min = 48.dp),

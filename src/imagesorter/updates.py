@@ -153,6 +153,10 @@ class Installer:
         url, name = setup["url"], setup["name"]
         if not url.startswith(DOWNLOADS) or not re.fullmatch(r"ImageSorter-[0-9.]+-setup\.exe", name):
             raise UpdateError("That is not an ImageSorter setup.")
+        if not setup.get("sha256"):
+            # GitHub lists a SHA-256 for every release file; without it the setup cannot be checked.
+            raise UpdateError("This release has no checksum, so it is not installed automatically. "
+                              "Download it from the release page instead.")
         self.folder.mkdir(parents=True, exist_ok=True)
         for old in self.folder.glob("ImageSorter-*-setup.exe"):
             if old.name != name:

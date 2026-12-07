@@ -329,3 +329,13 @@ def test_server_dates_for_the_calendar(server):
     assert call(server, "GET", "/api/dates?year=2024&covers=1")[1]["year_covers"] == {"2024-12-18": "c" * 32, "2024-12-24": "a" * 32}
     assert call(server, "GET", "/api/media?md=12-24")[1]["total"] == 3
     assert call(server, "GET", "/api/media?from=2024-12-18&to=2024-12-24")[1]["total"] == 3
+
+
+def test_server_refuses_bad_content_length(server):
+    import socket
+    s = socket.create_connection(("127.0.0.1", server.port), timeout=10)
+    s.sendall(f"POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1:{server.port}\r\nX-Token: {server.token}\r\n"
+              "Content-Type: application/json\r\nContent-Length: -1\r\n\r\n{}".encode())
+    head = s.recv(200)
+    s.close()
+    assert head.startswith(b"HTTP/1.0 400") or head.startswith(b"HTTP/1.1 400")

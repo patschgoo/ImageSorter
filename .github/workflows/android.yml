@@ -65,3 +65,6 @@ jobs:
           name: ImageSorter-android
           path: ${{ runner.temp }}/ImageSorter-android.apk
           if-no-files-found: error
+      - name: Remove the release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"

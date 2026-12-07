@@ -792,6 +792,8 @@ const Globe = (() => {
       S.raf = 0;
       if (S.dead) return;
       if (!box.isConnected) { destroy(); return; }
+      // Hidden (another tab of the phone page): stop until the ResizeObserver sees it again.
+      if (!box.clientWidth || !box.clientHeight) { S.last = 0; return; }
       const dt = Math.min(ts - (S.last || ts), 64);
       S.last = ts;
       let more = false;

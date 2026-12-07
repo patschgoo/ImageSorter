@@ -16,7 +16,7 @@ and on ARM models with a 64-bit processor.
 | Used from | Any browser at home, and the phone page | That PC; the phone page through it |
 | AI speed | Slow on a NAS processor (days for the first run of a big library) | Fast, above all with a graphics card |
 | Up to date | Always: the NAS checks for new files on its own | When the PC is on |
-| Ask Claude (Claude Desktop) | Not yet | Yes |
+| Ask Claude (Claude Desktop) | Yes, with a key (see *Using it*) | Yes |
 | Text in pictures (receipts, screenshots) | No (needs Windows) | Yes |
 | Good when | Several people or devices use it; the PC is often off | One main PC; you want the AI to be quick |
 
@@ -164,7 +164,7 @@ in the data folder is kept and upgraded.
 With the ready image (`ghcr.io/patschgoo/imagesorter`), pull the new one instead: on TrueNAS
 *Apps → imagesorter → Update* (or Edit → Save, which pulls `latest` again); elsewhere
 `docker compose pull && docker compose up -d`. The image is published from the project's GitHub
-Actions (*Docker image → Run workflow → Publish the image*); the first time, its package has to be
+Actions (*Actions → docker → Run workflow → Publish the image*); the first time, its package has to be
 made public on GitHub (*Packages → imagesorter → Package settings → Change visibility*) so a NAS
 can download it without logging in.
 
@@ -184,6 +184,7 @@ so they can be left out to save space: `thumbs`, `previews`, `frames`, `kept_fra
 | `IMAGESORTER_PASSWORD` | (chosen in the browser) | The password; when set, it cannot be changed in the browser |
 | `IMAGESORTER_FOLDERS` | `/photos` | The folders that may be added, separated by `:` |
 | `IMAGESORTER_PORT` | `8642` | The port inside the container |
+| `IMAGESORTER_HOST` | `0.0.0.0` | The address to listen on inside the container |
 | `IMAGESORTER_DATA` | `/data` | Where the index is kept inside the container |
 | `TZ` | UTC | The time zone for local times of videos |
 

@@ -156,6 +156,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val todo = Media.items(ctx, store.folders, store.videos).filter { done[it.key] != it.size }
             var n = 0
             var newOnPc = 0
+            var refused: String? = null          // a file the PC would not take (the others still went)
             val uploader = Uploader(api)
             for (batch in todo.chunked(100)) {
                 // Which of these does the PC have already (sent before, or found there some other way)?
@@ -177,19 +178,31 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     val text = ctx.getString(R.string.note_sending, n, todo.size)
                     try { setForeground(Backup.foregroundInfo(ctx, text, n, todo.size)) } catch (e: Exception) { }
                     setProgress(workDataOf("done" to n, "total" to todo.size, "name" to item.name, "bytes" to 0L, "size" to item.size))
-                    OpenFile(Media.openOriginal(ctx, item.uri)).use { f ->
-                        val status = uploader.send(f, cid, item.name, item.modifiedMs, { isStopped }) { bytes ->
-                            setProgressAsync(workDataOf("done" to n, "total" to todo.size, "name" to item.name,
-                                "bytes" to bytes, "size" to f.size))
+                    try {
+                        OpenFile(Media.openOriginal(ctx, item.uri)).use { f ->
+                            val status = uploader.send(f, cid, item.name, item.modifiedMs, { isStopped }) { bytes ->
+                                setProgressAsync(workDataOf("done" to n, "total" to todo.size, "name" to item.name,
+                                    "bytes" to bytes, "size" to f.size))
+                            }
+                            if (status == "saved") newOnPc++
                         }
-                        if (status == "saved") newOnPc++
+                    } catch (e: Api.HttpError) {
+                        // The PC refused this one file (too big, not a photo...): note it and go on with the
+                        // others, so one file does not hold back every later backup. Other answers stop the run.
+                        if (e.status !in 400..499 || e.status in listOf(401, 403, 409)) throw e
+                        refused = item.name + ": " + e.message
+                        continue
+                    } catch (e: java.io.FileNotFoundException) {
+                        continue        // deleted on the phone while the backup ran
+                    } catch (e: SecurityException) {
+                        continue        // no access to this file any more
                     }
                     sent.mark(item.key, item.size, cid)
                     store.sentTotal = store.sentTotal + 1
                 }
             }
             store.lastDone = System.currentTimeMillis()
-            store.lastError = null
+            store.lastError = refused
             Backup.report(ctx)
             Result.success()
         } catch (e: InterruptedException) {

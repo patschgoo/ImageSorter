@@ -1566,5 +1566,18 @@ window.UI_NL = {
 "new photos": "nieuwe foto’s",
 "Backup off": "Back-up uit",
 "Last photo arrived {0}": "Laatste foto binnengekomen {0}",
-"On Android, the ImageSorter app above does this without Syncthing.": "Op Android doet de ImageSorter-app hierboven dit zonder Syncthing."
+"On Android, the ImageSorter app above does this without Syncthing.": "Op Android doet de ImageSorter-app hierboven dit zonder Syncthing.",
+"less than a minute": "minder dan een minuut",
+"said at {0}": "gezegd op {0}",
+"heard at {0}": "gehoord op {0}",
+"at {0}": "op {0}",
+"its drive": "de schijf",
+"nothing shared": "niets gedeeld",
+"Home": "Thuis",
+"this file": "dit bestand",
+"this copy": "deze kopie",
+"this photo": "deze foto",
+"this video": "deze video",
+"About {0}": "Rond {0}",
+"{0} (probably)": "{0} (waarschijnlijk)"
 };

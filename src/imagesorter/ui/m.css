@@ -95,7 +95,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .scope { display: flex; gap: 6px; flex: none; }
 .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--edge); background: var(--raised);
   border-radius: 999px; padding: 5px 6px 5px 12px; white-space: nowrap; min-height: 34px; }
-.chip button { border: 0; background: none; color: var(--muted); padding: 0 6px; font-size: 18px; line-height: 1; min-height: 28px; }
+.chip button { border: 0; background: none; color: var(--muted); padding: 0 6px; font-size: 18px; line-height: 1;
+  min-height: 44px; min-width: 44px; margin: -8px -6px -8px -10px; }   /* a finger-sized target inside the chip */
 
 /* Views --------------------------------------------------------------------- */
 main { padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 8px); }
@@ -173,7 +174,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .answer strong { color: var(--strong); }
 .answer .answer-text { margin: 8px 0 4px; font-size: 16px; line-height: 1.5; color: var(--strong); }
 .answer .sub { font-size: 13px; margin: 6px 0 0; }
-.answer .ref { border: 0; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; min-height: 24px; }
+.answer .ref { border: 0; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; min-height: 32px; min-width: 32px; }
 .tile .badge.edited { top: 4px; bottom: auto; }
 .tile .badge.num { left: 4px; top: 4px; right: auto; bottom: auto; background: var(--accent); color: var(--on-accent); font-weight: 700; }
 

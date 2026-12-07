@@ -199,7 +199,7 @@ function renderTiles(items, start) {
     const d = undated(it) ? null : parseLocal(it.taken);
     const label = [it.kind === "video" ? "Video" : "Photo",
       d ? d.toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" }) : null,
-      it.said ? `says “${it.said}”` : null].filter(Boolean).join(", ");
+      it.said ? `says “${it.said}”` : null].filter(Boolean).map(tr).join(", ");
     g.append(h("button", { type: "button", class: `tile${it.online ? "" : " off"}`, "aria-label": label,
       onclick: () => openViewer(start + i) },
       it.thumb ? h("img", { src: withKey(`/thumb/${it.id}`), alt: "", loading: "lazy", decoding: "async" }) : null,

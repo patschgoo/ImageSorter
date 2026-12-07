@@ -376,7 +376,7 @@ function copyBanner(st, box) {
     box.append(h("div", { class: "banner info" },
       h("span", { class: "grow" }, h("strong", {}, "Copying… "), `${fmtNum(c.done)} of ${fmtNum(c.total)} to `, h("span", { class: "mono" }, c.target),
         h("div", { class: "bar", role: "progressbar", "aria-label": "Copying", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` }))),
-      h("button", { type: "button", class: "btn small", onclick: () => api("POST", "/copyout/cancel").then(pollSoon) }, "Stop")));
+      h("button", { type: "button", class: "btn small", onclick: () => api("POST", "/copyout/cancel").then(pollSoon, (e) => toast(e.message, 6000)) }, "Stop")));
   } else if (["done", "stopped", "failed"].includes(c.phase) && sessionStorage.getItem("copySeen") !== `${c.target}|${c.done}|${c.phase}`) {
     const notes = [
       c.copied ? `${plural(c.copied, "file")} copied` : "Nothing new to copy",

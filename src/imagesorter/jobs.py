@@ -181,14 +181,14 @@ def complete(
             if error is None:
                 conn.execute(
                     "UPDATE stage_state SET status='done', error=NULL, lease_until=NULL, updated_at=?"
-                    " WHERE content_id=? AND stage=?",
+                    " WHERE content_id=? AND stage=? AND status='running'",  # not if set back meanwhile
                     (t, cid, stage.name),
                 )
                 done += 1
             else:
                 conn.execute(
                     "UPDATE stage_state SET status=CASE WHEN attempts>=? THEN 'failed' ELSE 'pending' END,"
-                    " error=?, lease_until=?, updated_at=? WHERE content_id=? AND stage=?",
+                    " error=?, lease_until=?, updated_at=? WHERE content_id=? AND stage=? AND status='running'",
                     (MAX_ATTEMPTS, error[:2000], t + delay, t, cid, stage.name),
                 )
                 failed += 1

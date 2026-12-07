@@ -176,6 +176,47 @@ def _under(key: str, prefix: str) -> bool:
     return not prefix or key == prefix or key.startswith(prefix + "/")
 
 
+def _write_hashed(conn: sqlite3.Connection, volume_id: int, existing: dict, hashed: list, stats: ScanStats) -> None:
+    """Write one chunk of hashed files in a short transaction."""
+    with transaction(conn):
+        for f, cid, error in hashed:
+            key = rel_key(f.rel)
+            row = existing.get(key)
+
+            if cid is not None:
+                known = conn.execute("SELECT 1 FROM media WHERE content_id=?", (cid,)).fetchone()
+                if known:
+                    if row is None or row["content_id"] != cid:
+                        stats.known_content += 1
+                else:
+                    conn.execute(
+                        "INSERT INTO media(content_id, kind, size, created_at) VALUES (?,?,?,?)",
+                        (cid, f.kind, f.size, now()),
+                    )
+                    jobs.enqueue(conn, cid, f.kind)
+
+            if row is None:
+                stats.added += 1
+                conn.execute(
+                    "INSERT INTO files(volume_id, rel_path, rel_key, name, size, mtime_ns, kind, content_id,"
+                    " status, error, first_seen_at, updated_at) VALUES (?,?,?,?,?,?,?,?, 'present', ?, ?, ?)",
+                    (volume_id, f.rel, key, f.name, f.size, f.mtime_ns, f.kind, cid, error, now(), now()),
+                )
+            else:
+                if row["content_id"] and cid and row["content_id"] != cid:
+                    stats.changed += 1
+                    edits.note_replaced(conn, row["content_id"], cid)    # edited and saved over itself
+                elif row["status"] != "present":
+                    stats.returned += 1
+                else:
+                    stats.unchanged += 1
+                conn.execute(
+                    "UPDATE files SET rel_path=?, name=?, size=?, mtime_ns=?, kind=?, content_id=?,"
+                    " status='present', error=?, updated_at=? WHERE file_id=?",
+                    (f.rel, f.name, f.size, f.mtime_ns, f.kind, cid, error, now(), row["file_id"]),
+                )
+
+
 def scan_root(
     conn: sqlite3.Connection,
     resolver: VolumeResolver,
@@ -237,6 +278,11 @@ def scan_root(
     with transaction(conn):
         for f in found:
             key = rel_key(f.rel)
+            if key in seen_keys:
+                # Two names that differ only in ways the key folds together (e.g. "ß" and "ss" on
+                # Windows): index the first, report the second instead of failing the whole folder.
+                stats.errors.append(f"skipped {f.rel}: another file here has nearly the same name")
+                continue
             seen_keys.add(key)
             row = existing.get(key)
             if row is not None and row["content_id"] and row["size"] == f.size and row["mtime_ns"] == f.mtime_ns:
@@ -251,63 +297,23 @@ def scan_root(
                 continue
             to_hash.append(f)
 
-    pending = 0
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        for f in to_hash:
-            key = rel_key(f.rel)
-            row = existing.get(key)
+    # Files are read (hashed) a chunk at a time outside any transaction, then written in a short one,
+    # so a slow drive or NAS does not hold the index's write lock (stars, uploads, settings wait).
+    for start in range(0, len(to_hash), COMMIT_EVERY):
+        chunk = to_hash[start:start + COMMIT_EVERY]
+        hashed = []
+        for f in chunk:
             path = join_rel(mount, f.rel)
             try:
-                cid = hasher(path)
-                error = None
+                hashed.append((f, hasher(path), None))
             except OSError as e:
-                cid, error = None, str(e.strerror or e)
+                error = str(e.strerror or e)
                 stats.errors.append(f"cannot read {path}: {error}")
+                hashed.append((f, None, error))
+        _write_hashed(conn, volume_id, existing, hashed, stats)
+        if progress:
+            progress(stats, chunk[-1].rel)
 
-            if cid is not None:
-                known = conn.execute("SELECT 1 FROM media WHERE content_id=?", (cid,)).fetchone()
-                if known:
-                    if row is None or row["content_id"] != cid:
-                        stats.known_content += 1
-                else:
-                    conn.execute(
-                        "INSERT INTO media(content_id, kind, size, created_at) VALUES (?,?,?,?)",
-                        (cid, f.kind, f.size, now()),
-                    )
-                    jobs.enqueue(conn, cid, f.kind)
-
-            if row is None:
-                stats.added += 1
-                conn.execute(
-                    "INSERT INTO files(volume_id, rel_path, rel_key, name, size, mtime_ns, kind, content_id,"
-                    " status, error, first_seen_at, updated_at) VALUES (?,?,?,?,?,?,?,?, 'present', ?, ?, ?)",
-                    (volume_id, f.rel, key, f.name, f.size, f.mtime_ns, f.kind, cid, error, now(), now()),
-                )
-            else:
-                if row["content_id"] and cid and row["content_id"] != cid:
-                    stats.changed += 1
-                    edits.note_replaced(conn, row["content_id"], cid)    # edited and saved over itself
-                elif row["status"] != "present":
-                    stats.returned += 1
-                else:
-                    stats.unchanged += 1
-                conn.execute(
-                    "UPDATE files SET rel_path=?, name=?, size=?, mtime_ns=?, kind=?, content_id=?,"
-                    " status='present', error=?, updated_at=? WHERE file_id=?",
-                    (f.rel, f.name, f.size, f.mtime_ns, f.kind, cid, error, now(), row["file_id"]),
-                )
-            pending += 1
-            if pending >= COMMIT_EVERY:
-                conn.execute("COMMIT")
-                conn.execute("BEGIN IMMEDIATE")
-                pending = 0
-                if progress:
-                    progress(stats, f.rel)
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
 
     with transaction(conn):
         gone = [

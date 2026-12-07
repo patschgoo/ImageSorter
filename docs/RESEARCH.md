@@ -2,13 +2,14 @@
 
 Research notes and a recommended design for a semantic photo and video indexer, like the Mac-based
 pipeline in the reference video, built for **one Windows PC**. An **Android phone** is the
-companion, and a **NAS is an optional future step**.
+companion (since 0.10.0 with an app of its own), and a **NAS** can run it in Docker (since 0.6.0).
 
-Status (December 2026): **milestones 1, 1.5, 2, 3 and 5 are built**: scanner, index, job queue,
-metadata, the Windows app, smart search with text in pictures, speech and sounds in videos, and
-people and places (see [GETTING_STARTED.md](GETTING_STARTED.md), and sections 10.1 for milestone
-2, 10.2 for milestone 5 and 10.3 for milestone 3). Milestones 4, 6 and 7 are still design.
-VRAM figures and throughput numbers are estimates. Measure them on a ~10 GB sample folder first.
+Status (December 2026, 0.11.0): **all milestones (1 to 7) are built**, plus the NAS version in
+Docker (0.6.0), the GPS log (0.7.0), edited photos (0.8.0), phone upload, Travel and four more
+languages (0.9.0), the photo globe and fullscreen calendar (0.10.0) and the Android app (0.10.0,
+0.11.0). See [GETTING_STARTED.md](GETTING_STARTED.md), section 10 and [CHANGELOG.md](../CHANGELOG.md).
+VRAM figures and throughput numbers are still estimates: nothing has been measured on the target
+graphics card yet.
 
 **Built for anyone, not one PC.** The target machine below is the first one it must run well on.
 Section 1.1 covers what changes so the same app works on other hardware and can be shared.
@@ -386,8 +387,8 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | 4. Understanding (**built**) | A 2B vision-language model on ONNX Runtime (Qwen3-VL with a graphics card, Qwen3.5 on the processor) describes every part of a video and gives tags; parts cut where the smart-search vectors change; models unloaded to make room on the card (10.4). RAM++ and a 9B model dropped | Long, specific queries work; VRAM never overflows |
 | 5. People + places (**built**) | Faces (YuNet + SFace, ONNX Runtime on the CPU) grouped into people with corrections that stick; offline town names (GeoNames); camera files borrow the phone's place; offline world map (10.2). Clock-offset fix and full-res re-read later | People and Places screens |
 | 6. MCP + Ask (**built**) | MCP server for Claude Desktop with privacy switches and a sharing log (10.5); local "Ask" with the description model (10.6) | The boot example works from Claude Desktop |
-| 7. Phone (**built**, without the GPS log) | Phone page over Tailscale, paired with a QR code; Syncthing folders checked every 2 minutes (10.6). GPS log import not built yet | Search from the phone away from home |
-| Later | NAS: move drives, index folder and search service | PC can sleep; search works 24/7 |
+| 7. Phone (**built**) | Phone page over Tailscale, paired with a QR code; Syncthing folders checked every 2 minutes (10.6). GPS log import (0.7.0); Android app with backup and a phone-only mode (0.10.0, 0.11.0) | Search from the phone away from home |
+| NAS (**built**, 0.6.0) | ImageSorter in Docker on the NAS, used from a browser with a password | PC can sleep; search works 24/7 |
 
 **Stack:**
 - Python 3.12 with `uv`
@@ -692,8 +693,7 @@ all common phone formats and messaging-app files are handled (1.1, 6.11).
 
 - **Which drives?** Internal HDD/SSD and USB drives. Is any drive usually unplugged?
 - **Frames to Claude:** OK to send small frames, or text-only plus the local model?
-- **Licence for ImageSorter itself,** if you share it (for example MIT or Apache-2.0 for an open
-  project). Nothing is chosen yet.
+- **Licence for ImageSorter itself:** answered: GPL-3.0-or-later (0.6.0).
 - **Before publishing the Windows app** (beyond your own GitHub downloads): the bundled FFmpeg
   comes from imageio-ffmpeg and is a GPL v3 build (`--enable-gpl --enable-version3`; the exact
   configuration is in `ffmpeg\BUILD.txt` of the app folder). Shipping it as a separate program is

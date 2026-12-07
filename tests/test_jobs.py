@@ -141,3 +141,15 @@ def test_ctrl_c_hands_work_back(tmp_path, resolver, conn):
         pass
     rows = conn.execute("SELECT status, attempts FROM stage_state").fetchall()
     assert [tuple(r) for r in rows] == [("pending", 0), ("pending", 0)]
+
+
+def test_late_result_does_not_finish_requeued_items(tmp_path, resolver, conn):
+    a = Stage("a", 1, ok)
+    jobs.set_stages([a])
+    library(tmp_path, resolver, conn, n=1)
+    batch = jobs.claim(conn, a, 10)
+    assert batch
+    # The model was changed while the batch ran: everything goes back to pending.
+    conn.execute("UPDATE stage_state SET status='pending', lease_until=NULL WHERE stage='a'")
+    jobs.complete(conn, a, {i.content_id: None for i in batch})
+    assert status(conn, "a") == ["pending"] * len(batch)

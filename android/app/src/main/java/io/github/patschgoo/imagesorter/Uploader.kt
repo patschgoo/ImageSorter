@@ -31,8 +31,10 @@ class Uploader(private val api: Api) {
                     else -> return status
                 }
             } catch (e: Api.HttpError) {
-                if (e.status != 409 || ++tries > 3) throw e
+                // A 409 without "have" is not about this file (e.g. the library folder is not connected).
+                if (e.status != 409 || e.body?.has("have") != true || ++tries > 3) throw e
                 have = e.body?.optLong("have", 0) ?: 0        // the PC has a different amount: go on from there
+                Thread.sleep(1000L * tries)                   // the same piece may still be arriving
             }
         }
     }

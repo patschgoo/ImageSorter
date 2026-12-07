@@ -5,9 +5,11 @@ their dates, places and cameras, makes previews and shows everything as one time
 search on, you can also describe what you are looking for ("dog in the snow", "receipt from the
 bakery") and it finds it, even the right moment in a video.
 
-Your files are never changed, moved or uploaded. Everything stays on your PC, unless you let
-Claude search your library (off until you turn it on; see *Ask Claude* below). With the phone
-page (also off until you turn it on), your own phone can search the library through Tailscale.
+Your files are never changed or uploaded; only **Clean up** moves files you choose, to the Recycle
+Bin (or a `bin` folder on USB drives). Everything stays on your PC, unless you let Claude search
+your library (off until you turn it on; see *Ask Claude* below). With the phone page or the
+Android app (also off until you turn it on), your own phone can search the library through
+Tailscale.
 
 To run ImageSorter on a NAS instead, and use it from any browser at home, see [NAS.md](NAS.md).
 
@@ -231,14 +233,22 @@ play videos (from the PC, so a long video uses mobile data), see what happens an
 and browse **People** and **Places**, with a map of your photos (pinch to zoom, tap a group to see
 it). You can also **Ask** a question if the description model is downloaded. In the viewer, the
 star marks a favourite and the album button adds the photo to an album, takes it out, or starts a
-new album. Nothing else can be changed from the phone: albums are renamed and deleted on the PC,
-and nothing is ever deleted. Turn off **Stars and albums from the phone** in Settings → Phone to
-keep phones look-only. The PC must be on and ImageSorter
-open. Each phone is paired once; **Settings → Phone** lists the paired phones and removes one you
+new album. If you turn it on, a phone can also upload photos and set pins on the globe; albums
+are renamed and deleted on the PC, and nothing is ever deleted from the phone page. Turn off
+**Stars and albums from the phone** in Settings → Phone to keep phones look-only. The PC must be
+on and ImageSorter open (or waiting in the tray with *Start with Windows*). Each phone is paired once; **Settings → Phone** lists the paired phones and removes one you
 no longer use. If the phone cannot open the page, check that Tailscale is on, on both, and that
 Windows allows ImageSorter on the network (Windows Security → Firewall → Allow an app).
 
-**New phone photos without cables.** With [Syncthing](https://syncthing.net), the photos and
+**The Android app.** Download `ImageSorter-android.apk` from the release page (Settings → Phone
+shows a QR code for it) and open it; Android asks once to allow apps from this source. Choose
+**On this phone** to sort the phone's own photos without a PC (kinds, stars, albums, places, Clean
+up), or **With my PC** and scan the pairing QR code from Settings → Phone. Paired, **Backup to PC**
+sends new photos and videos by itself (pick the folders, Wi-Fi only, while charging), **Share →
+ImageSorter** sends any photo, and the library opens inside the app. The app updates itself from
+the release page (Settings in the app). It has not been tried on a real phone yet.
+
+**New phone photos without cables (iPhone, or without the app).** With [Syncthing](https://syncthing.net), the photos and
 videos you take on the phone are copied to the PC by themselves:
 
 1. Install Syncthing on the PC (Settings → Phone → **Install**, or *Syncthing Windows Setup*) and
@@ -312,8 +322,10 @@ what happens and what is said in a video, and every copy of the file. **Open** o
 the file. Keys: ← and → for previous and next, Esc to close.
 
 **Show on map** opens OpenStreetMap in your browser with the photo's coordinates. Apart from
-*Ask Claude*, that is the only time anything about a photo leaves your PC, and only when you click it. The map on the Places
-screen is drawn by the app itself, without the internet.
+*Ask Claude*, that is the only time anything about a photo leaves your PC, and only when you click
+it. The globe and map on the Places screen come with the app; zoomed in close, the globe loads
+street and terrain tiles from OpenTopoMap, which then sees which area you look at (never your
+photos). Settings → Globe → *Online map close up* turns that off.
 
 **Favourites and albums.** In the viewer, **Add to Favourites** gives a photo a star and **Add to
 album…** puts it in an album (or makes a new one). To do this for many at once, click **Select**
@@ -390,7 +402,7 @@ Removing a folder only removes it from ImageSorter; your files are not touched.
 **Help** on the left explains every screen, with a box to find a topic.
 
 **Appearance** (Settings): **Theme** Light, Dark or *Like Windows*, and **Language** English,
-Deutsch or *Automatic* (follows Windows). Both apply to the phone page too, where *Like Windows*
+Deutsch, Français, Español, Italiano, Nederlands or *Automatic* (follows Windows). Both apply to the phone page too, where *Like Windows*
 and *Automatic* follow the phone. Descriptions of videos have their own language (Settings → What
 happens in videos).
 
@@ -401,7 +413,7 @@ and how much room the index takes, part by part. While a model downloads, its sp
 are shown. Under **Programs you can add**, **Install** installs Tailscale or Syncthing with winget,
 the installer built into Windows (Windows may ask for permission; without winget you get the
 download page), and **For the phone…** shows QR codes to the phone apps. ImageSorter cannot install
-anything on a phone.
+anything on a phone; the Android app comes from the QR code in Settings → Phone.
 
 **Settings:** skip folders with a `.nomedia` file (app caches, WhatsApp "Private"), skip
 OneDrive/Dropbox files that are only in the cloud (on by default, so nothing gets downloaded),

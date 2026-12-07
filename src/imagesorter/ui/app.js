@@ -1170,14 +1170,14 @@ function renderIndexCard(st) {
       h("div", { class: `bar ${scanning ? "indeterminate" : ""}`, role: "progressbar", "aria-label": ix.label, ...(scanning ? {} : { "aria-valuenow": Math.round(pct), "aria-valuemin": 0, "aria-valuemax": 100 }) },
         h("span", { style: scanning ? "" : `width:${pct}%` })),
       h("p", {}, ix.phase === "scan" ? `${fmtNum(ix.found)} files found` : `${fmtNum(ix.done)} of ${fmtNum(ix.total)}`),
-      h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/index/stop"); toast("Pausing… finished work is kept."); } }, "Pause"));
+      h("button", { type: "button", class: "btn small", onclick: async () => { try { await api("POST", "/index/stop"); toast("Pausing… finished work is kept."); } catch (e) { toast(e.message, 6000); } } }, "Pause"));
   } else {
     const sum = ix.summary || {};
     const missingTool = (ix.skipped_steps || []).some((s) => !s.off);
     card.append(
       h("h3", {}, h("span", { class: "dot", style: missingTool ? "background:#F5A524" : "" }), sum.stopped ? "Paused" : "Up to date"),
       h("p", {}, ix.finished_at ? `Checked ${timeAgo(ix.finished_at)}` : `${plural(st.library.media, "item")}`),
-      h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/index/start"); pollSoon(); } }, sum.stopped ? "Continue" : "Check for new files"));
+      h("button", { type: "button", class: "btn small", onclick: async () => { try { await api("POST", "/index/start"); pollSoon(); } catch (e) { toast(e.message, 6000); } } }, sum.stopped ? "Continue" : "Check for new files"));
   }
 }
 
@@ -1214,7 +1214,7 @@ function renderBanner(st) {
         "Describe what you’re looking for, like “dog in the snow” or “birthday cake”, and ImageSorter finds it, even the right moment in a video. ",
         `One-time download of ${fmtSize(m.bytes)}; everything then runs on this PC.`),
       h("button", { type: "button", class: "btn primary small", onclick: () => useModel(m.id) }, "Turn on"),
-      h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/search/dismiss"); pollSoon(); } }, "Not now")));
+      h("button", { type: "button", class: "btn small", onclick: async () => { try { await api("POST", "/search/dismiss"); pollSoon(); } catch (e) { toast(e.message, 6000); } } }, "Not now")));
   }
   updateBanner(st, box);                  // settings2.js
   peopleBanner(st, box);

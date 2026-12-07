@@ -3,8 +3,9 @@
 A semantic photo and video indexer for personal libraries on Windows: describe a moment in plain
 words and jump to the exact second. All analysis runs locally (first target: an RTX 3060 Ti with
 8 GB; other GPUs and CPU-only PCs get smaller models). Originals stay on local and USB drives. An
-Android phone backs up (Syncthing) and searches (over Tailscale). It can also run on a NAS, in
-Docker, and be used from any browser: [docs/NAS.md](docs/NAS.md).
+Android phone gets its own app: it backs up new photos to the PC and searches the library (over
+Tailscale), or sorts the phone's own photos without a PC; an iPhone uses a page in its browser.
+It can also run on a NAS, in Docker, and be used from any browser: [docs/NAS.md](docs/NAS.md).
 
 It is meant to work for anyone's library, including the photos and videos that arrive through
 WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
@@ -24,7 +25,8 @@ towns) comes with it; the AI models are downloaded once, inside the app, when yo
 | Windows 10 or 11 PC or laptop | `ImageSorter-<version>-setup.exe` | below |
 | Windows PC, photos on a NAS | the same setup on the PC; nothing on the NAS | below |
 | NAS (Synology, QNAP, TrueNAS, Unraid, any Docker) | the Docker container | [docs/NAS.md](docs/NAS.md) |
-| Android phone or iPhone | nothing to install: a page in the browser | below |
+| Android phone | `ImageSorter-android.apk` from the release (or the QR code in Settings → Phone) | below |
+| iPhone (or any phone) | nothing to install: a page in the browser | below |
 | Linux or macOS | from the source code (for the technically minded) | below |
 
 ### Windows PC or laptop
@@ -76,9 +78,17 @@ log. Step by step, with the paths to change: [docs/NAS.md](docs/NAS.md).
 
 ### Phone (Android or iPhone)
 
-There is no app to install: the phone uses a page in its browser, served by ImageSorter on your PC
-(or NAS). It can search, scroll the timeline, play videos, show your places on a map, open albums,
-and star photos or add them to albums (that can be switched off); it changes nothing else.
+**Android:** install `ImageSorter-android.apk` from the
+[newest release](https://github.com/patschgoo/ImageSorter/releases/latest) (Settings → Phone on
+the PC shows a QR code for it; Android asks once to allow apps from this source). It works on its
+own (**On this phone**: your photos sorted by kind, stars, albums, places, Clean up) or paired
+with the PC, where it also backs up new photos by itself and opens the phone page. It updates
+itself from the release page. Not tested on a real phone yet: please report what does not work.
+
+**iPhone, or any phone:** the phone uses a page in its browser, served by ImageSorter on your PC
+(or NAS). It can search, scroll the timeline, play videos, show your places on a globe and a map,
+open albums, star photos or add them to albums, upload photos and set pins (each can be switched
+off on the PC).
 
 1. Install **Tailscale** (free) on the PC and on the phone, signed in with the same account. It
    connects only your own devices, at home and away. Settings → Phone → **Install** installs it on
@@ -100,7 +110,9 @@ On a NAS, open `http://<your NAS>:8642/m` instead (the same password).
   library already has are skipped. iPhone: in the photo picker, **Options** → **Current** keeps
   HEIC. Android: the gallery picker leaves out the location, so pick from **Choose files** →
   `DCIM/Camera` when the place matters.
-- **Android:** install **Syncthing** on the PC (Settings → Phone → **Install** does it with
+- **Android:** the ImageSorter app's **Backup to PC** sends new photos and videos by itself
+  (chosen folders, Wi-Fi only or while charging if you like). Syncthing still works instead:
+  install **Syncthing** on the PC (Settings → Phone → **Install** does it with
   winget) and **Syncthing-Fork** from F-Droid on the phone (the original Android app was
   discontinued), let it copy the camera folder to a folder on the PC and add that folder to
   ImageSorter. It is checked every 2 minutes. Settings → Phone explains the steps.
@@ -223,8 +235,8 @@ Under it, **milestone 1 (skeleton)**:
   on the PC's Tailscale address, never on the home network or the internet. A phone is paired
   once with a QR code (a one-time code, valid for 10 minutes); it then keeps a key of its own,
   of which the PC stores only a hash. The phone can search, scroll the timeline, open photos,
-  play videos, see what happens and what is said, and browse people and places; it cannot
-  change anything. "Add to Home screen" keeps it like an app
+  play videos, see what happens and what is said, and browse people and places (from 0.7.0 it
+  can also star photos and add them to albums). "Add to Home screen" keeps it like an app
 - **Syncthing folders**: a folder that Syncthing keeps in step with the phone's camera (it has a
   `.stfolder`) is checked for new files every 2 minutes, so new phone photos arrive in the
   library without cables
@@ -303,6 +315,14 @@ Under it, **milestone 1 (skeleton)**:
 - **The calendar in fullscreen**, with several pictures on each day, the day by the hour and a
   whole year at a glance (the button at the top right of the calendar, or F). Also on the phone
 
+**ImageSorter for Android** (0.10.0, 0.11.0):
+
+- **Backup to PC** of new photos and videos (over Tailscale, in pieces that resume), **Share →
+  ImageSorter** to send any photo to the PC, and the phone page inside the app
+- **On this phone**, without a PC: the phone's photos by kind, stars, albums, places and Clean up,
+  including freeing up space for what the PC already has
+- **Updates itself** from the release page (Settings in the app); six languages
+
 Next: measuring all of this on a graphics card (see [docs/RESEARCH.md](docs/RESEARCH.md),
 section 10).
 
@@ -328,8 +348,12 @@ again over it (an update) and uninstalls it, and offers the app and the setup as
 (then `uv lock`), add its section to [CHANGELOG.md](CHANGELOG.md) and push. Then either push a tag
 like `v0.3.0`, or open [windows-app](https://github.com/patschgoo/ImageSorter/actions/workflows/windows-app.yml)
 → **Run workflow**, pick the branch and tick **Publish a release**. After the build and its tests
-pass, the release with the setup, the zip and the notes appears on the
-[releases page](https://github.com/patschgoo/ImageSorter/releases).
+pass, the release with the setup, the zip, the Android app and the notes appears on the
+[releases page](https://github.com/patschgoo/ImageSorter/releases). The Android app is signed with
+the release key from the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; keep the asset name `ImageSorter-android.apk`,
+because the app updates itself from it. The NAS image is published separately: **docker** → Run
+workflow → *Publish the image*.
 
 ## Licence
 

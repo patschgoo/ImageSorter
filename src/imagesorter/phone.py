@@ -223,6 +223,7 @@ def _finish(conn: sqlite3.Connection, part: Path, target: Path, name: str, mtime
 # -- the app's uploads: in pieces, so a dropped connection goes on where it stopped ----------------
 PART_KEEP_S = 7 * 86400       # a piece-wise upload nobody finished is dropped after a week
 _parts_lock = threading.Lock()
+_busy_uploads: set[str] = set()    # upload ids with a piece being written right now
 
 
 def _part_path(target: Path, upload_id: str) -> Path:
@@ -251,11 +252,15 @@ def save_piece(conn: sqlite3.Connection, folder: str, upload_id: str, name: str,
     so the app sends from there; the stream is then not read."""
     name, target = _checked(folder, name, total)
     part = _part_path(target, upload_id)
+    key = str(part)
     with _parts_lock:
         _drop_old_parts(target)
         have = part.stat().st_size if part.exists() else 0
-        if offset != have or length < 0 or offset + length > total:
+        # The same piece sent twice at once (a retry, or Share and Backup together) must not be
+        # appended twice: the second one waits for the first and then hears where to go on.
+        if key in _busy_uploads or offset != have or length < 0 or offset + length > total:
             raise PieceError(have)
+        _busy_uploads.add(key)
     left, done = length, False
     try:
         with open(part, "ab") as f:
@@ -280,6 +285,8 @@ def save_piece(conn: sqlite3.Connection, folder: str, upload_id: str, name: str,
                 part.unlink()
             except OSError:
                 pass
+        with _parts_lock:
+            _busy_uploads.discard(key)
 
 
 class PieceError(UploadError):

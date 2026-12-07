@@ -118,8 +118,23 @@ class Mover:
             log.info("index copied to %s", target)
         except Exception as e:  # noqa: BLE001 - shown in Settings
             log.warning("moving the index failed", exc_info=True)
-            shutil.rmtree(target, ignore_errors=True)
+            _clear_failed_copy(target)
             self._set(phase="failed", error=str(e) if isinstance(e, MoveError) else f"Moving did not work: {e}")
+
+
+def _clear_failed_copy(target: Path) -> None:
+    """Remove a half-made copy. Moving back to the usual folder must keep its pointer to the real index."""
+    base = base_data_dir().resolve()
+    if target.resolve() != base:
+        shutil.rmtree(target, ignore_errors=True)
+        return
+    for p in target.iterdir():
+        if p.name in KEEP_IN_BASE:
+            continue
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            p.unlink(missing_ok=True)
 
 
 def copy_index(data_dir: Path, target: Path, progress=lambda n: None) -> None:

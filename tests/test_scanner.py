@@ -218,3 +218,18 @@ def test_add_same_root_twice(tmp_path, resolver, conn):
     a, created_a = add_root(conn, resolver, str(drive))
     b, created_b = add_root(conn, resolver, str(drive))
     assert a == b and created_a and not created_b
+
+
+def test_same_key_twice_skips_one_instead_of_failing(tmp_path, resolver, conn, monkeypatch):
+    from imagesorter import scanner
+    drive = tmp_path / "vol-k"
+    write(drive / "Strasse.jpg", "one")
+    write(drive / "Strase.jpg", "two")
+    resolver.plug("vol-k", drive)
+    add_root(conn, resolver, str(drive))
+    # Stand in for Windows' case folding, where "Straße" and "Strasse" share a key.
+    orig = scanner.rel_key
+    monkeypatch.setattr(scanner, "rel_key", lambda rel: orig(rel).replace("strase", "strasse").replace("Strase", "Strasse"))
+    stats = scan_all(conn, resolver)
+    assert conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 1
+    assert any("nearly the same name" in e for e in getattr(stats, "errors", []) or [])

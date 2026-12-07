@@ -304,6 +304,8 @@ class Downloader:
                     block = r.read(self.CHUNK)
                     if not block:
                         break
+                    if have + len(block) > f.size:   # more than the file has: a wrong or broken answer
+                        raise ConnectionResetError(f"the server sent more than the {f.size} bytes of {f.name}")
                     out.write(block)
                     h.update(block)
                     have += len(block)

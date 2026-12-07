@@ -71,7 +71,7 @@ function updateBanner(st, box) {
       u.can_install ? "It takes about a minute; your library stays as it is." : st.server ? "Update the container on the NAS (Settings → About)." : "Settings → About has the download."),
     u.can_install ? h("button", { type: "button", class: "btn primary small", onclick: updateNow }, "Update now")
       : h("button", { type: "button", class: "btn small", onclick: () => { showView("settings"); } }, "Details"),
-    h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/update/dismiss", { version: u.latest }); pollSoon(); } }, "Later")));
+    h("button", { type: "button", class: "btn small", onclick: async () => { try { await api("POST", "/update/dismiss", { version: u.latest }); pollSoon(); } catch (e) { toast(e.message, 6000); } } }, "Later")));
 }
 
 // ---------------------------------------------------------------------------

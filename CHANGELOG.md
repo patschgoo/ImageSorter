@@ -4,6 +4,34 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+Fixes from a review of the whole project.
+
+- **Dates:** when ExifTool gives no answer at all (blocked by antivirus, crashed), the files are
+  tried again later instead of being dated from their names for good
+- **Scanning:** two files whose names differ only in a way Windows folds together (such as "ß"
+  and "ss") no longer stop the whole folder from being scanned; files are read before the index
+  is locked, so stars, uploads and settings no longer wait for a slow drive or NAS
+- **Indexing:** a result that arrives after you switched a model no longer marks the item done
+  with the old model; **Continue** right after **Pause**, or a start just as a run ends, is no
+  longer lost
+- **Clean up → copies on a drive** checks that the other copy is really still there before it puts
+  one away; a failed move of the index back to its usual folder keeps the pointer to the real index
+- **Safety:** requests with a wrong or huge length are refused, idle connections close after 5
+  minutes, the session key no longer appears in the log, library files are served so the browser
+  never runs them as a page, a file name with a line break can no longer pass options to
+  ExifTool, the NAS only takes JSON requests, the Windows update installs only a setup whose
+  checksum matches, and model downloads stop if the server sends more than expected
+- **Phone uploads:** the same piece sent twice at once (a retry) can no longer be saved twice
+- **Translations:** a few texts that stayed English (times left, "said at", "this file", the
+  approximate date, "(probably)") are now in every language; the phone's filter chips have bigger
+  tap targets, and the globe stops drawing while it is hidden on the phone
+- **Android app:** one file the PC refuses, or a photo deleted during a backup, no longer stops the
+  backup; sharing without access to a file shows a message instead of closing the app; an
+  interrupted update is cleaned up; later updates can install without asking (Android 12+); the QR
+  scanner is fetched when the app is installed
+
 ## 0.11.0
 
 The Android app works without a PC too, updates itself, and speaks six languages.

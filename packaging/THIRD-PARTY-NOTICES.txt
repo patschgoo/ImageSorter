@@ -36,6 +36,9 @@ DirectML (DirectML.dll)                          Microsoft license that permits 
 tokenizers (Hugging Face)                        Apache-2.0
 pywinrt (winrt-runtime, winrt-Windows.*)         MIT License
 segno (QR codes for pairing a phone)             BSD-3-Clause, Copyright Lars Heuer
+pystray (the tray icon) and six                  LGPL-3.0 (licenses\LGPL-3.0.txt with licenses\GPL-3.0.txt); six: MIT
+bottle and proxy_tools (used by pywebview)       MIT License; BSD-style
+tzdata (time zone data)                          Apache-2.0
 
 Smart search model (not included; downloaded on first use from huggingface.co)
   SigLIP 2 by Google, Apache-2.0. https://huggingface.co/google/siglip2-base-patch16-256

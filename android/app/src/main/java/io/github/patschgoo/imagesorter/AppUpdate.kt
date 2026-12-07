@@ -115,15 +115,20 @@ object AppUpdate {
         params.setAppPackageName(context.packageName)
         if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("ImageSorter.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("ImageSorter.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val status = PendingIntent.getBroadcast(context, id,
+                    Intent(context, UpdateReceiver::class.java).setAction(ACTION), flags)
+                session.commit(status.intentSender)
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val status = PendingIntent.getBroadcast(context, id,
-                Intent(context, UpdateReceiver::class.java).setAction(ACTION), flags)
-            session.commit(status.intentSender)
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }   // no half-written session left behind
+            throw e
         }
     }
 
