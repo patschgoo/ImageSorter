@@ -4,7 +4,10 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.10.0
+
+A globe of your photos with pins for places you want to go, the calendar in fullscreen, and an
+Android app that backs up the phone's photos to the PC.
 
 - **ImageSorter for Android:** an app for Android phones (ImageSorter-android.apk on the release
   page, or scan the QR code in Settings → Phone). It opens your library like the phone page, and its
@@ -16,11 +19,6 @@ how to install.
   like. Pair it with the same QR code as the phone page. In English and German
 - Settings → Phone lists which phones use the app, whether their backup is on, and when the last
   photo arrived. iPhones keep using the phone page
-
-## 0.10.0
-
-A globe of your photos with pins for places you want to go, and the calendar in fullscreen.
-
 - **Calendar in fullscreen:** the new button at the top right of the calendar (or F while it is
   open) puts the month on the whole screen, with up to 12 pictures on each day: **Pictures per day**
   sets 1, 6 or 12 and is remembered, and a day with more shows +N. Click a day to see all its
