@@ -5,6 +5,10 @@ drawn by the globe itself, so sea pixels take the colour of the nearest land. Ne
     python packaging/make_terrain.py marble.jpg tiles/ world src/imagesorter/ui/terrain.jpg 8192
     python packaging/make_terrain.py marble.jpg tiles/ inset OUT.jpg Z X0 X1 Y0 Y1      one area, from zoom-Z tiles
 
+Then the lighter copy for phones (ui/terrain-small.jpg, 4096 x 2048), made from the full one:
+
+    python -c "from PIL import Image as I; I.MAX_IMAGE_PIXELS=None; I.open('src/imagesorter/ui/terrain.jpg').resize((4096, 2048), I.LANCZOS).save('src/imagesorter/ui/terrain-small.jpg', quality=84, optimize=True, progressive=True)"
+
 marble.jpg: Blue Marble Next Generation, 4096 x 2048 or larger, equirectangular (NASA, public domain).
 tiles/: the 1,024 zoom-5 "terrarium" PNGs as <z>_<x>_<y>.png, from
 https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png (https://registry.opendata.aws/terrain-tiles/).

@@ -8,6 +8,12 @@ how to install.
 
 Travel on the phone, and names you give stay as you wrote them.
 
+- **Lighter globe on phones:** phones, small tablets and devices with little memory load a terrain
+  picture half the size (1 MB instead of 2.7 MB, a quarter of the graphics memory). The globe looks
+  the same; close up the online map takes over as before
+- **Places with very big libraries:** photos taken within about 10 m of each other now travel as
+  one map point with their count (about 100 m when a library still has more than 60,000 points),
+  so Places, the globe and the map stay quick. Counts and "Show all" stay exact
 - **Travel on the phone page:** a fifth tab at the bottom, between Places and Albums. Your trips
   by year with their photos, a chip for day trips, and **Home: …** to pick your home town (when
   the phone may change things). Tap a trip to see its photos day by day, with the towns of each

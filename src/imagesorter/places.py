@@ -832,15 +832,41 @@ def summary(conn: sqlite3.Connection) -> list[dict]:
     return list(countries.values())
 
 
+POINT_GRID = 4                                   # photos within about 10 m share one map point
+POINT_GRID_BIG = 3                               # about 100 m, when a library still has more points than:
+POINT_MAX = 60_000
+POINT_IDS = 5                                    # ids a shared point carries (the globe shows at most 5)
+
+
 def points(conn: sqlite3.Connection, filters_sql: str = "1", args: tuple = ()) -> list[list]:
-    """[lat, lon, id, borrowed, video] for every item placed on the map, newest first."""
+    """Map points, newest first: [lat, lon, id, borrowed, video] for a photo alone at its spot, and
+    [lat, lon, id, borrowed, video, n, [more ids]] for n photos at one spot (POINT_GRID; with very
+    big libraries POINT_GRID_BIG). Every phone burst and day at home stays one point, which keeps the
+    list, the globe and the map light; the counts stay exact. lat/lon is the middle of the photos."""
     rows = conn.execute(
         f"SELECT mp.lat, mp.lon, mp.content_id, mp.how, m.kind FROM media_place mp JOIN media m USING (content_id)"
         f" WHERE mp.lat IS NOT NULL AND {PRESENT_PLACE} AND {filters_sql} ORDER BY m.taken_sort DESC",
         args,
     ).fetchall()
-    return [[round(r[0], 5), round(r[1], 5), r[2].split(":", 1)[1], 0 if r[3] in ("gps", "manual") else 1,
-             1 if r[4] == "video" else 0] for r in rows]
+    for grid in (POINT_GRID, POINT_GRID_BIG):
+        spots: dict[tuple, list] = {}
+        for lat, lon, cid, how, kind in rows:
+            borrowed, video = (0 if how in ("gps", "manual") else 1), (1 if kind == "video" else 0)
+            key = (round(lat, grid), round(lon, grid), borrowed, video)
+            s = spots.get(key)
+            if s is None:
+                spots[key] = [lat, lon, cid.split(":", 1)[1], borrowed, video, 1, []]
+            else:
+                s[0] += lat; s[1] += lon; s[5] += 1
+                if len(s[6]) < POINT_IDS - 1:
+                    s[6].append(cid.split(":", 1)[1])
+        if len(spots) <= POINT_MAX:
+            break
+    out = []
+    for s in spots.values():
+        s[0], s[1] = round(s[0] / s[5], 5), round(s[1] / s[5], 5)
+        out.append(s if s[5] > 1 else s[:5])
+    return out
 
 
 def place_of(conn: sqlite3.Connection, content_id: str) -> dict | None:

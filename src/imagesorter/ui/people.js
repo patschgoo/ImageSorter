@@ -471,7 +471,7 @@ function showGlobe(r, view, total) {
   };
   view.append(h("div", { class: "places-layout" }, box, list), gpsLogsBox());
   const globe = GLOBE = Globe.create(box, {
-    world: "/ui/world.json", labels: "/ui/labels.json", terrain: "/ui/terrain.jpg", tiles: r.map, thumb: thumbUrl, canEdit: true,
+    world: "/ui/world.json", labels: "/ui/labels.json", terrain: "/ui/terrain.jpg", terrainSmall: "/ui/terrain-small.jpg", tiles: r.map, thumb: thumbUrl, canEdit: true,
     api: {
       find: async (q) => (await api("GET", `/places/find?where=1&q=${encodeURIComponent(q)}`)).places.filter((p) => p.lat != null),
       near: (lat, lon) => api("GET", `/places/near?lat=${lat}&lon=${lon}`),
@@ -508,7 +508,7 @@ async function renderPlaces(keepView = false) {
   stopMap();
   view.innerHTML = "";
   const total = r.countries.reduce((a, c) => a + c.count, 0);
-  const borrowed = r.points.filter((p) => p[3]).length;
+  const borrowed = r.points.reduce((a, p) => a + (p[3] ? p[5] || 1 : 0), 0);
   view.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Places"),
     h("p", {}, total
       ? `${plural(total, "photo")} and videos in ${plural(r.countries.length, "country", "countries")}` +
@@ -712,7 +712,8 @@ function drawMap() {
     const key = Math.floor(sx / cell) + ":" + Math.floor(sy / cell);
     let gr = groups.get(key);
     if (!gr) { gr = { count: 0, x: 0, y: 0, id: p[2], s: 90, n: -90, w: 180, e: -180 }; groups.set(key, gr); }
-    gr.count++; gr.x += sx; gr.y += sy;
+    const n = p[5] || 1;                    // one point can be several photos at one spot (places.points)
+    gr.count += n; gr.x += sx * n; gr.y += sy * n;
     gr.s = Math.min(gr.s, p[0]); gr.n = Math.max(gr.n, p[0]); gr.w = Math.min(gr.w, p[1]); gr.e = Math.max(gr.e, p[1]);
   }
   m.clusters = [...groups.values()].map((gr) => ({ ...gr, sx: gr.x / gr.count, sy: gr.y / gr.count,

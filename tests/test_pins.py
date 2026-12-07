@@ -96,7 +96,7 @@ def test_the_online_map_can_be_turned_off_or_pointed_elsewhere(server):  # noqa:
 
 
 def test_the_globe_is_served(server):  # noqa: F811
-    for name in ("globe.js", "globe.css", "labels.json", "terrain.jpg", "world.json"):
+    for name in ("globe.js", "globe.css", "labels.json", "terrain.jpg", "terrain-small.jpg", "world.json"):
         assert call(server, "GET", f"/ui/{name}", token=False)[0] == 200, name
 
 

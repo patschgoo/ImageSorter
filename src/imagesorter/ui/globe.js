@@ -9,6 +9,7 @@
 //
 //   const globe = Globe.create(box, {
 //     world: "/ui/world.json", labels: "/ui/labels.json", terrain: "/ui/terrain.jpg",
+//     terrainSmall: "/ui/terrain-small.jpg",       // half the size, for phones (see terrainLayer)
 //     tiles: { url: "https://…/{z}/{x}/{y}.png", credit, maxZoom } or null,   // the online map
 //     thumb: (id) => url of a preview,
 //     canEdit: true,                               // may set, change and remove pins
@@ -146,6 +147,14 @@ const Globe = (() => {
   // Terrain: a picture of the land with shaded relief (ui/terrain.jpg, baked from public-domain NASA
   // pictures), wrapped around the ball by a small WebGL program on its own canvas under the drawing.
   // Without WebGL, or until the picture is there, the land is drawn plain.
+  // The full picture is 8192 x 4096: 2.7 MB to load and about 180 MB of graphics memory once on the
+  // ball. Phones, small tablets and devices with little memory get the 4096 x 2048 copy instead
+  // (1 MB, a quarter of the memory). On a phone screen the ball looks the same; close up, where the
+  // finer picture would show, the online map takes over.
+  function lightDevice(gl) {
+    const short = Math.min(screen.width || 0, screen.height || 0) || Infinity;
+    return short <= 820 || (navigator.deviceMemory || 8) <= 4 || gl.getParameter(gl.MAX_TEXTURE_SIZE) < 8192;
+  }
   const VERT = "attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }";
   const FRAG = `precision highp float;
     uniform sampler2D tex; uniform vec2 c; uniform float r; uniform mat3 m; uniform float dim; uniform vec3 plain; uniform float fade;
@@ -157,7 +166,7 @@ const Globe = (() => {
       vec2 uv = vec2(atan(w.y, w.x) / 6.283185307 + 0.5, 0.5 - asin(clamp(w.z, -1.0, 1.0)) / 3.141592654);
       gl_FragColor = vec4(mix(texture2D(tex, uv).rgb * dim, plain, fade), 1.0);
     }`;
-  function terrainLayer(canvas, url, ready) {
+  function terrainLayer(canvas, url, small, ready) {
     const gl = canvas.getContext("webgl", { antialias: false, alpha: true, premultipliedAlpha: false });
     if (!gl || gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT).precision < 20) return null;
     const shader = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
@@ -190,7 +199,7 @@ const Globe = (() => {
       layer.ok = true; layer.width = Math.min(img.naturalWidth, max);
       ready();
     };
-    img.src = url;
+    img.src = small && lightDevice(gl) ? small : url;
     layer.free = () => { const x = gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); };
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); layer.lost = true; ready(); });
     // m: the rows turn the world to the screen, so its transpose (the columns given here) turns back.
@@ -236,19 +245,21 @@ const Globe = (() => {
     const note = el("div", { class: "globe-note" }, opts.terrain ? "Map: Natural Earth, NASA · places: GeoNames" : "Map: Natural Earth · places: GeoNames");
     const under = el("canvas", { class: "globe-terrain", "aria-hidden": "true" });
     S.credit = note.textContent;
-    const terrain = opts.terrain ? terrainLayer(under, opts.terrain, () => invalidate()) : null;
+    const terrain = opts.terrain ? terrainLayer(under, opts.terrain, opts.terrainSmall, () => invalidate()) : null;
     box.append(under, canvas, el("div", { class: "globe-top" }, opts.api && opts.api.find ? find : null, opts.canEdit ? pinBtn : null), tools, hint, card, note);
     const g = canvas.getContext("2d");
 
     // -- your photos: every GPS point as it is; points that would overlap on the screen share one mark ---
+    // A point may stand for several photos at one spot: p[5] of them, with more ids in p[6] (places.points).
     function setData({ points, towns }) {
       const cells = new Map();
       for (const p of points || []) {
-        const key = `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
+        const key = `${p[0].toFixed(5)},${p[1].toFixed(5)}`, n = p[5] || 1;
         let s = cells.get(key);
         if (!s) { s = { lat: 0, lon: 0, n: 0, v: 0, ids: [], s: 90, nn: -90, w: 180, e: -180 }; cells.set(key, s); }
-        s.lat += p[0]; s.lon += p[1]; s.n++; if (p[4]) s.v++;
+        s.lat += p[0] * n; s.lon += p[1] * n; s.n += n; if (p[4]) s.v += n;
         if (s.ids.length < 8) s.ids.push(p[2]);
+        for (const id of p[6] || []) if (s.ids.length < 8) s.ids.push(id);
         s.s = Math.min(s.s, p[0]); s.nn = Math.max(s.nn, p[0]); s.w = Math.min(s.w, p[1]); s.e = Math.max(s.e, p[1]);
       }
       S.sites = [...cells.values()].map((s) => { s.lat /= s.n; s.lon /= s.n; s.p = vec(s.lat, s.lon); return s; }).sort((a, b) => b.n - a.n);

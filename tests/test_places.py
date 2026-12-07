@@ -232,3 +232,17 @@ def test_places_in_folder_names(gaz, folder, level, name, sure):
     s = spots[0]
     assert s.level == level and (s.town.name if s.town else s.area or s.region or s.cc) == name
     assert confirm is (not sure)
+
+
+def test_photos_at_one_spot_share_a_map_point(conn, gaz, monkeypatch):
+    for i in range(7):                                                        # a burst at the same spot
+        media(conn, f"c1:b{i}", f"2023-05-14T12:00:0{i}", "camera", 38.71080 + i * 1e-6, -9.13650)
+    media(conn, "c1:near", "2023-05-14T15:00:00", "camera", 38.71120, -9.13650)  # 45 m away
+    places.update(conn, gaz=gaz)
+    pts = places.points(conn)
+    assert len(pts) == 2
+    burst = next(p for p in pts if len(p) > 5)
+    assert burst[5] == 7 and len(burst[6]) == places.POINT_IDS - 1 and burst[2] == "b6"     # newest first
+    assert abs(burst[0] - 38.710803) < 1e-5 and len(next(p for p in pts if len(p) == 5)) == 5
+    monkeypatch.setattr(places, "POINT_MAX", 1)                               # a very big library: coarser
+    assert len(places.points(conn)) == 1 and places.points(conn)[0][5] == 8

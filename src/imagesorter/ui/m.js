@@ -698,7 +698,7 @@ function showGlobe(r) {
   if (!GLOBE) {
     const send = (method, path, body) => api(path, { method, body });
     GLOBE = Globe.create($("globe-box"), {
-      world: "/ui/world.json", labels: "/ui/labels.json", terrain: "/ui/terrain.jpg", tiles: r.map,
+      world: "/ui/world.json", labels: "/ui/labels.json", terrain: "/ui/terrain.jpg", terrainSmall: "/ui/terrain-small.jpg", tiles: r.map,
       thumb: (id) => withKey(`/thumb/${id}`), canEdit: !!(state.me && state.me.edit),
       api: {
         find: async (q) => (await api(`/api/places/find?where=1&q=${encodeURIComponent(q)}`)).places.filter((p) => p.lat != null),
@@ -838,7 +838,8 @@ function drawMap() {
     const key = Math.floor(sx / cell) + ":" + Math.floor(sy / cell);
     let gr = groups.get(key);
     if (!gr) { gr = { count: 0, x: 0, y: 0, id: p[2], s: 90, n: -90, w: 180, e: -180 }; groups.set(key, gr); }
-    gr.count++; gr.x += sx; gr.y += sy;
+    const n = p[5] || 1;                    // one point can be several photos at one spot (places.points)
+    gr.count += n; gr.x += sx * n; gr.y += sy * n;
     gr.s = Math.min(gr.s, p[0]); gr.n = Math.max(gr.n, p[0]); gr.w = Math.min(gr.w, p[1]); gr.e = Math.max(gr.e, p[1]);
   }
   MAP.clusters = [...groups.values()].map((gr) => ({ ...gr, sx: gr.x / gr.count, sy: gr.y / gr.count,
@@ -1157,7 +1158,7 @@ async function renderTravelPins(v, r) {
   if (state.view !== "travel" || travel.page !== "pins") return;
   const list = h("div", { class: "pin-cards" });
   for (const p of r.pins) {
-    const near = pts.filter((q) => Math.abs(q[0] - p.lat) < 1 && kmBetween(p.lat, p.lon, q[0], q[1]) <= NEAR_KM).length;
+    const near = pts.reduce((a, q) => a + (Math.abs(q[0] - p.lat) < 1 && kmBetween(p.lat, p.lon, q[0], q[1]) <= NEAR_KM ? q[5] || 1 : 0), 0);
     const been = r.trips.find((t) => t.towns.some((x) => x.lat != null && kmBetween(p.lat, p.lon, x.lat, x.lon) <= NEAR_KM));
     const where = [p.city, p.country].filter(Boolean).map(nm).join(", ");
     const dlat = NEAR_KM / 111, dlon = NEAR_KM / (111 * Math.max(0.2, Math.cos(p.lat * Math.PI / 180)));
