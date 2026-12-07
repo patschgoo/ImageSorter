@@ -37,6 +37,9 @@
         <button type="button" data-kind="photo" aria-pressed="false">Photos</button>
         <button type="button" data-kind="video" aria-pressed="false">Videos</button>
       </div>
+      <button type="button" class="date-btn" id="date-btn" aria-haspopup="dialog" aria-label="Pick a date">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+      </button>
       <div id="scope" class="scope"></div>
     </div>
   </header>
@@ -77,6 +80,10 @@
   </div>
   <div class="stage" id="v-stage"></div>
   <div class="info" id="v-info"></div>
+</div>
+
+<div id="cal" class="sheet-backdrop" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Pick a date" id="cal-sheet"></div>
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>

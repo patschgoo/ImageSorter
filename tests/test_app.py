@@ -304,3 +304,22 @@ def test_server_set_place_by_hand(server):
     assert call(server, "POST", f"/api/media/{hexid}/place", {"place": {"level": "town", "id": -5}})[0] == 400
     call(server, "POST", f"/api/media/{hexid}/place", {"place": None, "scope": "folder"})
     assert call(server, "GET", f"/api/media/{hexid}")[1]["place"] is None
+
+
+def test_server_dates_for_the_calendar(server):
+    from test_places import add
+    with server.db() as conn:
+        for cid, taken, kind in [("c1:" + "a" * 32, "2024-12-24T10:00:00", "photo"), ("c1:" + "b" * 32, "2024-12-24T11:00:00", "video"),
+                                 ("c1:" + "c" * 32, "2024-12-18T09:00:00", "photo"), ("c1:" + "d" * 32, "2023-12-24T09:00:00", "photo"),
+                                 ("c1:" + "e" * 32, "2025-01-02T09:00:00", "photo")]:
+            add(conn, cid, taken, kind=kind)
+        add(conn, "c1:" + "f" * 32, "2025-03-01T09:00:00", ts="mtime")          # a file date only
+    r = call(server, "GET", "/api/dates?month=2024-12&year=2024&around=2024-12-24")[1]
+    assert r["months"] == [["2025-01", 1, 0], ["2024-12", 3, 1], ["2023-12", 1, 0]] and r["undated"] == 1
+    assert r["days"]["2024-12-24"] == {"n": 2, "videos": 1, "cover": "a" * 32}             # a photo to show, not the video
+    assert r["year_days"] == {"2024-12-18": 1, "2024-12-24": 2}
+    assert r["prev"] == "2024-12-18" and r["next"] == "2025-01-02"
+    assert r["other_years"] == [{"year": "2023", "n": 1, "videos": 0}]
+    assert call(server, "GET", "/api/dates?kind=video")[1]["months"] == [["2024-12", 1, 1]]
+    assert call(server, "GET", "/api/media?md=12-24")[1]["total"] == 3
+    assert call(server, "GET", "/api/media?from=2024-12-18&to=2024-12-24")[1]["total"] == 3

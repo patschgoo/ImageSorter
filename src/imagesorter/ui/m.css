@@ -131,3 +131,38 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .answer .sub { font-size: 13px; margin: 6px 0 0; }
 .answer .ref { border: 0; padding: 0 6px; margin: 0 2px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 700; min-height: 24px; }
 .tile .badge.num { left: 4px; top: 4px; right: auto; bottom: auto; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+
+/* The calendar: a bottom sheet with the years, a month of days (a picture each) and quick picks */
+.date-btn { flex: none; display: grid; place-items: center; width: 40px; min-height: 40px; border-radius: 10px;
+  background: var(--field); border: 1px solid var(--line); color: var(--muted); }
+.date-btn svg { width: 20px; height: 20px; }
+.date-btn.on { border-color: var(--accent); color: var(--accent); }
+body.sheet-open { overflow: hidden; }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 15; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; }
+.sheet { width: 100%; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain; background: var(--card);
+  border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; padding: 6px 12px max(14px, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 10px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding-left: 4px; }
+.sheet-head strong { font-size: 17px; color: var(--strong); }
+.sheet-head .icon-btn span { font-size: 26px; line-height: 1; color: var(--muted); }
+.pill { flex: none; border: 1px solid #343A46; background: var(--raised); border-radius: 999px; padding: 6px 12px; min-height: 36px; white-space: nowrap; }
+.pill[aria-pressed="true"] { border-color: var(--accent); }
+.pill[aria-pressed="true"] strong { color: var(--accent); }
+.cal-years { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.cal-years::-webkit-scrollbar { display: none; }
+.cal-head { display: flex; align-items: center; gap: 4px; }
+.cal-head .icon-btn span { font-size: 28px; line-height: 1; }
+.cal-head .icon-btn:disabled { opacity: .3; }
+.cal-title { flex: 1; border: 0; background: none; display: flex; flex-direction: column; align-items: center; padding: 4px; }
+.cal-title strong { font-size: 16px; color: var(--strong); }
+.cal-title .sub { font-size: 12px; }
+.cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal-days .wd { text-align: center; font-size: 11px; color: var(--muted); }
+.cal-days .day { position: relative; aspect-ratio: 1; border-radius: 8px; font-size: 12px; }
+.cal-days .day.none { display: grid; place-items: center; color: #5A606B; }
+.cal-days .day.has { padding: 0; overflow: hidden; background: #111; border: 2px solid transparent; }
+.cal-days .day.has img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .85; }
+.cal-days .day.has .n { position: absolute; left: 4px; top: 2px; color: #fff; font-weight: 650; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
+.cal-days .day.has .c { position: absolute; right: 2px; bottom: 2px; padding: 0 4px; border-radius: 6px; background: rgba(0, 0, 0, .65); color: var(--accent); font-size: 10.5px; font-weight: 650; }
+.cal-days .day.picked { border-color: var(--accent); }
+.cal-quick { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }

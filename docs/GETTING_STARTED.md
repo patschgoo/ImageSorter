@@ -51,9 +51,28 @@ stops it; finished work is kept and it carries on where it stopped. Every time t
 quickly checks your folders for new files.
 
 **Library.** Newest first, grouped by month. Use the buttons and chips at the top to show only
-photos or videos, one year, or one source (camera, WhatsApp, Telegram, screenshots, ...). The
-search box matches file and folder names, cameras, apps, dates such as `2023-07`, and the text in
-your pictures.
+photos or videos, or one source (camera, WhatsApp, Telegram, screenshots, ...). The search box
+matches file and folder names, cameras, apps, dates such as `2023-07`, and the text in your
+pictures.
+
+**Dates.** The date button at the top (**All dates**) opens a calendar with three views:
+
+- **Days:** one month, each day with a picture from it and how many there are. Click a day to see
+  it; click a second day for everything in between; click the month's name for the whole month.
+- **Year:** the whole year as twelve small months, darker to brighter by how many pictures each
+  day has, so trips and holidays stand out. Drag across days for a range; click a month's name
+  for that month.
+- **All years:** every year with how many photos and videos it has.
+
+Below them: **This day in other years**, **Last 30 days** and **No date**. With a day picked, the
+line above the pictures names the weekday, goes to the day before or after that has pictures,
+and lists the same day in other years.
+
+Without a date picked, the **date rail** on the right edge of the library shows the years. Move
+the mouse along it to see the month under it, and click (or drag and let go) to jump there.
+
+On the phone page the calendar button next to *All / Photos / Videos* opens the month view, with
+the years above it to jump between them.
 
 **Smart search.** After the first indexing, a banner offers **Turn on smart search**. It downloads
 the search model once (504 MB; you can keep using the app meanwhile, and an interrupted download
@@ -67,7 +86,7 @@ Then type what you see in your mind's eye:
 - `dog in the snow`, `sunset at the beach`, `people eating pizza`, `ein Zug am Bahnhof` (German and
   many other languages work)
 - `receipt`, `screenshot of a chat`, `whiteboard`
-- combine with the filters: **Videos** + `birthday cake`, or the year 2023 + `mountains`
+- combine with the filters: **Videos** + `birthday cake`, or 2023 in the calendar + `mountains`
 
 Results come best first. A video opens at the moment that matches (the tile says *at 0:42*). If
 nothing really matches, it says so and shows the closest pictures anyway. Words still count: a

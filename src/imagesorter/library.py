@@ -72,6 +72,10 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     if re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", end or ""):
         where.append("m.taken_sort < ?")
         args.append(end + "\uffff")    # the whole last day (or month, or year)
+    md = q.get("md")                   # this day in every year: "12-24"
+    if re.fullmatch(r"\d{2}-\d{2}", md or ""):
+        where.append(f"{DATED} AND substr(m.taken_sort, 6, 5)=?")
+        args.append(md)
     for pid in _ids(q.get("person")):
         where.append("m.content_id IN (SELECT content_id FROM faces WHERE person_id=?)")
         args.append(pid)

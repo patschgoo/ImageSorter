@@ -20,7 +20,8 @@ WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
 [download the newest release](https://github.com/patschgoo/ImageSorter/releases/latest)
 (`ImageSorter-<version>-setup.exe`, no administrator rights needed). It opens its own window. Add your folders; it indexes
 them in the background, makes previews, and shows everything as a timeline you can filter by
-photo or video, year and source (camera, WhatsApp, Telegram, screenshots...). ExifTool and FFmpeg
+photo or video, source (camera, WhatsApp, Telegram, screenshots...) and date: a calendar with
+a picture on each day, a year at a glance, and a date rail to jump through the years. ExifTool and FFmpeg
 are included, so there is nothing else to install. More in
 [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md); what changed in each version:
 [CHANGELOG.md](CHANGELOG.md).

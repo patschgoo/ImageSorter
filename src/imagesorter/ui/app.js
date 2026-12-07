@@ -52,6 +52,7 @@ function icon(name) {
     similar: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M15 3h4a2 2 0 0 1 2 2v4M3 15v4a2 2 0 0 0 2 2h4"/>',
     spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
     sound: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" style="stroke:currentColor;fill:none;stroke-width:2.4"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   };
   const span = document.createElement("span");
@@ -185,7 +186,7 @@ const hasNative = () => !!(window.pywebview && window.pywebview.api);
 // ---------------------------------------------------------------------------
 const S = {
   view: "library",
-  filters: { q: "", kind: "", source: "", year: "", person: "", place: "", area: "", country: "", bbox: "", tag: "" },
+  filters: { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "" },
   scope: null,    // { kind: "person" | "place" | "country" | "area", ... } while showing one person or place
   names: [],      // people and places the search text was taken to mean
   similar: null,  // { id, t, thumb, kind } while showing "similar to"
@@ -299,7 +300,7 @@ function appendItems(items, start) {
     if (key !== lastMonth) {
       lastMonth = key;
       lastGrid = h("div", { class: "grid" });
-      grid.append(h("section", { class: "month", "aria-label": monthLabel(key) }, h("h2", {}, monthLabel(key)), lastGrid));
+      grid.append(h("section", { class: "month", "data-key": key, "aria-label": monthLabel(key) }, h("h2", {}, monthLabel(key)), lastGrid));
     }
     lastGrid.append(makeTile(it, start + k));
   });
@@ -361,6 +362,8 @@ async function loadMore(reset = false, { limit = 240, keepScroll = false } = {})
   S.done = S.items.length >= data.total || !data.items.length;
   renderResultLine();
   renderLibraryEmpty();
+  if (reset && typeof renderDateHead === "function") { renderDateHead(); refreshRail(); }
+  else if (typeof markRail === "function") markRail();
   if (!S.done && sentinelVisible()) loadMore();
 }
 
@@ -385,7 +388,7 @@ grid.addEventListener("click", (e) => {
 
 function renderResultLine() {
   const f = S.filters;
-  const filtered = f.q || f.kind || f.source || f.year || S.similar || f.person || f.place || f.area || f.country || f.bbox || f.tag;
+  const filtered = f.q || f.kind || f.source || hasDateFilter() || S.similar || f.person || f.place || f.area || f.country || f.bbox || f.tag;
   const line = $("#result-line");
   line.innerHTML = "";
   if (S.similar) {
@@ -432,7 +435,7 @@ function renderLibraryEmpty() {
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing similar found"),
       h("p", {}, "Smart search may still be looking at your pictures. Try again later."),
       h("button", { type: "button", class: "btn", onclick: clearSimilar }, "Back to all")));
-  } else if (f.q || f.kind || f.source || f.year || f.person || f.place || f.area || f.country || f.bbox || f.tag) {
+  } else if (f.q || f.kind || f.source || hasDateFilter() || f.person || f.place || f.area || f.country || f.bbox || f.tag) {
     const ss = st?.search;
     const learning = ss && ss.ready && ss.items_done < ss.items_total;
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing matches"),
@@ -466,7 +469,7 @@ function findSimilar(it, t) {
 }
 
 function clearFilters() {
-  S.filters = { q: "", kind: "", source: "", year: "", person: "", place: "", area: "", country: "", bbox: "", tag: "" };
+  S.filters = { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "" };
   S.similar = null;
   S.scope = null;
   renderScope();
@@ -478,6 +481,7 @@ function clearFilters() {
 function syncFilterUi() {
   document.querySelectorAll("#kind-filter button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === S.filters.kind)));
   renderFacets();
+  if (typeof renderDateButton === "function") renderDateButton();
 }
 
 let qTimer;
@@ -490,7 +494,6 @@ document.querySelectorAll("#kind-filter button").forEach((b) => b.addEventListen
   syncFilterUi();
   loadMore(true);
 }));
-$("#year").addEventListener("change", (e) => { S.filters.year = e.target.value; loadMore(true); });
 
 async function refreshFacets() {
   try {
@@ -511,11 +514,6 @@ function renderFacets() {
     chips.append(mk("", "All sources", null));
     for (const s of fc.sources) chips.append(mk(s.key, sourceLabel(s.key), s.count, (SOURCES[s.key] || {}).color));
   }
-  const sel = $("#year");
-  sel.innerHTML = "";
-  sel.append(h("option", { value: "" }, "All years"));
-  for (const y of fc.years) sel.append(h("option", { value: y.key }, `${y.key === "unknown" ? "No date" : y.key} (${fmtNum(y.count)})`));
-  sel.value = S.filters.year;
   renderTagFacets(fc);
 }
 

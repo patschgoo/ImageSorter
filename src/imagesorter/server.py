@@ -723,6 +723,52 @@ def api_facets(h: _Handler) -> None:
     })
 
 
+DATE_KEYS = ("year", "from", "to", "md", "q")
+
+
+def api_dates(h: _Handler) -> None:
+    """Counts by date for the calendar and the date rail, with the other filters applied.
+
+    Always: months (newest first) and the undated count. month=YYYY-MM adds its days with a
+    photo to show; year=YYYY adds the count of each day; around=YYYY-MM-DD gives the days
+    before and after it that have pictures, and the same day in other years."""
+    q = h.query
+    where, args = library.filter_sql({k: v for k, v in q.items() if k not in DATE_KEYS})
+    day = "substr(m.taken_sort, 1, 10)"
+    out: dict = {}
+    with h.app.db() as conn:
+        out["months"] = [[r[0], r[1], r[2]] for r in conn.execute(
+            f"SELECT substr(m.taken_sort, 1, 7) AS mo, COUNT(*), SUM(m.kind='video') FROM media m"
+            f" WHERE {where} AND {library.DATED} GROUP BY mo ORDER BY mo DESC", args)]
+        out["undated"] = conn.execute(f"SELECT COUNT(*) FROM media m WHERE {where} AND {library.UNDATED}", args).fetchone()[0]
+        month = q.get("month") or ""
+        if re.fullmatch(r"\d{4}-\d{2}", month):
+            rows = conn.execute(
+                f"SELECT d, n, videos, content_id FROM (SELECT {day} AS d, m.content_id,"
+                f" COUNT(*) OVER (PARTITION BY {day}) AS n, SUM(m.kind='video') OVER (PARTITION BY {day}) AS videos,"
+                f" ROW_NUMBER() OVER (PARTITION BY {day} ORDER BY m.kind='video', m.taken_sort) AS k"
+                f" FROM media m WHERE {where} AND {library.DATED} AND m.taken_sort >= ? AND m.taken_sort < ?)"
+                f" WHERE k=1", [*args, month, month + "\uffff"]).fetchall()
+            out["days"] = {r["d"]: {"n": r["n"], "videos": r["videos"], "cover": r["content_id"].split(":", 1)[1]} for r in rows}
+        year = q.get("year") or ""
+        if re.fullmatch(r"\d{4}", year):
+            out["year_days"] = {r[0]: r[1] for r in conn.execute(
+                f"SELECT {day} AS d, COUNT(*) FROM media m WHERE {where} AND {library.DATED}"
+                f" AND m.taken_sort >= ? AND m.taken_sort < ? GROUP BY d", [*args, year, year + "\uffff"])}
+        around = q.get("around") or ""
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", around):
+            prev = conn.execute(f"SELECT MAX({day}) FROM media m WHERE {where} AND {library.DATED} AND m.taken_sort < ?",
+                                [*args, around]).fetchone()[0]
+            nxt = conn.execute(f"SELECT MIN({day}) FROM media m WHERE {where} AND {library.DATED} AND m.taken_sort >= ?",
+                               [*args, around + "\uffff"]).fetchone()[0]
+            out["prev"], out["next"] = prev, nxt
+            out["other_years"] = [{"year": r[0], "n": r[1], "videos": r[2]} for r in conn.execute(
+                f"SELECT substr(m.taken_sort, 1, 4) AS y, COUNT(*), SUM(m.kind='video') FROM media m WHERE {where}"
+                f" AND {library.DATED} AND substr(m.taken_sort, 6, 5)=? AND y<>? GROUP BY y ORDER BY y DESC",
+                [*args, around[5:], around[:4]])]
+    h._json(out)
+
+
 def _media_row(conn, hexid: str):
     row = conn.execute("SELECT * FROM media WHERE content_id=?", ("c1:" + hexid,)).fetchone()
     if row is None:
@@ -1610,6 +1656,7 @@ ROUTES = [
     ("POST", r"/api/index/stop", api_index_stop),
     ("GET", r"/api/media", api_media),
     ("GET", r"/api/facets", api_facets),
+    ("GET", r"/api/dates", api_dates),
     ("GET", rf"/api/media/{HEX}", api_media_detail),
     ("POST", rf"/api/media/{HEX}/(open|reveal|map)", api_media_action),
     ("GET", r"/api/settings", api_settings),
@@ -1669,6 +1716,7 @@ PHONE_ROUTES = [
     ("GET", r"/api/phone/me", phone_me),
     ("GET", r"/api/media", api_media),
     ("GET", r"/api/facets", api_facets),
+    ("GET", r"/api/dates", api_dates),
     ("GET", rf"/api/media/{HEX}", api_media_detail),
     ("GET", rf"/thumb/{HEX}", serve_thumb),
     ("GET", rf"/file/{HEX}", serve_file),

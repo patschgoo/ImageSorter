@@ -66,6 +66,12 @@ Milestone 7: your library on your phone. And asking questions without the intern
   summer time) is found from photos of the same moment taken with the phone, and the camera's
   photos and videos of that trip are moved to the right time
 - Videos that store only UTC are matched in UTC and, once placed, show the local time of the place
+- **A calendar for dates** instead of the year list: a month with a picture on each day, the
+  whole year at a glance (busy days brighter, drag for a range) and all years; quick picks for
+  *This day in other years*, *Last 30 days* and *No date*. A picked day shows its weekday, the
+  days before and after with pictures, and the same day in other years. On the phone too
+- **Date rail:** the years along the right edge of the library; hover to see the month, click to
+  jump there
 - **No date:** files with only a file date (often the day they were copied) come last in the
   library under "No date", and are left out of years, date ranges and the dates in answers, so
   they no longer show up as taken on the day you copied them

@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   key: localStorage.getItem(KEY),
   view: "library",
-  q: "", kind: "", person: null, place: null, country: null,
+  q: "", kind: "", person: null, place: null, country: null, dates: null,
   items: [], total: 0, offset: 0, mode: "timeline", loading: false, done: false, lastMonth: null, gen: 0,
   me: null,
 };
@@ -123,6 +123,7 @@ function query(offset) {
   if (state.person) p.set("person", state.person.id);
   if (state.place) p.set("place", state.place.id);
   if (state.country) p.set("country", state.country.cc);
+  for (const [k, v] of Object.entries(state.dates || {})) p.set(k, v);
   return `/api/media?${p}`;
 }
 
@@ -169,12 +170,12 @@ function renderCount(r) {
   const c = $("count");
   c.innerHTML = "";
   if (r.mode === "ranked") c.append(h("strong", {}, plural(r.total, "match")), r.weak ? " · nothing very close, these come nearest" : " · best first");
-  else c.append(h("strong", {}, plural(r.total, what)), state.q || state.person || state.place || state.country ? "" : " · newest first");
+  else c.append(h("strong", {}, plural(r.total, what)), state.q || state.person || state.place || state.country || state.dates ? "" : " · newest first");
 }
 
 function renderEmpty() {
   const g = $("grid");
-  if (state.q || state.person || state.place || state.country || state.kind) {
+  if (state.q || state.person || state.place || state.country || state.kind || state.dates) {
     g.append(h("div", { class: "empty" }, h("strong", {}, "Nothing found"), "Try other words, or fewer filters."));
   } else {
     g.append(h("div", { class: "empty" }, h("strong", {}, "The library is empty"), "Add folders in ImageSorter on your PC."));
@@ -208,7 +209,129 @@ function renderScope() {
   if (state.person) s.append(chip(state.person.name, () => { state.person = null; }));
   if (state.place) s.append(chip(state.place.name, () => { state.place = null; }));
   if (state.country) s.append(chip(state.country.name, () => { state.country = null; }));
+  if (state.dates) s.append(chip(datesLabel(state.dates), () => { state.dates = null; }));
+  $("date-btn").classList.toggle("on", !!state.dates);
 }
+
+// -- the calendar: a month of days with a picture each, the years, and quick picks ---------------
+const cal = { month: null, months: [], undated: 0, gen: 0 };
+const pad2 = (n) => String(n).padStart(2, "0");
+const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const dayLabel = (iso, opts) => new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) || 1).toLocaleDateString("en-GB", opts);
+
+function datesLabel(d) {
+  if (d.year === "unknown") return "No date";
+  if (d.md) return `${dayLabel("2000-" + d.md, { day: "numeric", month: "short" })}, every year`;
+  if (d.from === d.to) return d.from.length === 7 ? monthLabel(d.from) : dayLabel(d.from, { day: "numeric", month: "short", year: "numeric" });
+  return `${dayLabel(d.from, { day: "numeric", month: "short" })} – ${dayLabel(d.to, { day: "numeric", month: "short", year: "numeric" })}`;
+}
+
+function pickDates(d) {
+  state.dates = d;
+  closeCalendar();
+  show("library");
+  reload();
+}
+
+function datesFilters() {
+  const p = new URLSearchParams();
+  if (state.kind) p.set("kind", state.kind);
+  if (state.person) p.set("person", state.person.id);
+  if (state.place) p.set("place", state.place.id);
+  if (state.country) p.set("country", state.country.cc);
+  return p;
+}
+
+async function openCalendar() {
+  $("cal").hidden = false;
+  document.body.classList.add("sheet-open");
+  const sheet = $("cal-sheet");
+  sheet.replaceChildren(h("p", { class: "sub" }, "Loading…"));
+  const d = state.dates;
+  cal.month = d && d.from ? d.from.slice(0, 7) : null;
+  await renderCalendar();
+}
+
+function closeCalendar() {
+  $("cal").hidden = true;
+  document.body.classList.remove("sheet-open");
+}
+
+async function renderCalendar() {
+  const gen = ++cal.gen;
+  const p = datesFilters();
+  if (cal.month) p.set("month", cal.month);
+  let r;
+  try { r = await api(`/api/dates?${p}`); } catch (e) { $("cal-sheet").replaceChildren(h("p", { class: "warn" }, e.message)); return; }
+  if (gen !== cal.gen) return;
+  cal.months = r.months;
+  cal.undated = r.undated;
+  if (!cal.month || !r.days) {
+    // First open: the newest month with pictures.
+    if (!r.months.length) { drawCalendar(null); return; }
+    cal.month = r.months[0][0];
+    return renderCalendar();
+  }
+  drawCalendar(r.days);
+}
+
+function drawCalendar(days) {
+  const sheet = $("cal-sheet");
+  const close = h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closeCalendar },
+    h("span", { "aria-hidden": "true" }, "×"));
+  const quick = h("div", { class: "cal-quick" },
+    h("button", { type: "button", class: "pill", onclick: () => pickDates(null) }, "All dates"),
+    h("button", { type: "button", class: "pill", onclick: () => pickDates({ md: isoDay(new Date()).slice(5) }) }, "This day in other years"),
+    cal.undated ? h("button", { type: "button", class: "pill", onclick: () => pickDates({ year: "unknown" }) }, `No date (${cal.undated.toLocaleString("en-GB")})`) : null);
+  if (!days) {
+    sheet.replaceChildren(h("div", { class: "sheet-head" }, h("strong", {}, "Dates"), close), h("p", { class: "sub" }, "No photos or videos with a date."), quick);
+    return;
+  }
+  const ym = cal.month;
+  const keys = cal.months.map((m) => m[0]);
+  const at = keys.indexOf(ym);
+  const older = keys.find((k) => k < ym), newer = [...keys].reverse().find((k) => k > ym);
+  const go = (k) => { if (k) { cal.month = k; renderCalendar(); } };
+  const first = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1);
+  const len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const grid = h("div", { class: "cal-days" });
+  for (const w of ["M", "T", "W", "T", "F", "S", "S"]) grid.append(h("span", { class: "wd" }, w));
+  for (let i = 0; i < (first.getDay() + 6) % 7; i++) grid.append(h("span", {}));
+  for (let n = 1; n <= len; n++) {
+    const day = `${ym}-${pad2(n)}`;
+    const d = days[day];
+    if (!d) { grid.append(h("span", { class: "day none" }, String(n))); continue; }
+    const picked = state.dates && state.dates.from === day && state.dates.to === day;
+    grid.append(h("button", { type: "button", class: `day has${picked ? " picked" : ""}`,
+      "aria-label": `${dayLabel(day, { day: "numeric", month: "long", year: "numeric" })}: ${plural(d.n, "item")}`,
+      onclick: () => pickDates({ from: day, to: day }) },
+      h("img", { src: withKey(`/thumb/${d.cover}`), alt: "", loading: "lazy" }),
+      h("span", { class: "n" }, String(n)), h("span", { class: "c" }, String(d.n))));
+  }
+  const total = at >= 0 ? cal.months[at][1] : 0;
+  const years = [];
+  for (const [k, n] of cal.months) {
+    const y = k.slice(0, 4);
+    if (years.length && years[years.length - 1].y === y) years[years.length - 1].n += n;
+    else years.push({ y, n, newest: k });
+  }
+  const strip = h("div", { class: "cal-years", role: "group", "aria-label": "Years" },
+    years.map((y) => h("button", { type: "button", class: "pill", "aria-pressed": String(y.y === ym.slice(0, 4)), onclick: () => go(y.newest) },
+      h("strong", {}, y.y), " ", h("span", { class: "sub" }, y.n.toLocaleString("en-GB")))));
+  sheet.replaceChildren(
+    h("div", { class: "sheet-head" }, h("strong", {}, "Dates"), close),
+    strip,
+    h("div", { class: "cal-head" },
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Older month with pictures", disabled: !older, onclick: () => go(older) }, h("span", { "aria-hidden": "true" }, "‹")),
+      h("button", { type: "button", class: "cal-title", onclick: () => pickDates({ from: ym, to: ym }) },
+        h("strong", {}, monthLabel(ym)), h("span", { class: "sub" }, `${plural(total, "item")} · tap for the whole month`)),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Newer month with pictures", disabled: !newer, onclick: () => go(newer) }, h("span", { "aria-hidden": "true" }, "›"))),
+    grid, quick);
+  strip.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "center", block: "nearest" });
+}
+
+$("date-btn").addEventListener("click", openCalendar);
+$("cal").addEventListener("click", (e) => { if (e.target === $("cal")) closeCalendar(); });
 
 addEventListener("scroll", () => {
   if (state.view === "library" && $("more").getBoundingClientRect().top < innerHeight + 800) loadMore();

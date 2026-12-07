@@ -53,12 +53,13 @@
           <button type="button" data-kind="photo">Photos</button>
           <button type="button" data-kind="video">Videos</button>
         </div>
-        <label class="select-wrap">
-          <span class="sr-only">Year</span>
-          <select id="year"></select>
-        </label>
+        <div class="date-pick" id="date-pick">
+          <button type="button" class="date-btn" id="date-btn" aria-haspopup="dialog" aria-expanded="false">All dates</button>
+        </div>
       </header>
       <div class="scope" id="scope" hidden></div>
+      <div class="scope date-head" id="date-head" hidden></div>
+      <div class="rail" id="rail" hidden aria-label="Jump to a date in the timeline"></div>
       <div class="chips" id="sources" role="group" aria-label="Where it came from"></div>
       <div class="chips" id="tags" role="group" aria-label="Tags"></div>
       <section class="answer" id="answer" aria-live="polite" hidden></section>
@@ -83,6 +84,7 @@
 <script src="/ui/phone.js"></script>
 <script src="/ui/server.js"></script>
 <script src="/ui/app.js"></script>
+<script src="/ui/calendar.js"></script>
 <script src="/ui/ask.js"></script>
 <script src="/ui/people.js"></script>
 <script src="/ui/audio.js"></script>
