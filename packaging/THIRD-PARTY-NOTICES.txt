@@ -74,6 +74,19 @@ Data included with the app
     https://cldr.unicode.org, Unicode License v3, via the Babel library.
   World map (imagesorter\ui\world.json): Natural Earth 1:50m land and country
     borders, public domain, https://www.naturalearthdata.com. Simplified.
+  Names on the globe (imagesorter\ui\labels.json): countries and cities from
+    Natural Earth (public domain), smaller towns from GeoNames (CC BY 4.0).
+  Land on the globe (imagesorter\ui\terrain.jpg): colours from NASA Blue Marble
+    Next Generation (NASA Earth Observatory, public domain), shaded with elevation
+    from Terrain Tiles (https://registry.opendata.aws/terrain-tiles/), which
+    hold data from SRTM and GMTED2010 (USGS, public domain), ETOPO1 (NOAA,
+    public domain) and others listed at
+    https://github.com/tilezen/joerd/blob/master/docs/attribution.md.
+
+Asked for over the internet, not included
+  Online map of the globe (only when zoomed in, and only with "Online map close
+    up" on in Settings): map tiles from OpenTopoMap, https://opentopomap.org,
+    CC BY-SA 3.0; map data (c) OpenStreetMap contributors (ODbL) and SRTM.
   Sample portrait for the self-check (imagesorter\data\sample_face.jpg): NASA,
     public domain (photos by NASA are not subject to copyright in the US).
   Sample speech for the self-check (imagesorter\data\sample_speech.ogg): two sentences

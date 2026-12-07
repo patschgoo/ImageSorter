@@ -96,7 +96,7 @@ const NOUNS = {
     group: ["Gruppe", "Gruppen"], series: ["Serie", "Serien"], minute: ["Minute", "Minuten"], second: ["Sekunde", "Sekunden"],
     hour: ["Stunde", "Stunden"], phone: ["Handy", "Handys"], scene: ["Szene", "Szenen"], line: ["Zeile", "Zeilen"],
     question: ["Frage", "Fragen"], screenshot: ["Screenshot", "Screenshots"], download: ["Download", "Downloads"],
-    trip: ["Reise", "Reisen"], "day trip": ["Tagesausflug", "Tagesausflüge"],
+    trip: ["Reise", "Reisen"], "day trip": ["Tagesausflug", "Tagesausflüge"], "GPS point": ["GPS-Punkt", "GPS-Punkte"],
   },
   fr: {
     item: ["élément", "éléments"], photo: ["photo", "photos"], video: ["vidéo", "vidéos"], file: ["fichier", "fichiers"],
@@ -110,7 +110,7 @@ const NOUNS = {
     group: ["groupe", "groupes"], series: ["série", "séries"], minute: ["minute", "minutes"], second: ["seconde", "secondes"],
     hour: ["heure", "heures"], phone: ["téléphone", "téléphones"], scene: ["scène", "scènes"], line: ["ligne", "lignes"],
     question: ["question", "questions"], screenshot: ["capture d’écran", "captures d’écran"], download: ["téléchargement", "téléchargements"],
-    trip: ["voyage", "voyages"], "day trip": ["excursion d’un jour", "excursions d’un jour"],
+    trip: ["voyage", "voyages"], "day trip": ["excursion d’un jour", "excursions d’un jour"], "GPS point": ["point GPS", "points GPS"],
   },
   es: {
     item: ["elemento", "elementos"], photo: ["foto", "fotos"], video: ["vídeo", "vídeos"], file: ["archivo", "archivos"],
@@ -124,7 +124,7 @@ const NOUNS = {
     group: ["grupo", "grupos"], series: ["serie", "series"], minute: ["minuto", "minutos"], second: ["segundo", "segundos"],
     hour: ["hora", "horas"], phone: ["móvil", "móviles"], scene: ["escena", "escenas"], line: ["línea", "líneas"],
     question: ["pregunta", "preguntas"], screenshot: ["captura", "capturas"], download: ["descarga", "descargas"],
-    trip: ["viaje", "viajes"], "day trip": ["excursión de un día", "excursiones de un día"],
+    trip: ["viaje", "viajes"], "day trip": ["excursión de un día", "excursiones de un día"], "GPS point": ["punto GPS", "puntos GPS"],
   },
   it: {
     item: ["elemento", "elementi"], photo: ["foto", "foto"], video: ["video", "video"], file: ["file", "file"],
@@ -138,7 +138,7 @@ const NOUNS = {
     group: ["gruppo", "gruppi"], series: ["serie", "serie"], minute: ["minuto", "minuti"], second: ["secondo", "secondi"],
     hour: ["ora", "ore"], phone: ["telefono", "telefoni"], scene: ["scena", "scene"], line: ["riga", "righe"],
     question: ["domanda", "domande"], screenshot: ["screenshot", "screenshot"], download: ["download", "download"],
-    trip: ["viaggio", "viaggi"], "day trip": ["gita di un giorno", "gite di un giorno"],
+    trip: ["viaggio", "viaggi"], "day trip": ["gita di un giorno", "gite di un giorno"], "GPS point": ["punto GPS", "punti GPS"],
   },
   nl: {
     item: ["item", "items"], photo: ["foto", "foto’s"], video: ["video", "video’s"], file: ["bestand", "bestanden"],
@@ -152,7 +152,7 @@ const NOUNS = {
     group: ["groep", "groepen"], series: ["serie", "series"], minute: ["minuut", "minuten"], second: ["seconde", "seconden"],
     hour: ["uur", "uur"], phone: ["telefoon", "telefoons"], scene: ["scène", "scènes"], line: ["regel", "regels"],
     question: ["vraag", "vragen"], screenshot: ["screenshot", "screenshots"], download: ["download", "downloads"],
-    trip: ["reis", "reizen"], "day trip": ["dagtrip", "dagtrips"],
+    trip: ["reis", "reizen"], "day trip": ["dagtrip", "dagtrips"], "GPS point": ["gps-punt", "gps-punten"],
   },
 };
 function nounFor(n, word, many) {

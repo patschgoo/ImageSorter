@@ -283,6 +283,20 @@ class Gazetteer:
         out.sort(key=lambda x: x[:2])
         return [d for *_, d in out[:limit]]
 
+    def where(self, d: dict) -> tuple[float, float] | None:
+        """A point for a place from describe(): the town, the middle of an area, or the biggest town there."""
+        if d.get("level") == "town":
+            p = self.by_id.get(d.get("id"))
+            return (p.lat, p.lon) if p else None
+        if d.get("level") == "area":
+            box = next((a.box for a in self.areas if a.name == d.get("area") and a.box), None)
+            if box:
+                return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+        region = d.get("region") if d.get("level") == "region" else None
+        best = max((p for p in self.places if p.cc == d.get("cc") and (region is None or p.region == region)),
+                   key=lambda p: p.pop, default=None)
+        return (best.lat, best.lon) if best else None
+
     def describe(self, cand: tuple) -> dict:
         kind = cand[0]
         if kind == "country":
@@ -819,14 +833,14 @@ def summary(conn: sqlite3.Connection) -> list[dict]:
 
 
 def points(conn: sqlite3.Connection, filters_sql: str = "1", args: tuple = ()) -> list[list]:
-    """[lat, lon, id, borrowed] for every item placed on the map, newest first."""
+    """[lat, lon, id, borrowed, video] for every item placed on the map, newest first."""
     rows = conn.execute(
-        f"SELECT mp.lat, mp.lon, mp.content_id, mp.how FROM media_place mp JOIN media m USING (content_id)"
+        f"SELECT mp.lat, mp.lon, mp.content_id, mp.how, m.kind FROM media_place mp JOIN media m USING (content_id)"
         f" WHERE mp.lat IS NOT NULL AND {PRESENT_PLACE} AND {filters_sql} ORDER BY m.taken_sort DESC",
         args,
     ).fetchall()
-    return [[round(r[0], 5), round(r[1], 5), r[2].split(":", 1)[1], 0 if r[3] in ("gps", "manual") else 1]
-            for r in rows]
+    return [[round(r[0], 5), round(r[1], 5), r[2].split(":", 1)[1], 0 if r[3] in ("gps", "manual") else 1,
+             1 if r[4] == "video" else 0] for r in rows]
 
 
 def place_of(conn: sqlite3.Connection, content_id: str) -> dict | None:

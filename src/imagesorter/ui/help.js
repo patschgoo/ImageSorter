@@ -14,6 +14,7 @@ const HELP = [
     "Kind: ImageSorter tells camera photos and videos from screenshots, screen recordings and pictures downloaded from the internet, also when someone sent them on WhatsApp. Only camera photos hides the rest. The viewer’s Kind line says how it was decided.",
     "Messenger pictures often carry no sign of what they are. They get the kind of a picture that looks the same (the original screenshot or camera photo), or, with smart search on, one judged from the picture itself. Change… next to Kind sets it by hand.",
     "The date button opens the calendar. Month: the whole month, each day with a picture; click a day, or two days for a range. Year: every day of a year at a glance, brighter where there are more; drag across days for a range. All years: every year and month. Quick picks: This day in other years, Last 30 days, No date.",
+    "The fullscreen button at the top right of the calendar (or F) shows the month over the whole screen, with 1, 6 or 12 pictures on each day (Pictures per day). Click a day for all its pictures by the hour, with the month's days along the top; click a picture to open it. Year shows every day of the year with a picture. On the phone, the same button is at the top of the date sheet, with 1, 2 or 6 pictures per day.",
     "The years along the right edge (the date rail) jump through the library; hover to see the month.",
     "No date: files that only have the file’s own date (often the day they were copied) come last, under No date, so they do not show up as taken on the day you copied them.",
     "“About …” before a date means it was worked out from the files the camera numbered just before and after it.",
@@ -50,6 +51,7 @@ const HELP = [
   ["places", "Places", [
     "Every photo with GPS gets its town and country without the internet. Photos without GPS get a place from the phone photos taken around them, from the photos before and after, from the folder’s name (“2019 Mallorca”) or from the photos in the same folder. The viewer says where a place came from.",
     "The Places screen shows a world map and a list of countries, towns and islands; click one to see its photos.",
+    "The Places screen opens on a globe: drag to turn it, zoom in to the exact spots, and click a point to see what was taken there. Pin a place sets a pin where you want to go, with a note and your photos from nearby; pins are listed on Travel too. Zoomed in to towns and streets, the globe loads a street map with terrain from the internet (Settings → Globe turns that off). Globe / Map switches to the flat map.",
     "Travel lists your trips: the days with photos more than 50 km from home, by year, with the towns and countries, how many photos and how far. Home is the town with photos on the most days; Home: … at the top changes it. Click a trip to see its days in the library.",
     "No GPS in your camera? Add a GPS log at the bottom of the Places screen: a GPX file, or your Google location history (Takeout or the Timeline export from the phone). Photos taken within 15 minutes of a point get its place; the times are compared in the local time of the place.",
   ]],

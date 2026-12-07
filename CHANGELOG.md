@@ -4,6 +4,42 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Calendar in fullscreen:** the new button at the top right of the calendar (or F while it is
+  open) puts the month on the whole screen, with up to 12 pictures on each day: **Pictures per day**
+  sets 1, 6 or 12 and is remembered, and a day with more shows +N. Click a day to see all its
+  pictures by the hour, with the month's days along the top to jump between them, the day before
+  and after, and **Show in library**; a picture opens in the viewer over the calendar. **Year**
+  shows all twelve months with a picture on each day. ← → go to the month, day or year before or
+  after with pictures, Esc goes back
+- **On the phone** too: the same button at the top of the date sheet, with 1, 2 or 6 pictures per
+  day, the day by the hour, and **Show in library**
+- In German, French, Spanish, Italian and Dutch as well
+- **A globe in Places:** Places now opens on a globe you can spin, with terrain, country and city
+  names, and a point wherever your photos and videos were taken. Zoom in and the points split up
+  until each stands on its exact GPS spot; click one to see what was taken there. **Globe / Map**
+  at the top switches back to the flat map. On the phone page too
+- **Pin places you want to go:** **Pin a place** sets a pin anywhere on the globe (or on a place
+  you searched for), with a name and a note. Each pin shows your own photos from within 50 km, and
+  the pins are listed beside the globe and on **Travel**, where **Show on the globe** flies to
+  one. Pins are part of the backup file. A paired phone can set pins if it may make changes
+- **Streets and terrain close up:** zoomed in to towns and streets, the globe loads a street map
+  with shaded terrain from the internet (OpenTopoMap, made from OpenStreetMap). The map service
+  sees which area you look at, never your photos. Without internet the globe keeps working with
+  the map that comes with ImageSorter, which fades to a clean map close up. Settings → **Globe** →
+  **Online map close up** turns it off, and **Map service** takes another map
+- **ImageSorter for Android:** an app for Android phones (ImageSorter-android.apk on the release
+  page, or scan the QR code in Settings → Phone). It opens your library like the phone page, and its
+  **Backup to PC** sends new photos and videos to the PC by themselves, also when the app is closed:
+  pick the folders (Camera, Screenshots, WhatsApp…), only on Wi-Fi, only while charging, videos too.
+  It reaches the PC through Tailscale, at home and away. Photos the PC already has are skipped
+  before anything is sent, files go in full quality with their GPS position, and a dropped
+  connection goes on where it stopped. **Share → Send to PC** from any app, into an album if you
+  like. Pair it with the same QR code as the phone page. In English and German
+- Settings → Phone lists which phones use the app, whether their backup is on, and when the last
+  photo arrived. iPhones keep using the phone page
+
 ## 0.9.0
 
 Upload from any phone, four more languages, a Travel page and originals next to their edits.

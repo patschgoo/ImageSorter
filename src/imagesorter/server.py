@@ -50,6 +50,7 @@ from imagesorter import (
     nas,
     people,
     phone,
+    pins,
     places,
     programs,
     relocate,
@@ -91,7 +92,11 @@ VIDEO_MIME = {".mts": "video/mp2t", ".m2ts": "video/mp2t", ".mkv": "video/x-matr
 # Switches in Settings, with what they are until changed.
 CHOICE_SETTINGS = {"theme": ("system", "light", "dark"), "language": ("auto", "en", "de", "fr", "es", "it", "nl")}   # the first is the default
 BOOL_SETTINGS = {"honor_nomedia": True, "skip_cloud_only": True, "search_gpu": True,
-                 "check_hourly": True, "update_weekly": False, "show_originals": False}
+                 "check_hourly": True, "update_weekly": False, "show_originals": False, "online_map": True}
+# The online map of the globe (ui/globe.js): close up, the browser asks this map service for map pieces.
+# OpenTopoMap: OpenStreetMap streets on shaded terrain, free, no key. "map_tiles" in Settings takes another.
+MAP_TILES = "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+MAP_CREDIT = "Map: © OpenStreetMap contributors, SRTM · style: © OpenTopoMap (CC-BY-SA)"
 HOUR = 3600
 
 
@@ -960,7 +965,8 @@ def api_dates(h: _Handler) -> None:
     """Counts by date for the calendar and the date rail, with the other filters applied.
 
     Always: months (newest first) and the undated count. month=YYYY-MM adds its days with a
-    photo to show; year=YYYY adds the count of each day; around=YYYY-MM-DD gives the days
+    photo to show (per=N: up to 12 pictures of each day); year=YYYY adds the count of each day
+    (covers=1: and a photo of each day); around=YYYY-MM-DD gives the days
     before and after it that have pictures, and the same day in other years."""
     q = h.query
     where, args = library.filter_sql({k: v for k, v in q.items() if k not in DATE_KEYS})
@@ -973,18 +979,15 @@ def api_dates(h: _Handler) -> None:
         out["undated"] = conn.execute(f"SELECT COUNT(*) FROM media m WHERE {where} AND {library.UNDATED}", args).fetchone()[0]
         month = q.get("month") or ""
         if re.fullmatch(r"\d{4}-\d{2}", month):
-            rows = conn.execute(
-                f"SELECT d, n, videos, content_id FROM (SELECT {day} AS d, m.content_id,"
-                f" COUNT(*) OVER (PARTITION BY {day}) AS n, SUM(m.kind='video') OVER (PARTITION BY {day}) AS videos,"
-                f" ROW_NUMBER() OVER (PARTITION BY {day} ORDER BY m.kind='video', m.taken_sort) AS k"
-                f" FROM media m WHERE {where} AND {library.DATED} AND m.taken_sort >= ? AND m.taken_sort < ?)"
-                f" WHERE k=1", [*args, month, month + "\uffff"]).fetchall()
-            out["days"] = {r["d"]: {"n": r["n"], "videos": r["videos"], "cover": r["content_id"].split(":", 1)[1]} for r in rows}
+            per = min(max(int(q["per"]) if (q.get("per") or "").isdigit() else 1, 1), 12)
+            out["days"] = _day_covers(conn, where, args, month, per)
         year = q.get("year") or ""
         if re.fullmatch(r"\d{4}", year):
             out["year_days"] = {r[0]: r[1] for r in conn.execute(
                 f"SELECT {day} AS d, COUNT(*) FROM media m WHERE {where} AND {library.DATED}"
                 f" AND m.taken_sort >= ? AND m.taken_sort < ? GROUP BY d", [*args, year, year + "\uffff"])}
+            if q.get("covers") == "1":
+                out["year_covers"] = {d: v["cover"] for d, v in _day_covers(conn, where, args, year, 1).items()}
         around = q.get("around") or ""
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", around):
             prev = conn.execute(f"SELECT MAX({day}) FROM media m WHERE {where} AND {library.DATED} AND m.taken_sort < ?",
@@ -997,6 +1000,32 @@ def api_dates(h: _Handler) -> None:
                 f" AND {library.DATED} AND substr(m.taken_sort, 6, 5)=? AND y<>? GROUP BY y ORDER BY y DESC",
                 [*args, around[5:], around[:4]])]
     h._json(out)
+
+
+def _day_covers(conn, where: str, args: list, prefix: str, per: int) -> dict:
+    """Each day with pictures in a month or year (prefix YYYY-MM or YYYY): how many, how many videos,
+    a cover (the first photo, else the first video) and, with per > 1, up to per pictures spread over
+    the day from morning to evening (photos before videos), for the fullscreen calendar."""
+    days: dict[str, list] = {}
+    for r in conn.execute(
+            f"SELECT substr(m.taken_sort, 1, 10) AS d, m.content_id, m.kind FROM media m WHERE {where}"
+            f" AND {library.DATED} AND m.taken_sort >= ? AND m.taken_sort < ? ORDER BY m.taken_sort, m.content_id",
+            [*args, prefix, prefix + "\uffff"]):
+        days.setdefault(r[0], []).append((r[1].split(":", 1)[1], r[2]))
+    out = {}
+    for d, rows in days.items():
+        photos = [i for i, k in rows if k != "video"]
+        videos = [i for i, k in rows if k == "video"]
+        pool = photos + videos
+        e = {"n": len(rows), "videos": len(videos), "cover": pool[0]}
+        if per > 1:
+            if len(pool) <= per:
+                e["covers"] = pool
+            else:
+                src = photos if len(photos) >= per else pool
+                e["covers"] = [src[round(i * (len(src) - 1) / (per - 1))] for i in range(per)]
+        out[d] = e
+    return out
 
 
 def _media_row(conn, hexid: str):
@@ -1187,6 +1216,7 @@ def api_settings(h: _Handler) -> None:
     with h.app.db() as conn:
         values = {k: setting_bool(conn, k, default) for k, default in BOOL_SETTINGS.items()}
         values["exiftool"] = get_setting(conn, "exiftool") or ""
+        values["map_tiles"] = get_setting(conn, "map_tiles") or ""
         for k, allowed in CHOICE_SETTINGS.items():
             values[k] = _choice(conn, k)
     values["start_with_windows"] = autostart.is_on()
@@ -1226,6 +1256,10 @@ def api_set_setting(h: _Handler) -> None:
             stored = str(value or "").strip().strip('"')
             if stored and not os.path.isfile(stored):
                 raise ApiError(400, "That file does not exist.")
+        elif key == "map_tiles":
+            stored = str(value or "").strip()
+            if stored and not (re.match(r"https?://[^\s\"'<>]+$", stored) and all(part in stored for part in ("{z}", "{x}", "{y}"))):
+                raise ApiError(400, "A map address starts with https:// and has {z}, {x} and {y} in it.")
         else:
             raise ApiError(400, "Unknown setting.")
         with transaction(conn):
@@ -1613,6 +1647,14 @@ def serve_face(h: _Handler, face_id: str) -> None:
 
 # -- places -------------------------------------------------------------------
 
+def online_map(conn) -> dict | None:
+    """The map service the globe may ask for map pieces close up, or None with the online map off."""
+    if not setting_bool(conn, "online_map", BOOL_SETTINGS["online_map"]):
+        return None
+    own = get_setting(conn, "map_tiles") or ""
+    return {"url": own or MAP_TILES, "credit": "" if own else MAP_CREDIT, "maxZoom": 19 if own else 17}
+
+
 def api_places(h: _Handler) -> None:
     q = h.query
     with h.app.db() as conn:
@@ -1621,11 +1663,67 @@ def api_places(h: _Handler) -> None:
             "countries": places.summary(conn),
             "points": places.points(conn, where, tuple(args)),
             "with_gps": conn.execute(f"SELECT COUNT(*) FROM media m WHERE {library.PRESENT} AND m.gps_lat IS NOT NULL").fetchone()[0],
+            "map": online_map(conn),
         })
 
 
 def api_places_find(h: _Handler) -> None:
-    h._json({"places": places.gazetteer().find(str(h.query.get("q") or ""))})
+    """Places by name. With where=1 each has lat and lon too (the globe flies there)."""
+    gaz = places.gazetteer()
+    found = gaz.find(str(h.query.get("q") or ""))
+    if h.query.get("where"):
+        for d in found:
+            at = gaz.where(d)
+            if at:
+                d["lat"], d["lon"] = round(at[0], 4), round(at[1], 4)
+    h._json({"places": found})
+
+
+def api_places_near(h: _Handler) -> None:
+    """What is at ?lat=&lon=: the town, region and country, for naming a pin."""
+    try:
+        lat, lon = float(h.query.get("lat", "")), float(h.query.get("lon", ""))
+    except ValueError as e:
+        raise ApiError(400, "lat and lon are needed.") from e
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ApiError(400, "lat and lon are needed.")
+    h._json(pins.near(lat, lon))
+
+
+# -- pins: places you want to go (pins.py) -------------------------------------------------
+
+def api_pins(h: _Handler) -> None:
+    with h.app.db() as conn:
+        h._json({"pins": pins.pins(conn)})
+
+
+def api_pin_add(h: _Handler) -> None:
+    """{"lat", "lon", "name"?, "note"?}: without a name the pin is called after the town there."""
+    body = h.body()
+    with h.app.db() as conn:
+        try:
+            pin = pins.add(conn, body.get("lat"), body.get("lon"), body.get("name"), body.get("note"))
+        except pins.PinError as e:
+            raise ApiError(400, str(e)) from e
+        h._json({"pin": pin, "pins": pins.pins(conn)})
+
+
+def api_pin_change(h: _Handler, pin_id: str) -> None:
+    """{"name"?, "note"?, "lat"?, "lon"?}: only what is given changes."""
+    body = h.body()
+    with h.app.db() as conn:
+        try:
+            pin = pins.change(conn, int(pin_id), name=body.get("name"), note=body.get("note"),
+                              lat=body.get("lat"), lon=body.get("lon"))
+        except pins.PinError as e:
+            raise ApiError(400, str(e)) from e
+        h._json({"pin": pin, "pins": pins.pins(conn)})
+
+
+def api_pin_remove(h: _Handler, pin_id: str) -> None:
+    with h.app.db() as conn:
+        pins.remove(conn, int(pin_id))
+        h._json({"pins": pins.pins(conn)})
 
 
 # -- travel --------------------------------------------------------------------
@@ -2041,6 +2139,21 @@ def _phone_may_edit(h: _Handler) -> None:
 def phone_favorite(h: _Handler) -> None:
     _phone_may_edit(h)
     api_favorite(h)
+
+
+def phone_pin_add(h: _Handler) -> None:
+    _phone_may_edit(h)
+    api_pin_add(h)
+
+
+def phone_pin_change(h: _Handler, pin_id: str) -> None:
+    _phone_may_edit(h)
+    api_pin_change(h, pin_id)
+
+
+def phone_pin_remove(h: _Handler, pin_id: str) -> None:
+    _phone_may_edit(h)
+    api_pin_remove(h, pin_id)
 
 
 def phone_album_create(h: _Handler) -> None:
@@ -2855,6 +2968,11 @@ ROUTES = [
     ("GET", r"/api/places/find", api_places_find),
     ("GET", r"/api/travel", api_travel),
     ("POST", r"/api/travel/home", api_travel_home),
+    ("GET", r"/api/places/near", api_places_near),
+    ("GET", r"/api/pins", api_pins),
+    ("POST", r"/api/pins", api_pin_add),
+    ("POST", r"/api/pins/(\d+)", api_pin_change),
+    ("DELETE", r"/api/pins/(\d+)", api_pin_remove),
     ("GET", rf"/api/media/{HEX}/place", api_media_place_scope),
     ("POST", rf"/api/media/{HEX}/place", api_media_place),
     ("POST", r"/api/audio/enable", api_audio_enable),
@@ -2911,6 +3029,12 @@ PHONE_ROUTES = [
     ("GET", r"/api/people/(\d+)", api_person),
     ("GET", r"/face/(\d+)", serve_face),
     ("GET", r"/api/places", api_places),
+    ("GET", r"/api/places/find", api_places_find),
+    ("GET", r"/api/places/near", api_places_near),
+    ("GET", r"/api/pins", api_pins),
+    ("POST", r"/api/pins", phone_pin_add),
+    ("POST", r"/api/pins/(\d+)", phone_pin_change),
+    ("DELETE", r"/api/pins/(\d+)", phone_pin_remove),
     ("GET", r"/api/albums", api_albums),
     ("GET", r"/api/ask", api_ask_state),
     ("POST", r"/api/ask", api_ask),        # only reads the library, like the rest

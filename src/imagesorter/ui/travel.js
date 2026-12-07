@@ -112,7 +112,9 @@ function renderPins(pins, pts, trips) {
         h("span", { class: "sub" }, where && p.name ? [where, " · "] : null,
           been ? `You were near here: ${tripDates(been)}` : "Not been yet")),
       near ? h("button", { type: "button", class: "btn small", onclick: () => openPlace("area", bbox, p.name || where, `Within ${NEAR_KM} km`) },
-        icon("photo"), `${plural(near, "photo")} from nearby`) : null));
+        icon("photo"), `${plural(near, "photo")} from nearby`) : null,
+      h("button", { type: "button", class: "btn small", onclick: () => { S.globePin = p.id; localStorage.setItem("places-view", "globe"); showView("places"); } },
+        icon("map"), "Show on the globe")));
   }
   box.append(list);
   return box;
