@@ -18,7 +18,7 @@ function pickServerFolder() {
       let r;
       try { r = await api("GET", `/server/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`); } catch (e) { toast(e.message); return; }
       current = r.path;
-      where.textContent = r.path || "Folders shared with ImageSorter";
+      where.textContent = r.path || tr("Folders shared with ImageSorter");
       addBtn.disabled = !r.path;
       list.innerHTML = "";
       if (r.parent || r.path) {
@@ -61,8 +61,8 @@ async function fillServerCard(card, st) {
     const me = l.id === r.me;
     card.append(h("div", { class: "setting" },
       h("div", { class: "txt" }, h("strong", {}, l.name + (me ? " (this browser)" : "")),
-        h("span", {}, `Logged in ${new Date(l.created_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` +
-          (l.last_seen ? `, last used ${new Date(l.last_seen * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""))),
+        h("span", {}, `Logged in ${new Date(l.created_at * 1000).toLocaleDateString(UI.locale, { day: "numeric", month: "short", year: "numeric" })}` +
+          (l.last_seen ? `, last used ${new Date(l.last_seen * 1000).toLocaleDateString(UI.locale, { day: "numeric", month: "short" })}` : ""))),
       h("button", { type: "button", class: "btn small", onclick: async () => {
         if (me) return logOut();
         try { await api("DELETE", `/server/logins/${l.id}`); toast("Logged out."); } catch (e) { toast(e.message); }

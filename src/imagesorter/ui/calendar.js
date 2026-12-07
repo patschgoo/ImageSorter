@@ -8,7 +8,7 @@ const CAL = { open: false, tab: "days", month: null, year: null, pending: null, 
 const pad2 = (n) => String(n).padStart(2, "0");
 const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const dayDate = (s) => new Date(+s.slice(0, 4), +(s.slice(5, 7) || 1) - 1, +(s.slice(8, 10) || 1));
-const calDay = (s, opts = { day: "numeric", month: "short", year: "numeric" }) => dayDate(s).toLocaleDateString("en-GB", opts);
+const calDay = (s, opts = { day: "numeric", month: "short", year: "numeric" }) => dayDate(s).toLocaleDateString(UI.locale, opts);
 const DATE_FILTERS = ["from", "to", "md", "year"];
 
 function hasDateFilter() {
@@ -36,7 +36,7 @@ function dateLabel() {
   const a = f.from || f.to, b = f.to || f.from;
   if (a === b) {
     if (a.length === 4) return a;
-    if (a.length === 7) return dayDate(a).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    if (a.length === 7) return dayDate(a).toLocaleDateString(UI.locale, { month: "long", year: "numeric" });
     return calDay(a);
   }
   if (a.length === 10 && b.length === 10 && a.slice(0, 7) === b.slice(0, 7)) return `${+a.slice(8)}–${calDay(b)}`;
@@ -173,7 +173,7 @@ async function calendarDays(body) {
     h("div", { class: "cal-head" },
       h("button", { type: "button", class: "btn small icon", "aria-label": "Month before", onclick: () => move(-1) }, icon("left")),
       h("div", { class: "cal-title" },
-        h("button", { type: "button", class: "link strong", title: "The whole month", onclick: () => setDates({ from: ym, to: ym }) }, first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })),
+        h("button", { type: "button", class: "link strong", title: "The whole month", onclick: () => setDates({ from: ym, to: ym }) }, first.toLocaleDateString(UI.locale, { month: "long", year: "numeric" })),
         h("span", { class: "sub" }, total ? `${countText(total, videos)} on ${plural(days.length, "day")}` : "Nothing this month")),
       h("button", { type: "button", class: "btn small icon", "aria-label": "Month after", onclick: () => move(1) }, icon("right"))),
     grid,
@@ -308,7 +308,7 @@ async function renderDateHead() {
       const keys = [...new Set(r.months.map((m) => m[0].slice(0, unit)))].sort();
       prev = keys.filter((k) => k < a).pop() || null;
       next = keys.find((k) => k > a) || null;
-      label = (x) => (unit === 7 ? dayDate(x).toLocaleDateString("en-GB", { month: "short", year: "numeric" }) : x);
+      label = (x) => (unit === 7 ? dayDate(x).toLocaleDateString(UI.locale, { month: "short", year: "numeric" }) : x);
     }
     nav = h("div", { class: "tools" },
       h("button", { type: "button", class: "btn small", disabled: !prev, title: "The day before with pictures", onclick: () => setDates({ from: prev, to: prev }) }, icon("left"), prev ? label(prev) : "Earlier"),

@@ -21,9 +21,9 @@ function h(tag, attrs = {}, ...kids) {
     if (v === null || v === undefined || v === false) continue;
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "class") el.className = v;
-    else el.setAttribute(k, v === true ? "" : v);
+    else el.setAttribute(k, v === true ? "" : (k === "aria-label" || k === "placeholder" || k === "title") ? tr(String(v)) : v);
   }
-  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(typeof kid === "string" ? tr(kid) : kid);
   return el;
 }
 // On a NAS this page is /m of ImageSorter itself and the browser's login (a cookie) stands in for pairing.
@@ -47,7 +47,7 @@ async function api(path, opts = {}) {
 let toastTimer;
 function toast(msg, ms = 3500) {
   const t = $("toast");
-  t.textContent = msg; t.hidden = false;
+  t.textContent = tr(msg); t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
@@ -67,9 +67,9 @@ function monthOf(it) { return undated(it) ? "none" : it.taken.slice(0, 7); }
 function monthLabel(key) {
   if (key === "none") return "No date";
   const [y, m] = key.split("-");
-  return new Date(+y, +m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  return new Date(+y, +m - 1, 1).toLocaleDateString(UI.locale, { month: "long", year: "numeric" });
 }
-function plural(n, word) { return `${n.toLocaleString("en-GB")} ${word}${n === 1 ? "" : "s"}`; }
+function plural(n, word, many) { return `${n.toLocaleString(UI.locale)} ${nounFor(n, word, many)}`; }
 
 // -- pairing ---------------------------------------------------------------------------------
 function phoneName() {
@@ -106,7 +106,7 @@ function showPair(error = "") {
   closeViewer(true);
   $("app").hidden = true;
   $("pair").hidden = false;
-  $("pair-error").textContent = error;
+  $("pair-error").textContent = tr(error);
 }
 
 $("pair-form").addEventListener("submit", (e) => {
@@ -144,7 +144,7 @@ async function loadMore() {
   if (state.loading || state.done) return;
   state.loading = true;
   const gen = state.gen;
-  $("more").textContent = "Loading…";
+  $("more").textContent = tr("Loading…");
   let r;
   try {
     r = await api(query(state.offset));
@@ -162,7 +162,7 @@ async function loadMore() {
   state.done = r.items.length < PAGE || state.offset >= r.total;
   renderCount(r);
   renderTiles(r.items, start);
-  $("more").textContent = state.done ? (state.items.length > 12 ? "That is all." : "") : "";
+  $("more").textContent = state.done ? (state.items.length > 12 ? tr("That is all.") : "") : "";
   if (!state.items.length) renderEmpty();
   else if (!state.done && $("more").getBoundingClientRect().top < innerHeight + 600) loadMore();
 }
@@ -172,7 +172,7 @@ function renderCount(r) {
   const c = $("count");
   c.innerHTML = "";
   if (r.mode === "ranked") c.append(h("strong", {}, plural(r.total, "match")), r.weak ? " · nothing very close, these come nearest" : " · best first");
-  else c.append(h("strong", {}, plural(r.total, what)), state.q || state.person || state.place || state.country || state.area || state.dates ? "" : " · newest first");
+  else c.append(h("strong", {}, plural(r.total, what)), state.q || state.person || state.place || state.country || state.area || state.dates ? "" : tr(" · newest first"));
 }
 
 function renderEmpty() {
@@ -193,7 +193,7 @@ function renderTiles(items, start) {
     }
     const d = undated(it) ? null : parseLocal(it.taken);
     const label = [it.kind === "video" ? "Video" : "Photo",
-      d ? d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : null,
+      d ? d.toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" }) : null,
       it.said ? `says “${it.said}”` : null].filter(Boolean).join(", ");
     g.append(h("button", { type: "button", class: `tile${it.online ? "" : " off"}`, "aria-label": label,
       onclick: () => openViewer(start + i) },
@@ -221,7 +221,7 @@ function renderScope() {
 const cal = { month: null, months: [], undated: 0, gen: 0 };
 const pad2 = (n) => String(n).padStart(2, "0");
 const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-const dayLabel = (iso, opts) => new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) || 1).toLocaleDateString("en-GB", opts);
+const dayLabel = (iso, opts) => new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) || 1).toLocaleDateString(UI.locale, opts);
 
 function datesLabel(d) {
   if (d.year === "unknown") return "No date";
@@ -288,7 +288,7 @@ function drawCalendar(days) {
   const quick = h("div", { class: "cal-quick" },
     h("button", { type: "button", class: "pill", onclick: () => pickDates(null) }, "All dates"),
     h("button", { type: "button", class: "pill", onclick: () => pickDates({ md: isoDay(new Date()).slice(5) }) }, "This day in other years"),
-    cal.undated ? h("button", { type: "button", class: "pill", onclick: () => pickDates({ year: "unknown" }) }, `No date (${cal.undated.toLocaleString("en-GB")})`) : null);
+    cal.undated ? h("button", { type: "button", class: "pill", onclick: () => pickDates({ year: "unknown" }) }, `No date (${cal.undated.toLocaleString(UI.locale)})`) : null);
   if (!days) {
     sheet.replaceChildren(h("div", { class: "sheet-head" }, h("strong", {}, "Dates"), close), h("p", { class: "sub" }, "No photos or videos with a date."), quick);
     return;
@@ -323,7 +323,7 @@ function drawCalendar(days) {
   }
   const strip = h("div", { class: "cal-years", role: "group", "aria-label": "Years" },
     years.map((y) => h("button", { type: "button", class: "pill", "aria-pressed": String(y.y === ym.slice(0, 4)), onclick: () => go(y.newest) },
-      h("strong", {}, y.y), " ", h("span", { class: "sub" }, y.n.toLocaleString("en-GB")))));
+      h("strong", {}, y.y), " ", h("span", { class: "sub" }, y.n.toLocaleString(UI.locale)))));
   sheet.replaceChildren(
     h("div", { class: "sheet-head" }, h("strong", {}, "Dates"), close),
     strip,
@@ -387,7 +387,7 @@ async function askQuestion() {
   const wait = h("p", { class: "sub" }, "Thinking on your PC…");
   box.append(h("strong", {}, question), wait);
   const started = Date.now();
-  const tick = setInterval(() => { wait.textContent = `Thinking on your PC… ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+  const tick = setInterval(() => { wait.textContent = tr(`Thinking on your PC… ${Math.round((Date.now() - started) / 1000)} s`); }, 1000);
   let r;
   try {
     r = await api("/api/ask", { method: "POST", body: { question } });
@@ -474,16 +474,16 @@ async function renderPlaces(cached = false) {
     if (!hit && !towns.length) continue;
     list.append(h("button", { type: "button", class: "row country",
       onclick: () => { state.country = { cc: c.cc, name: c.name }; state.place = state.person = state.area = state.album = null; show("library"); reload(); } },
-      h("span", { class: "grow" }, c.name), h("span", { class: "n" }, c.count.toLocaleString("en-GB"))));
+      h("span", { class: "grow" }, c.name), h("span", { class: "n" }, c.count.toLocaleString(UI.locale))));
     for (const t of (nameFilter() ? towns : c.towns.slice(0, 12))) {
       list.append(h("button", { type: "button", class: "row town",
         onclick: () => { state.place = { id: t.id, name: t.name }; state.country = state.person = state.area = state.album = null; show("library"); reload(); } },
         h("span", { class: "grow" }, t.name, t.region ? h("small", {}, " · " + t.region) : null),
-        h("span", { class: "n" }, t.count.toLocaleString("en-GB"))));
+        h("span", { class: "n" }, t.count.toLocaleString(UI.locale))));
     }
   }
   if (!list.children.length) { noneFound(v); return; }
-  v.append(h("h2", {}, nameFilter() ? `Places for “${$("q").value.trim()}”` : plural(r.with_gps, "item") + " with a place"), list);
+  v.append(h("h2", {}, nameFilter() ? `Places for “${$("q").value.trim()}”` : plural(r.with_gps, "item") + tr(" with a place")), list);
 }
 
 // -- the map: Natural Earth outlines (ui/world.json, no map service) with your photos in groups ------------
@@ -708,11 +708,11 @@ async function renderAlbums(cached = false) {
   const list = h("div", { class: "list" });
   if (matches("Favourites")) {
     list.append(h("button", { type: "button", class: "row country", onclick: () => pick({ fav: true, name: "Favourites" }) },
-      h("span", { class: "grow" }, "★ Favourites"), h("span", { class: "n" }, r.favorites.toLocaleString("en-GB"))));
+      h("span", { class: "grow" }, "★ Favourites"), h("span", { class: "n" }, r.favorites.toLocaleString(UI.locale))));
   }
   for (const a of r.albums.filter((x) => matches(x.name))) {
     list.append(h("button", { type: "button", class: "row town", onclick: () => pick({ id: a.id, name: a.name }) },
-      h("span", { class: "grow" }, a.name), h("span", { class: "n" }, a.count.toLocaleString("en-GB"))));
+      h("span", { class: "grow" }, a.name), h("span", { class: "n" }, a.count.toLocaleString(UI.locale))));
   }
   if (!list.children.length) { noneFound(v); return; }
   v.append(h("h2", {}, "Albums"), list,
@@ -729,7 +729,7 @@ function show(view, cached = false) {
   if (view !== was) {
     // Leaving the library keeps its search; the box starts empty to find a name. Coming back puts the search back.
     $("q").value = view === "library" ? state.q : "";
-    $("q").placeholder = PLACEHOLDER[view] || libraryPlaceholder();
+    $("q").placeholder = tr(PLACEHOLDER[view] || libraryPlaceholder());
     $("ask-btn").hidden = view !== "library" || !(state.me && state.me.ask);
   }
   for (const b of document.querySelectorAll(".tabs button")) {
@@ -807,8 +807,8 @@ async function fillViewer() {
   const dated = date && d.time_source && d.time_source !== "mtime";
   info.append(h("div", { class: "when" }, dated
     ? (d.time_source === "nearby" ? "About " : "") +
-      date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
-      (d.time_source === "filename_date" ? "" : ", " + date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))
+      date.toLocaleDateString(UI.locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
+      (d.time_source === "filename_date" ? "" : ", " + date.toLocaleTimeString(UI.locale, { hour: "2-digit", minute: "2-digit" }))
     : "No date"));
   if (d.place && d.place.cc) {
     const p = d.place;
@@ -881,7 +881,7 @@ async function openAlbumPick() {
   for (const a of r.albums) {
     const row = h("button", { type: "button", class: "row", role: "checkbox", "aria-checked": String(inAlbum.has(a.id)) },
       h("span", { class: "tick", "aria-hidden": "true" }, inAlbum.has(a.id) ? "✓" : ""),
-      h("span", { class: "grow" }, a.name), h("span", { class: "n" }, a.count.toLocaleString("en-GB")));
+      h("span", { class: "grow" }, a.name), h("span", { class: "n" }, a.count.toLocaleString(UI.locale)));
     row.addEventListener("click", async () => {
       const had = inAlbum.has(a.id);
       try {
@@ -946,7 +946,7 @@ async function start() {
     if (state.key) toast(e.message);
     return;
   }
-  $("q").placeholder = PLACEHOLDER[state.view] || libraryPlaceholder();
+  $("q").placeholder = tr(PLACEHOLDER[state.view] || libraryPlaceholder());
   $("ask-btn").hidden = state.view !== "library" || !state.me.ask;
   reload();
   moveToHttps();

@@ -84,7 +84,7 @@ async function fillPhoneCard(card) {
       const left = h("span", { class: "sub" });
       const tick = () => {
         const s = Math.max(0, Math.round(r.expires - Date.now() / 1000));
-        left.textContent = s ? `The code works once, for ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} more.` : "The code has expired.";
+        left.textContent = tr(s ? `The code works once, for ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} more.` : "The code has expired.");
         if (s && card.isConnected) phoneTimer = setTimeout(tick, 1000);
         else if (card.isConnected) fillPhoneCard(card);
       };
@@ -159,7 +159,7 @@ async function fillPhoneCard(card) {
 }
 
 function fmtDay(ts) {
-  return new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(ts * 1000).toLocaleDateString(UI.locale, { day: "numeric", month: "short", year: "numeric" });
 }
 function fmtAgo(ts) {
   const s = Date.now() / 1000 - ts;

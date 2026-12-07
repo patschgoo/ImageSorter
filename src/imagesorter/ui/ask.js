@@ -26,7 +26,7 @@ async function askQuestion() {
   const started = Date.now();
   const wait = h("span", { class: "sub" }, "Thinking on this PC…");
   box.append(h("div", { class: "answer-head" }, icon("spark"), h("strong", {}, question)), wait);
-  const tick = setInterval(() => { wait.textContent = `Thinking on this PC… ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+  const tick = setInterval(() => { wait.textContent = tr(`Thinking on this PC… ${Math.round((Date.now() - started) / 1000)} s`); }, 1000);
   let r;
   try {
     r = await api("POST", "/ask", { question });
@@ -74,7 +74,7 @@ function showAnswer(question, r) {
   appendItems(r.items, 0);
   S.items.push(...r.items);
   grid.querySelectorAll(".tile").forEach((t, i) => { if (i < 9) t.append(h("span", { class: "ref-num" }, String(i + 1))); });
-  $("#result-line").textContent = r.items.length ? `${plural(r.total, "result")} for the question` : "";
+  $("#result-line").textContent = r.items.length ? tr(`${plural(r.total, "result")} for the question`) : "";
   renderLibraryEmpty();
 }
 

@@ -217,8 +217,11 @@ def test_claude_desktop_on_a_pc_searches_the_library_on_the_nas(nas_server, tmp_
     assert mcp.main(["--nas", url, "--data-dir", str(tmp_path / "pc-data")]) == 2      # no key
 
 
-def test_a_pc_connects_claude_desktop_to_the_nas(nas_server, server, tmp_path):  # noqa: F811
+def test_a_pc_connects_claude_desktop_to_the_nas(nas_server, server, tmp_path, monkeypatch):  # noqa: F811
     from imagesorter import claude
+
+    for var in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"):    # not the real Claude Desktop
+        monkeypatch.setenv(var, str(tmp_path / "home" / var.lower()))
 
     from test_app import call
 

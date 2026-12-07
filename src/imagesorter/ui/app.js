@@ -25,11 +25,11 @@ function h(tag, attrs = {}, ...children) {
     if (v === null || v === undefined || v === false) continue;
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k === "html") el.innerHTML = v;
-    else el.setAttribute(k, v === true ? "" : String(v));
+    else el.setAttribute(k, v === true ? "" : (k === "title" || k === "aria-label" || k === "placeholder") ? tr(String(v)) : String(v));
   }
   for (const c of children.flat()) {
     if (c === null || c === undefined || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    el.append(c instanceof Node ? c : document.createTextNode(typeof c === "string" ? tr(c) : String(c)));
   }
   return el;
 }
@@ -88,9 +88,9 @@ const thumbUrl = (id) => withToken(`/thumb/${id}`);
 const frameUrl = (id, t) => withToken(`/frame/${id}?at=${t}`);  // "t" is the token
 const tileImageUrl = (it) => (it.kind === "video" && it.at > 0 ? frameUrl(it.id, it.at) : thumbUrl(it.id));
 
-const nf = new Intl.NumberFormat("en-GB");
+const nf = new Intl.NumberFormat(UI.locale);
 const fmtNum = (n) => nf.format(n || 0);
-const plural = (n, word, many) => `${fmtNum(n)} ${n === 1 ? word : many || word + "s"}`;
+const plural = (n, word, many) => `${fmtNum(n)} ${nounFor(n, word, many)}`;
 
 function parseLocal(iso) {
   if (!iso) return null;
@@ -104,7 +104,7 @@ function fmtDuration(s) {
   return hh ? `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${mm}:${String(ss).padStart(2, "0")}`;
 }
 function fmtSize(b) {
-  return b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
+  return b >= 1e9 ? `${fmtDec(b / 1e9, 1)} GB` : `${Math.round(b / 1e6)} MB`;
 }
 // "about 3 min", for times left and download estimates.
 function fmtWait(sec) {
@@ -113,23 +113,27 @@ function fmtWait(sec) {
   if (sec < 90) return "about 1 min";
   if (sec < 3600) return `about ${Math.round(sec / 60)} min`;
   const hrs = sec / 3600;
-  return `about ${hrs < 10 ? hrs.toFixed(1).replace(/\.0$/, "") : Math.round(hrs)} h`;
+  return `about ${hrs < 10 ? fmtDec(hrs, 1).replace(/[.,]0$/, "") : Math.round(hrs)} h`;
 }
 // Progress of a model download: "42% · 210 MB of 504 MB · 6.1 MB/s · about 1 min left".
 function dlText(dl) {
   const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
   const parts = [`${pct}%`, `${fmtSize(dl.done)} of ${fmtSize(dl.total)}`];
-  if (dl.rate) parts.push(`${(dl.rate / 1e6).toFixed(dl.rate < 1e7 ? 1 : 0)} MB/s`);
+  if (dl.rate) parts.push(`${fmtDec(dl.rate / 1e6, dl.rate < 1e7 ? 1 : 0)} MB/s`);
   if (dl.eta_s != null && dl.rate) parts.push(`${fmtWait(dl.eta_s)} left`);
   return parts.join(" · ");
 }
 
+// 1.5 in English, 1,5 in German.
+function fmtDec(x, digits) {
+  return x.toLocaleString(UI.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+}
 function fmtBytes(b) {
   if (!b) return "";
   const u = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
   while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
-  return `${b.toFixed(b < 10 && i ? 1 : 0)} ${u[i]}`;
+  return `${b.toLocaleString(UI.locale, { maximumFractionDigits: b < 10 && i ? 1 : 0, minimumFractionDigits: b < 10 && i ? 1 : 0 })} ${u[i]}`;
 }
 function timeAgo(ts) {
   if (!ts) return "never";
@@ -137,7 +141,7 @@ function timeAgo(ts) {
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(ts * 1000).toLocaleDateString(UI.locale, { day: "numeric", month: "short", year: "numeric" });
 }
 
 const SOURCES = {
@@ -184,7 +188,7 @@ const TIME_NOTES = {
 
 function toast(msg, ms = 3500) {
   const t = $("#toast");
-  t.textContent = msg;
+  t.textContent = tr(msg);
   t.hidden = false;
   clearTimeout(toast._t);
   toast._t = setTimeout(() => (t.hidden = true), ms);
@@ -270,19 +274,19 @@ function monthKey(it) { return undated(it) ? "none" : it.taken.slice(0, 7); }
 function monthLabel(key) {
   if (key === "none") return "No date";
   const [y, m] = key.split("-");
-  return new Date(+y, +m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  return new Date(+y, +m - 1, 1).toLocaleDateString(UI.locale, { month: "long", year: "numeric" });
 }
 
 function tileLabel(it) {
   const d = undated(it) ? null : parseLocal(it.taken);
   const parts = [it.kind === "video" ? "Video" : "Photo"];
-  if (d) parts.push(d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }));
+  if (d) parts.push(d.toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" }));
   if (it.source && it.source !== "camera") parts.push(sourceLabel(it.source));
   if (it.made && it.made !== "camera" && MADE[it.made]) parts.push(MADE[it.made].one);
   if (!it.online) parts.push("drive not connected");
   if (it.said) parts.push(`says “${it.said}”`);
   else if (it.seen) parts.push(it.seen);
-  return parts.join(", ");
+  return parts.map(tr).join(", ");
 }
 
 function quoteBox(it, label) {
@@ -366,7 +370,7 @@ function setBusy(on, label) {
   // Only show it when it takes a moment (the first search loads the model).
   busyTimer = setTimeout(() => {
     grid.classList.add("busy");
-    $("#result-line").textContent = label;
+    $("#result-line").textContent = tr(label);
   }, 250);
 }
 
@@ -672,10 +676,10 @@ function renderPanel(panel, it, d) {
   const date = parseLocal(d.taken_local);
   const dayOnly = d.time_source === "filename_date";
   const fileOnly = d.time_source === "mtime";
-  const longDate = (x) => x.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const longDate = (x) => x.toLocaleDateString(UI.locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const when = date && !fileOnly
     ? (d.time_source === "nearby" ? "About " : "") + longDate(date) +
-      (dayOnly ? "" : ", " + date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))
+      (dayOnly ? "" : ", " + date.toLocaleTimeString(UI.locale, { hour: "2-digit", minute: "2-digit" }))
     : "No date";
   const how = fileOnly && date ? `File date only: ${longDate(date)} (may be when it was copied)`
     : d.time_source === "nearby" && d.date_guess ? `Worked out from ${d.date_guess.before} and ${d.date_guess.after}, taken just before and after it`
@@ -690,7 +694,7 @@ function renderPanel(panel, it, d) {
 
   const rows = [];
   const add = (k, v) => { if (v) rows.push(h("dt", {}, k), h("dd", {}, v)); };
-  add("Type", (d.kind === "video" ? "Video" : "Photo") + (d.mime ? ` · ${d.mime.split("/")[1].toUpperCase()}` : ""));
+  add("Type", tr(d.kind === "video" ? "Video" : "Photo") + (d.mime ? ` · ${d.mime.split("/")[1].toUpperCase()}` : ""));
   add("Size", [d.width && d.height ? `${d.width} × ${d.height}` : "", fmtBytes(d.size)].filter(Boolean).join(" · "));
   if (d.kind === "video") add("Length", fmtDuration(d.duration));
   add("Sound", audioRow(d));
@@ -703,7 +707,7 @@ function renderPanel(panel, it, d) {
       if (await pickKind([it.id], d.made?.how === "hand")) openViewer(S.viewer);
     } }, m ? "Change…" : "Set…");
     add("Kind", h("span", {}, m ? (guessed ? `Probably: ${MADE[m.origin].one.toLowerCase()}` : MADE[m.origin].one) : d.made?.how === "hand" ? "None of these (set by you)" : "Not known",
-      m?.how === "hand" ? h("span", { class: "sub why" }, " · Set by you") : m?.why ? h("span", { class: "sub why" }, ` · ${m.why}`) : null,
+      m?.how === "hand" ? h("span", { class: "sub why" }, " · Set by you") : m?.why ? h("span", { class: "sub why" }, ` · ${tr(m.why)}`) : null,
       " ", change));
   }
   if (d.place && d.place.cc) {
@@ -889,6 +893,26 @@ async function installExiftool() {
   try { await api("POST", "/setup/exiftool"); pollSoon(); } catch (e) { toast(e.message, 6000); }
 }
 
+// Theme and language: on this PC (or this NAS), and on the phones paired with it.
+function renderAppearanceCard(s) {
+  const choice = (key, label, text, options, after) => {
+    const sel = h("select", { "aria-label": label },
+      ...options.map(([v, t]) => h("option", { value: v, ...((s[key] || options[0][0]) === v ? { selected: true } : {}) }, t)));
+    sel.addEventListener("change", async () => {
+      try { await api("POST", "/settings", { key, value: sel.value }); s[key] = sel.value; after(sel.value); } catch (e) { toast(e.message); }
+    });
+    return h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, label), h("span", {}, text)), sel);
+  };
+  return h("div", { class: "card" }, h("h2", {}, "Appearance"),
+    choice("theme", "Theme", "Light or dark, or like Windows. The phone page follows this too.",
+      [["system", "Like Windows"], ["light", "Light"], ["dark", "Dark"]], (v) => applyTheme(v)),
+    choice("language", "Language", "Of ImageSorter’s texts, here and on the phone page. Automatic follows Windows and the phone.",
+      [["auto", "Automatic"], ["en", "English"], ["de", "Deutsch"]], () => {
+        toast("Saved. Reloading…");
+        setTimeout(() => location.reload(), 600);
+      }));
+}
+
 async function renderSettings() {
   const view = $("#view-settings");
   let s;
@@ -909,6 +933,7 @@ async function renderSettings() {
     toggle("skip_cloud_only", "Skip cloud-only files", "OneDrive and Dropbox files that are not downloaded are skipped, so nothing is downloaded by accident."),
     st.server ? null : toggle("check_hourly", "Look for new files every hour", "While ImageSorter is open (or in the tray), your folders are checked for new and changed files once an hour. They are also checked at every start.")));
   if (!st.server) view.append(renderStartCard(s));
+  view.append(renderAppearanceCard(s));
   view.append(renderSearchSettings(st, toggle));
   view.append(renderPeopleSettings(st));
   view.append(renderAudioSettings(st));
@@ -953,7 +978,7 @@ function renderAboutCard(st, s) {
   const btn = h("button", { type: "button", class: "btn small" }, "Check for updates");
   btn.addEventListener("click", async () => {
     btn.disabled = true;
-    btn.textContent = "Checking…";
+    btn.textContent = tr("Checking…");
     result.innerHTML = "";
     try {
       const u = await api("GET", "/update");
@@ -978,7 +1003,7 @@ function renderAboutCard(st, s) {
       result.append(h("p", { class: "warn" }, e.message));
     } finally {
       btn.disabled = false;
-      btn.textContent = "Check for updates";
+      btn.textContent = tr("Check for updates");
     }
   });
   return h("div", { class: "card" }, h("h2", {}, "About"),
@@ -1143,7 +1168,7 @@ function renderBanner(st) {
     const list = h("ul", { hidden: true }, problems.slice(0, 12).map((p) => h("li", {}, p)));
     box.append(h("div", { class: "banner info" },
       h("span", { class: "grow" }, `${plural(problems.length, "note")} from the last check.`, " ",
-        h("button", { type: "button", class: "link", onclick: (e) => { list.hidden = !list.hidden; e.target.textContent = list.hidden ? "Show" : "Hide"; } }, "Show"), list),
+        h("button", { type: "button", class: "link", onclick: (e) => { list.hidden = !list.hidden; e.target.textContent = tr(list.hidden ? "Show" : "Hide"); } }, "Show"), list),
       h("button", { type: "button", class: "btn small", onclick: () => { sessionStorage.setItem("hideProblems", String(st.indexer.finished_at)); renderBanner(st); } }, "Dismiss")));
   }
 }
@@ -1171,9 +1196,9 @@ function onState(st) {
   renderBanner(st);
   if (typeof askAvailable === "function") askAvailable();
   const smart = !!st.search?.ready;
-  $("#q").placeholder = smart
+  $("#q").placeholder = tr(smart
     ? "Describe what you’re looking for: dog in the snow, receipt, sunset at the beach…"
-    : "Search file names, text in pictures, cameras, apps, dates…";
+    : "Search file names, text in pictures, cameras, apps, dates…");
   if (prev && prev.search?.ready !== smart && S.filters.q) loadMore(true);
   if (prev && S.view === "settings" && (prev.search?.download.running !== st.search?.download.running ||
       (st.search?.download.running && Date.now() - (S.lastSettings || 0) > 1500))) {

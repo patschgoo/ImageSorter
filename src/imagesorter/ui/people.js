@@ -174,7 +174,7 @@ async function renderPeople() {
 // ---------------------------------------------------------------------------
 const shortWhen = (iso) => {
   const d = parseLocal(iso);
-  return d ? d.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  return d ? d.toLocaleString(UI.locale, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
 };
 
 // Why the viewer shows this place: its own GPS, or how it was worked out.
@@ -606,8 +606,10 @@ function drawMap() {
   if (!W || !H) return;
   if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
   const g = c.getContext("2d");
+  const css = getComputedStyle(document.documentElement);
+  const col = (n) => css.getPropertyValue(n).trim();
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = "#0B1218";
+  g.fillStyle = col("--map-sea");
   g.fillRect(0, 0, W, H);
   const { scale, ox, oy } = m;
   // Land, drawn once per horizontal copy that is on screen.
@@ -624,13 +626,13 @@ function drawMap() {
     }
   };
   path(WORLD.land, true);
-  g.fillStyle = "#1C2027";
+  g.fillStyle = col("--map-land");
   g.fill("evenodd");
-  g.strokeStyle = "#2C323D";
+  g.strokeStyle = col("--map-coast");
   g.lineWidth = 1;
   g.stroke();
   path(WORLD.borders, false);
-  g.strokeStyle = "#3A414E";
+  g.strokeStyle = col("--map-border");
   g.setLineDash([3, 3]);
   g.stroke();
   g.setLineDash([]);
@@ -653,7 +655,7 @@ function drawMap() {
     const s = cl.size, x = cl.sx - s / 2, y = cl.sy - s / 2;
     g.save();
     g.shadowColor = "rgba(0,0,0,.5)"; g.shadowBlur = 8; g.shadowOffsetY = 2;
-    g.fillStyle = "#F3F4F7";
+    g.fillStyle = col("--map-frame");
     roundRect(g, x - 2, y - 2, s + 4, s + 4, 9);
     g.fill();
     g.restore();
@@ -666,7 +668,7 @@ function drawMap() {
       const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
       g.drawImage(img, cl.sx - iw / 2, cl.sy - ih / 2, iw, ih);
     } else {
-      g.fillStyle = "#2A2F39";
+      g.fillStyle = col("--map-empty");
       g.fillRect(x, y, s, s);
     }
     g.restore();
@@ -674,10 +676,10 @@ function drawMap() {
       const label = cl.count > 999 ? `${Math.round(cl.count / 100) / 10}k` : String(cl.count);
       g.font = "600 12px Segoe UI, system-ui, sans-serif";
       const tw = g.measureText(label).width + 12;
-      g.fillStyle = "#F5A524";
+      g.fillStyle = col("--accent");
       roundRect(g, x + s - tw + 6, y - 8, tw, 20, 10);
       g.fill();
-      g.fillStyle = "#1A1206";
+      g.fillStyle = col("--on-accent");
       g.textBaseline = "middle";
       g.fillText(label, x + s - tw + 12, y + 2);
     }

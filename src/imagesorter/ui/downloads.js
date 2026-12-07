@@ -78,7 +78,7 @@ async function fillDownloadsCard(card, st) {
   }
   card.append(table);
   card.append(h("p", { class: "sub" }, bps
-    ? `Times are estimated from your last download (${(bps / 1e6).toFixed(1)} MB/s). `
+    ? `Times are estimated from your last download (${fmtDec(bps / 1e6, 1)} MB/s). `
     : "Times are estimated for a 50 Mbit/s connection; after the first download they use your own speed. ",
     "After a download, ImageSorter still goes through your library once; that takes much longer than the download, ",
     "from minutes for a few thousand photos to a day or more for a very large library without a graphics card. ",

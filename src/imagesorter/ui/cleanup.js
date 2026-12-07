@@ -32,7 +32,7 @@ async function renderCleanup(more = false) {
   const tabs = CLEANUP_KINDS.filter(([key]) => key !== "bin" || r.counts.bin || cleanupKind === "bin");
   view.append(h("div", { class: "segmented cleanup-tabs", role: "tablist" }, tabs.map(([key, title]) =>
     h("button", { type: "button", role: "tab", "aria-selected": String(key === cleanupKind), "aria-pressed": String(key === cleanupKind),
-      onclick: () => { cleanupKind = key; cleanupDrive = ""; renderCleanup(); } }, `${title} (${fmtNum(r.counts[key])})`))));
+      onclick: () => { cleanupKind = key; cleanupDrive = ""; renderCleanup(); } }, `${tr(title)} (${fmtNum(r.counts[key])})`))));
   const about = CLEANUP_KINDS.find((k) => k[0] === cleanupKind)[2];
   view.append(h("p", { class: "sub cleanup-about" }, about));
   if (cleanupKind === "old") { renderOld(view, r.groups); return; }
@@ -90,10 +90,10 @@ function renderOld(view, groups) {
     return;
   }
   for (const g of groups) {
-    const before = new Date(g.before + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const before = new Date(g.before + "T00:00:00").toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" });
     view.append(h("div", { class: "card cleanup-group" },
       h("div", { class: "group-head" },
-        h("div", { class: "txt" }, h("strong", {}, `${g.title}: ${fmtNum(g.count)}`),
+        h("div", { class: "txt" }, h("strong", {}, `${tr(g.title)}: ${fmtNum(g.count)}`),
           h("span", { class: "sub" }, `From before ${before} · ${fmtBytes(g.bytes)}`)),
         h("span", { class: "grow" }),
         h("button", { type: "button", class: "btn small", onclick: () => openScope(null, { made: g.made, from: "", to: dayBefore(g.before) }) },
@@ -101,7 +101,7 @@ function renderOld(view, groups) {
         S.state?.can_trash ? h("button", { type: "button", class: "btn small", onclick: async () => {
           let ids;
           try { ids = (await api("GET", `/cleanup/old-ids?made=${g.made}`)).ids; } catch (e) { toast(e.message); return; }
-          if (await moveToBin({ ids, what: `all ${fmtNum(ids.length)} ${g.title.toLowerCase()}` })) renderCleanup();
+          if (await moveToBin({ ids, what: `all ${fmtNum(ids.length)} ${tr(g.title).toLowerCase()}` })) renderCleanup();
         } }, icon("bin"), `All ${fmtNum(g.count)} to the Recycle Bin…`) : null),
       h("div", { class: "cleanup-row strip" }, g.items.map((it) =>
         h("button", { type: "button", class: "tile", "aria-label": tileLabel(it), onclick: () => openScope(null, { made: g.made, from: "", to: dayBefore(g.before) }) },
@@ -153,7 +153,7 @@ async function renderDriveBin(view) {
       h("div", { class: "files" }, items.map((it) => h("div", { class: "file" },
         it.tile?.thumb ? h("img", { class: "copy-thumb", src: thumbUrl(it.tile.id), alt: "" }) : h("span", { class: "copy-thumb ph" }, icon("photo")),
         h("div", { class: "txt" }, h("span", { class: "mono" }, it.was),
-          h("span", { class: "sub" }, `Put away ${new Date(it.moved_at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · ${fmtBytes(it.size)}`)),
+          h("span", { class: "sub" }, `Put away ${new Date(it.moved_at * 1000).toLocaleDateString(UI.locale, { day: "numeric", month: "short", year: "numeric" })} · ${fmtBytes(it.size)}`)),
         it.online ? h("button", { type: "button", class: "btn small", onclick: () => act("restore", [it.id], "put back") }, icon("undo"), "Put back") : null,
         it.online ? h("button", { type: "button", class: "btn small", onclick: () => forGood([it.id], "this file", it.size) }, "Delete for good…") : null)))));
   }
@@ -169,7 +169,7 @@ function groupCard(g) {
     big.append(h("img", { src: url, alt: "", onerror: (e) => { e.target.src = thumbUrl(it.id); } }),
       h("div", { class: "compare-info" },
         h("strong", {}, it.id === g.best ? "Suggested: keep this one" : "Another one of these"),
-        h("span", {}, [it.w && it.h ? `${it.w} × ${it.h}` : "", it.taken && !undated(it) ? parseLocal(it.taken)?.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "medium" }) : ""].filter(Boolean).join(" · ")),
+        h("span", {}, [it.w && it.h ? `${it.w} × ${it.h}` : "", it.taken && !undated(it) ? parseLocal(it.taken)?.toLocaleString(UI.locale, { dateStyle: "medium", timeStyle: "medium" }) : ""].filter(Boolean).join(" · ")),
         h("div", { class: "row" },
           it.online && !isServer() ? h("button", { type: "button", class: "btn small", onclick: () => mediaAction(it.id, "reveal") }, icon("folder"), "Show in folder") : null,
           it.online && !isServer() ? h("button", { type: "button", class: "btn small", onclick: () => mediaAction(it.id, "open") }, icon("open"), "Open") : null,
@@ -184,7 +184,7 @@ function groupCard(g) {
   }
   const card = h("div", { class: "card cleanup-group" },
     h("div", { class: "group-head" },
-      h("strong", {}, `${plural(g.items.length, "photo")}${g.items[0]?.taken && !undated(g.items[0]) ? " · " + parseLocal(g.items[0].taken)?.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : ""}`),
+      h("strong", {}, `${plural(g.items.length, "photo")}${g.items[0]?.taken && !undated(g.items[0]) ? " · " + parseLocal(g.items[0].taken)?.toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" }) : ""}`),
       h("span", { class: "grow" }),
       h("button", { type: "button", class: "btn small", onclick: async () => {
         try { await api("POST", "/favorite", { ids: [g.best], on: true }); toast("The best one is in Favourites now."); } catch (e) { toast(e.message); }

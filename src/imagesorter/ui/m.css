@@ -17,9 +17,44 @@
   --map-land: #1C2027;
   --map-coast: #2C323D;
   --map-border: #3A414E;
+  --edge: #343A46;
+  --edge2: #4A5160;
+  --dim: #5A606B;
+  --top-bg: rgba(14, 16, 19, .94);
+  --tabs-bg: rgba(18, 20, 25, .97);
+  --tool-bg: rgba(18, 20, 25, .85);
   --tab-h: 58px;
   color-scheme: dark;
 }
+/* Light: Settings → Appearance on the PC, or the phone's own setting with "Like Windows". The viewer stays dark. */
+:root[data-theme="light"] {
+  --bg: #F6F7F9;
+  --bar: #FFFFFF;
+  --line: #DDE1E7;
+  --card: #FFFFFF;
+  --raised: #FFFFFF;
+  --field: #FFFFFF;
+  --text: #1E2330;
+  --strong: #0D1119;
+  --muted: #535B6A;
+  --faint: #687082;
+  --accent: #B36B00;
+  --on-accent: #FFFFFF;
+  --bad: #C2331F;
+  --map-sea: #DCE7EF;
+  --map-land: #F7F7F4;
+  --map-coast: #B9C3CC;
+  --map-border: #C9CFD6;
+  --edge: #C5CAD3;
+  --edge2: #9AA1AD;
+  --dim: #A6ACB7;
+  --top-bg: rgba(246, 247, 249, .94);
+  --tabs-bg: rgba(255, 255, 255, .97);
+  --tool-bg: rgba(255, 255, 255, .9);
+  color-scheme: light;
+}
+:root[data-theme="light"] .viewer { --bg: #0E1013; --text: #E7E9EE; --strong: #F3F4F7; --muted: #A3ABB9; --faint: #8C94A3; --line: #22262E;
+  --raised: #1C2027; --card: #15181E; --field: #171A20; --edge: #343A46; --accent: #F5A524; --on-accent: #1A1206; color-scheme: dark; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
@@ -34,7 +69,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .sub { color: var(--muted); }
 .warn { color: var(--bad); min-height: 1.4em; }
 
-.btn { border: 1px solid #343A46; background: var(--raised); border-radius: 10px; padding: 10px 16px; min-height: 44px; }
+.btn { border: 1px solid var(--edge); background: var(--raised); border-radius: 10px; padding: 10px 16px; min-height: 44px; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .icon-btn { border: 0; background: none; padding: 10px; min-width: 44px; min-height: 44px; display: grid; place-items: center; color: var(--strong); }
 
@@ -43,11 +78,11 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .pair h1 { font-size: 22px; margin: 10px 0 18px; color: var(--strong); }
 .pair p { margin: 0 0 14px; }
 .pair form { display: flex; gap: 8px; margin-top: 6px; }
-.pair input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #343A46; background: var(--field);
+.pair input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--edge); background: var(--field);
   text-transform: uppercase; letter-spacing: .12em; font-size: 18px; text-align: center; }
 
 /* Top bar ------------------------------------------------------------------- */
-.top { position: sticky; top: 0; z-index: 5; background: rgba(14, 16, 19, .94); backdrop-filter: blur(10px);
+.top { position: sticky; top: 0; z-index: 5; background: var(--top-bg); backdrop-filter: blur(10px);
   padding: max(10px, env(safe-area-inset-top)) 12px 8px; border-bottom: 1px solid var(--line); }
 .search { display: flex; align-items: center; gap: 8px; background: var(--field); border: 1px solid var(--line);
   border-radius: 12px; padding: 0 12px; color: var(--faint); }
@@ -58,7 +93,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .segmented button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; color: var(--muted); min-height: 34px; }
 .segmented button[aria-pressed="true"] { background: var(--raised); color: var(--strong); }
 .scope { display: flex; gap: 6px; flex: none; }
-.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #343A46; background: var(--raised);
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--edge); background: var(--raised);
   border-radius: 999px; padding: 5px 6px 5px 12px; white-space: nowrap; min-height: 34px; }
 .chip button { border: 0; background: none; color: var(--muted); padding: 0 6px; font-size: 18px; line-height: 1; min-height: 28px; }
 
@@ -97,7 +132,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .row.town { padding-left: 28px; }
 
 /* Bottom tabs ----------------------------------------------------------------- */
-.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: rgba(18, 20, 25, .97);
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--tabs-bg);
   border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); backdrop-filter: blur(10px); }
 .tabs button { flex: 1; border: 0; background: none; color: var(--faint); height: var(--tab-h); display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 2px; font-size: 12px; }
@@ -127,11 +162,11 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .info .file { color: var(--faint); font-size: 12px; margin-top: 18px; word-break: break-all; }
 
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tab-h) + 16px + env(safe-area-inset-bottom));
-  z-index: 30; background: var(--raised); border: 1px solid #343A46; border-radius: 10px; padding: 10px 14px; max-width: 90vw; }
+  z-index: 30; background: var(--raised); border: 1px solid var(--edge); border-radius: 10px; padding: 10px 14px; max-width: 90vw; }
 
 /* Ask */
 .ask-btn { border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 6px 12px; margin-right: -6px; min-height: 34px; }
-.answer { margin: 10px 12px 4px; padding: 12px 14px; border-radius: 12px; background: var(--raised); border: 1px solid #343A46; }
+.answer { margin: 10px 12px 4px; padding: 12px 14px; border-radius: 12px; background: var(--raised); border: 1px solid var(--edge); }
 .answer strong { color: var(--strong); }
 .answer .answer-text { margin: 8px 0 4px; font-size: 16px; line-height: 1.5; color: var(--strong); }
 .answer .sub { font-size: 13px; margin: 6px 0 0; }
@@ -151,7 +186,7 @@ body.sheet-open { overflow: hidden; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; padding-left: 4px; }
 .sheet-head strong { font-size: 17px; color: var(--strong); }
 .sheet-head .icon-btn span { font-size: 26px; line-height: 1; color: var(--muted); }
-.pill { flex: none; border: 1px solid #343A46; background: var(--raised); border-radius: 999px; padding: 6px 12px; min-height: 36px; white-space: nowrap; }
+.pill { flex: none; border: 1px solid var(--edge); background: var(--raised); border-radius: 999px; padding: 6px 12px; min-height: 36px; white-space: nowrap; }
 .pill[aria-pressed="true"] { border-color: var(--accent); }
 .pill[aria-pressed="true"] strong { color: var(--accent); }
 .cal-years { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
@@ -165,7 +200,7 @@ body.sheet-open { overflow: hidden; }
 .cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .cal-days .wd { text-align: center; font-size: 11px; color: var(--muted); }
 .cal-days .day { position: relative; aspect-ratio: 1; border-radius: 8px; font-size: 12px; }
-.cal-days .day.none { display: grid; place-items: center; color: #5A606B; }
+.cal-days .day.none { display: grid; place-items: center; color: var(--dim); }
 .cal-days .day.has { padding: 0; overflow: hidden; background: #111; border: 2px solid transparent; }
 .cal-days .day.has img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .85; }
 .cal-days .day.has .n { position: absolute; left: 4px; top: 2px; color: #fff; font-weight: 650; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
@@ -176,15 +211,15 @@ body.sheet-open { overflow: hidden; }
 /* Stars and albums from the phone */
 .pick-list { display: flex; flex-direction: column; }
 .pick-list .row { border-radius: 0; }
-.pick-list .row .tick { width: 22px; height: 22px; border-radius: 6px; border: 2px solid #4A5160; display: grid; place-items: center; flex: none; }
+.pick-list .row .tick { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--edge2); display: grid; place-items: center; flex: none; }
 .pick-list .row[aria-checked="true"] .tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .pick-new { display: flex; gap: 8px; }
-.pick-new input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #343A46; background: var(--field); font-size: 16px; }
+.pick-new input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--edge); background: var(--field); font-size: 16px; }
 
 /* The map on Places */
 .map-box { position: relative; margin: 10px 12px 4px; height: 46vh; min-height: 240px; border-radius: 12px; overflow: hidden;
   border: 1px solid var(--line); background: var(--map-sea); }
 .map-box canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .map-tools { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 4px; }
-.map-tools .icon-btn { background: rgba(18, 20, 25, .85); border-radius: 10px; font-size: 20px; min-width: 40px; min-height: 40px; padding: 0; }
+.map-tools .icon-btn { background: var(--tool-bg); border-radius: 10px; font-size: 20px; min-width: 40px; min-height: 40px; padding: 0; }
 .map-note { position: absolute; left: 8px; bottom: 4px; font-size: 10px; color: var(--faint); }

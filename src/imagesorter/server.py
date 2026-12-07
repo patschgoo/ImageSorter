@@ -87,6 +87,7 @@ PREVIEW_PX = 1600
 HEX = r"([0-9a-f]{32})"
 VIDEO_MIME = {".mts": "video/mp2t", ".m2ts": "video/mp2t", ".mkv": "video/x-matroska", ".3gp": "video/3gpp"}
 # Switches in Settings, with what they are until changed.
+CHOICE_SETTINGS = {"theme": ("system", "light", "dark"), "language": ("auto", "en", "de")}   # the first is the default
 BOOL_SETTINGS = {"honor_nomedia": True, "skip_cloud_only": True, "search_gpu": True,
                  "check_hourly": True, "update_weekly": False}
 HOUR = 3600
@@ -607,7 +608,13 @@ class _Handler(BaseHTTPRequestHandler):
         ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype.endswith(("javascript", "json", "svg+xml")):
             ctype += "; charset=utf-8"
-        self._bytes(target.read_bytes(), ctype)
+        data = target.read_bytes()
+        if rel in ("index.html", "m.html"):
+            # The theme and the language, so the page is drawn in them from the start (i18n.js).
+            with self.app.db() as conn:
+                theme, lang = _choice(conn, "theme"), _choice(conn, "language")
+            data = data.replace(b'<html lang="en">', f'<html lang="en" data-theme-pref="{theme}" data-lang-pref="{lang}">'.encode(), 1)
+        self._bytes(data, ctype)
 
     def _file(self, path: str, ctype: str, cache: str = "private, max-age=3600", download: str | None = None) -> None:
         """Send a file, honouring Range requests so videos can seek. download: save it under this name."""
@@ -1153,10 +1160,17 @@ def api_settings(h: _Handler) -> None:
     with h.app.db() as conn:
         values = {k: setting_bool(conn, k, default) for k, default in BOOL_SETTINGS.items()}
         values["exiftool"] = get_setting(conn, "exiftool") or ""
+        for k, allowed in CHOICE_SETTINGS.items():
+            values[k] = _choice(conn, k)
     values["start_with_windows"] = autostart.is_on()
     values["start_with_windows_available"] = autostart.available()
     values["data_dir"] = str(h.app.data_dir)
     h._json(values)
+
+
+def _choice(conn, key: str) -> str:
+    value = get_setting(conn, key)
+    return value if value in CHOICE_SETTINGS[key] else CHOICE_SETTINGS[key][0]
 
 
 def api_set_setting(h: _Handler) -> None:
@@ -1177,6 +1191,10 @@ def api_set_setting(h: _Handler) -> None:
     with h.app.db() as conn:
         if key in BOOL_SETTINGS:
             stored = "yes" if value else "no"
+        elif key in CHOICE_SETTINGS:
+            if value not in CHOICE_SETTINGS[key]:
+                raise ApiError(400, "Unknown choice.")
+            stored = value
         elif key == "exiftool":
             stored = str(value or "").strip().strip('"')
             if stored and not os.path.isfile(stored):

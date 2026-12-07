@@ -167,8 +167,8 @@ function renderBackupCard(st) {
   const info = h("div", { class: "sub" }, "…");
   card.append(info);
   api("GET", "/backup").then((b) => {
-    info.textContent = `Now: ${plural(b.people, "named person", "named people")}, ${plural(b.places, "place")} set by hand, ${plural(b.favorites, "favourite")}, ${plural(b.albums, "album")}. ` +
-      (b.auto_files.length ? `A copy is also saved each week next to the index (newest: ${b.auto_files[0]}).` : "A copy is also saved each week next to the index.");
+    info.textContent = tr(`Now: ${plural(b.people, "named person", "named people")}, ${plural(b.places, "place")} set by hand, ${plural(b.favorites, "favourite")}, ${plural(b.albums, "album")}.`) + " " +
+      tr(b.auto_files.length ? `A copy is also saved each week next to the index (newest: ${b.auto_files[0]}).` : "A copy is also saved each week next to the index.");
   }).catch(() => { info.textContent = ""; });
   card.append(h("div", { class: "setting" },
     h("div", { class: "txt" }, h("strong", {}, "Save a backup"), h("span", {}, "One file (.json) with your work, to keep somewhere safe.")),
