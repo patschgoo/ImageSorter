@@ -4,7 +4,9 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.11.0
+
+The Android app works without a PC too, updates itself, and speaks six languages.
 
 - **Android app without a PC:** on first start, choose **On this phone** to sort the photos and
   videos on the phone itself, no PC needed. **Library** shows them by day and month, with Photos,
