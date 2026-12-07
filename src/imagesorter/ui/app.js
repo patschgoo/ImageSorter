@@ -54,6 +54,13 @@ function icon(name) {
     sound: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" style="stroke:currentColor;fill:none;stroke-width:2.4"/>',
     calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+    starOn: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" style="fill:currentColor"/>',
+    album: '<rect x="4" y="6" width="16" height="14" rx="2.5"/><path d="M7 3.5h10M4 15l4.5-4 4 3.5 2.5-2 5 3.5"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01"/>',
+    tidy: '<path d="M4 20h16M7 20l1-9h8l1 9M10 11V5.5a2 2 0 0 1 4 0V11"/>',
+    download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   };
   const span = document.createElement("span");
   span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
@@ -186,7 +193,7 @@ const hasNative = () => !!(window.pywebview && window.pywebview.api);
 // ---------------------------------------------------------------------------
 const S = {
   view: "library",
-  filters: { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "" },
+  filters: { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "", fav: "", album: "" },
   scope: null,    // { kind: "person" | "place" | "country" | "area", ... } while showing one person or place
   names: [],      // people and places the search text was taken to mean
   similar: null,  // { id, t, thumb, kind } while showing "similar to"
@@ -199,7 +206,7 @@ const S = {
 // Navigation
 // ---------------------------------------------------------------------------
 function showView(view) {
-  const VIEWS = ["library", "people", "places", "folders", "settings"];
+  const VIEWS = ["library", "people", "places", "albums", "cleanup", "folders", "settings", "help"];
   if (!VIEWS.includes(view)) view = "library";
   if (view !== "places" && S.view === "places") stopMap();
   S.view = view;
@@ -211,6 +218,9 @@ function showView(view) {
   if (view === "settings") renderSettings();
   if (view === "people") renderPeople();
   if (view === "places") renderPlaces();
+  if (view === "albums") renderAlbums();
+  if (view === "cleanup") renderCleanup();
+  if (view === "help") renderHelp();
   if (view === "library" && !S.items.length) loadMore(true);
 }
 
@@ -361,6 +371,7 @@ async function loadMore(reset = false, { limit = 240, keepScroll = false } = {})
   S.total = data.total;
   S.done = S.items.length >= data.total || !data.items.length;
   renderResultLine();
+  renderViewActions();                     // collect.js: Select, Copy all
   renderLibraryEmpty();
   if (reset && typeof renderDateHead === "function") { renderDateHead(); refreshRail(); }
   else if (typeof markRail === "function") markRail();
@@ -383,12 +394,14 @@ new IntersectionObserver((entries) => {
 
 grid.addEventListener("click", (e) => {
   const tile = e.target.closest(".tile");
-  if (tile) openViewer(+tile.dataset.i);
+  if (!tile) return;
+  if (S.selecting) toggleSelected(tile, e.shiftKey);     // collect.js
+  else openViewer(+tile.dataset.i);
 });
 
 function renderResultLine() {
   const f = S.filters;
-  const filtered = f.q || f.kind || f.source || hasDateFilter() || S.similar || f.person || f.place || f.area || f.country || f.bbox || f.tag;
+  const filtered = f.q || f.kind || f.source || hasDateFilter() || S.similar || f.person || f.place || f.area || f.country || f.bbox || f.tag || f.fav || f.album;
   const line = $("#result-line");
   line.innerHTML = "";
   if (S.similar) {
@@ -469,7 +482,7 @@ function findSimilar(it, t) {
 }
 
 function clearFilters() {
-  S.filters = { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "" };
+  S.filters = { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "", fav: "", album: "" };
   S.similar = null;
   S.scope = null;
   renderScope();
@@ -645,6 +658,7 @@ function renderPanel(panel, it, d) {
   }
   panel.append(h("dl", {}, rows));
   if (d.faces && d.faces.length) panel.append(peopleInPanel(d, it, panel));
+  panel.append(collectInPanel(d, it));       // collect.js: favourite and albums
 
   if (S.state?.search?.ready) {
     panel.append(h("div", { class: "row", style: "display:flex;gap:8px;flex-wrap:wrap" },
@@ -827,7 +841,9 @@ async function renderSettings() {
   view.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Settings"))));
   view.append(h("div", { class: "card" }, h("h2", {}, "Scanning"),
     toggle("honor_nomedia", "Skip hidden Android folders", "Folders with a .nomedia file (app caches, WhatsApp “Private”) are skipped, like the phone gallery does."),
-    toggle("skip_cloud_only", "Skip cloud-only files", "OneDrive and Dropbox files that are not downloaded are skipped, so nothing is downloaded by accident.")));
+    toggle("skip_cloud_only", "Skip cloud-only files", "OneDrive and Dropbox files that are not downloaded are skipped, so nothing is downloaded by accident."),
+    st.server ? null : toggle("check_hourly", "Look for new files every hour", "While ImageSorter is open (or in the tray), your folders are checked for new and changed files once an hour. They are also checked at every start.")));
+  if (!st.server) view.append(renderStartCard(s));
   view.append(renderSearchSettings(st, toggle));
   view.append(renderPeopleSettings(st));
   view.append(renderAudioSettings(st));
@@ -848,10 +864,9 @@ async function renderSettings() {
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "FFmpeg"),
       h("span", {}, "Makes video previews."),
       h("span", { class: "mono" }, st.setup.ffmpeg || "Not found")))));
-  view.append(h("div", { class: "card" }, h("h2", {}, "Your library index"),
-    h("p", {}, "Previews and the index are kept here. Your original files are never changed."),
-    h("span", { class: "mono" }, s.data_dir)));
-  view.append(renderAboutCard(st));
+  view.append(renderIndexLocationCard(s, st));
+  view.append(renderBackupCard(st));
+  view.append(renderAboutCard(st, s));
   addSettingsJumps(view);
 }
 
@@ -867,7 +882,7 @@ function addSettingsJumps(view) {
   view.querySelector(".page-head").after(h("nav", { class: "chips settings-jumps", "aria-label": "Settings sections" }, links));
 }
 
-function renderAboutCard(st) {
+function renderAboutCard(st, s) {
   const result = h("div", { class: "update-result" });
   const btn = h("button", { type: "button", class: "btn small" }, "Check for updates");
   btn.addEventListener("click", async () => {
@@ -877,7 +892,14 @@ function renderAboutCard(st) {
     try {
       const u = await api("GET", "/update");
       const open = () => api("POST", "/update/open", { url: u.url }).catch((e) => toast(e.message));
-      if (u.newer) {
+      if (u.newer && st.server) {
+        result.append(h("div", { class: "setting" },
+          h("div", { class: "txt" }, h("strong", {}, `ImageSorter ${u.latest} is available`),
+            h("span", {}, "On the NAS, update the container: run “docker compose pull” and “docker compose up -d” in the folder with docker-compose.yml (or use “Update” in your NAS’s container app). Your index is kept.")),
+          h("button", { type: "button", class: "btn small", onclick: open }, "What is new")));
+      } else if (u.newer && u.can_install) {
+        result.append(updateNowRow(u.latest, u.install));
+      } else if (u.newer) {
         result.append(h("div", { class: "setting" },
           h("div", { class: "txt" }, h("strong", {}, `ImageSorter ${u.latest} is available`),
             h("span", {}, "Download the installer from the release page and open it. Your index, people and models are kept.")),
@@ -896,10 +918,25 @@ function renderAboutCard(st) {
   return h("div", { class: "card" }, h("h2", {}, "About"),
     h("div", { class: "setting" },
       h("div", { class: "txt" }, h("strong", {}, `ImageSorter ${st.version}`),
-        h("span", {}, "Checking asks GitHub for the newest version. ImageSorter never checks on its own."),
+        h("span", {}, s.update_weekly ? "Checking asks GitHub for the newest version; it also happens once a week (below)." : "Checking asks GitHub for the newest version. ImageSorter only checks when you click, unless you turn on the weekly check below."),
         h("span", { class: "sub" }, "Free software under the GNU General Public License, version 3 or later, without any warranty. Source code: github.com/patschgoo/ImageSorter.")),
       btn),
-    result);
+    result,
+    st.server ? null : settingSwitch(s, "update_weekly", "Check once a week",
+      "Asks GitHub once a week whether there is a newer version and shows a note if there is. Nothing is installed without your click."));
+}
+
+// One switch in Settings (renderSettings has its own copy with the same look).
+function settingSwitch(s, key, title, text, onChange) {
+  const input = h("input", { type: "checkbox", role: "switch", "aria-label": title, ...(s[key] ? { checked: true } : {}) });
+  input.addEventListener("change", async () => {
+    try {
+      await api("POST", "/settings", { key, value: input.checked });
+      if (onChange) onChange(input.checked); else toast("Saved.");
+    } catch (e) { input.checked = !input.checked; toast(e.message, 6000); }
+  });
+  return h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, title), h("span", {}, text)),
+    h("label", { class: "switch" }, input, h("span", { class: "track" })));
 }
 
 async function useModel(id) {
@@ -1031,6 +1068,7 @@ function renderBanner(st) {
       h("button", { type: "button", class: "btn primary small", onclick: () => useModel(m.id) }, "Turn on"),
       h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/search/dismiss"); pollSoon(); } }, "Not now")));
   }
+  updateBanner(st, box);                  // settings2.js
   peopleBanner(st, box);
   audioBanner(st, box);
   understandBanner(st, box);
@@ -1053,7 +1091,8 @@ async function poll() {
     onState(await api("GET", "/state"));
   } catch { /* server restarting or closing */ }
   const busy = S.state?.indexer.running || S.state?.search?.download.running || S.state?.people?.download.running ||
-    S.state?.audio?.download.running;
+    S.state?.audio?.download.running || S.state?.move?.phase === "copying" || S.state?.copy?.phase === "copying" ||
+    S.state?.update?.install?.phase === "downloading";
   pollTimer = setTimeout(poll, busy ? 1000 : 3000);
 }
 
@@ -1079,6 +1118,7 @@ function onState(st) {
   onPeopleState(prev, st);
   onAudioState(prev, st);
   onUnderstandState(prev, st);
+  onExtrasState(prev, st);                 // settings2.js, collect.js
   const changed = !prev || prev.indexer.phase !== st.indexer.phase || prev.indexer.running !== st.indexer.running ||
     prev.library.roots !== st.library.roots;
   if (changed) {
@@ -1096,6 +1136,9 @@ function onState(st) {
 // ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
-syncFilterUi();
-showView((location.hash || "#library").slice(1));
-poll();
+// After every script of the page has loaded (calendar.js, people.js, collect.js, … add to these screens).
+document.addEventListener("DOMContentLoaded", () => {
+  syncFilterUi();
+  showView((location.hash || "#library").slice(1));
+  poll();
+});

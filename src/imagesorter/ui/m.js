@@ -123,6 +123,7 @@ function query(offset) {
   if (state.person) p.set("person", state.person.id);
   if (state.place) p.set("place", state.place.id);
   if (state.country) p.set("country", state.country.cc);
+  if (state.album) p.set(state.album.fav ? "fav" : "album", state.album.fav ? "1" : state.album.id);
   for (const [k, v] of Object.entries(state.dates || {})) p.set(k, v);
   return `/api/media?${p}`;
 }
@@ -209,6 +210,7 @@ function renderScope() {
   if (state.person) s.append(chip(state.person.name, () => { state.person = null; }));
   if (state.place) s.append(chip(state.place.name, () => { state.place = null; }));
   if (state.country) s.append(chip(state.country.name, () => { state.country = null; }));
+  if (state.album) s.append(chip(state.album.name, () => { state.album = null; }));
   if (state.dates) s.append(chip(datesLabel(state.dates), () => { state.dates = null; }));
   $("date-btn").classList.toggle("on", !!state.dates);
 }
@@ -239,6 +241,7 @@ function datesFilters() {
   if (state.person) p.set("person", state.person.id);
   if (state.place) p.set("place", state.place.id);
   if (state.country) p.set("country", state.country.cc);
+  if (state.album) p.set(state.album.fav ? "fav" : "album", state.album.fav ? "1" : state.album.id);
   return p;
 }
 
@@ -434,7 +437,7 @@ async function renderPeople(cached = false) {
     return;
   }
   const grid = (list) => h("div", { class: "people" }, list.map((p) => h("button", { type: "button", class: "person",
-    onclick: () => { state.person = { id: p.id, name: p.name || "Someone" }; state.place = state.country = null; show("library"); reload(); } },
+    onclick: () => { state.person = { id: p.id, name: p.name || "Someone" }; state.place = state.country = state.album = null; show("library"); reload(); } },
     p.cover ? h("img", { src: withKey(`/face/${p.cover}`), alt: "", loading: "lazy" }) : h("span", { class: "noface" }),
     h("span", {}, p.name || "Not named"), h("small", {}, plural(p.items, "item")))));
   if (named.length) { v.append(h("h2", {}, "People"), grid(named)); }
@@ -464,11 +467,11 @@ async function renderPlaces(cached = false) {
     const hit = matches(c.name);
     if (!hit && !towns.length) continue;
     list.append(h("button", { type: "button", class: "row country",
-      onclick: () => { state.country = { cc: c.cc, name: c.name }; state.place = state.person = null; show("library"); reload(); } },
+      onclick: () => { state.country = { cc: c.cc, name: c.name }; state.place = state.person = state.album = null; show("library"); reload(); } },
       h("span", { class: "grow" }, c.name), h("span", { class: "n" }, c.count.toLocaleString("en-GB"))));
     for (const t of (nameFilter() ? towns : c.towns.slice(0, 12))) {
       list.append(h("button", { type: "button", class: "row town",
-        onclick: () => { state.place = { id: t.id, name: t.name }; state.country = state.person = null; show("library"); reload(); } },
+        onclick: () => { state.place = { id: t.id, name: t.name }; state.country = state.person = state.album = null; show("library"); reload(); } },
         h("span", { class: "grow" }, t.name, t.region ? h("small", {}, " · " + t.region) : null),
         h("span", { class: "n" }, t.count.toLocaleString("en-GB"))));
     }
@@ -477,7 +480,30 @@ async function renderPlaces(cached = false) {
   v.append(h("h2", {}, nameFilter() ? `Places for “${$("q").value.trim()}”` : plural(r.with_gps, "item") + " with a place"), list);
 }
 
-const PLACEHOLDER = { people: "Find a person", places: "Find a place" };
+async function renderAlbums(cached = false) {
+  const v = $("view-albums");
+  let r = cached && lists.albums;
+  if (!r) {
+    v.innerHTML = "";
+    try { r = lists.albums = await api("/api/albums"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
+  }
+  v.innerHTML = "";
+  const pick = (album) => { state.album = album; state.person = state.place = state.country = null; show("library"); reload(); };
+  const list = h("div", { class: "list" });
+  if (matches("Favourites")) {
+    list.append(h("button", { type: "button", class: "row country", onclick: () => pick({ fav: true, name: "Favourites" }) },
+      h("span", { class: "grow" }, "★ Favourites"), h("span", { class: "n" }, r.favorites.toLocaleString("en-GB"))));
+  }
+  for (const a of r.albums.filter((x) => matches(x.name))) {
+    list.append(h("button", { type: "button", class: "row town", onclick: () => pick({ id: a.id, name: a.name }) },
+      h("span", { class: "grow" }, a.name), h("span", { class: "n" }, a.count.toLocaleString("en-GB"))));
+  }
+  if (!list.children.length) { noneFound(v); return; }
+  v.append(h("h2", {}, "Albums"), list,
+    h("p", { class: "sub", style: "margin: 8px 16px" }, "Albums and favourites are made in ImageSorter on your PC."));
+}
+
+const PLACEHOLDER = { people: "Find a person", places: "Find a place", albums: "Find an album" };
 
 function show(view, cached = false) {
   const was = state.view;
@@ -491,8 +517,9 @@ function show(view, cached = false) {
   for (const b of document.querySelectorAll(".tabs button")) {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
-  for (const name of ["library", "people", "places"]) $(`view-${name}`).hidden = name !== view;
+  for (const name of ["library", "people", "places", "albums"]) $(`view-${name}`).hidden = name !== view;
   if (view === "people") renderPeople(cached);
+  if (view === "albums") renderAlbums(cached);
   if (view === "places") renderPlaces(cached);
   if (!cached) scrollTo(0, 0);
 }

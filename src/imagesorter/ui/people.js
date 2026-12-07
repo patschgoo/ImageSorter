@@ -10,7 +10,7 @@ const faceUrl = (id) => withToken(`/face/${id}`);
 // ---------------------------------------------------------------------------
 function openScope(scope, filters) {
   closeViewer();
-  S.filters = { ...S.filters, q: "", person: "", place: "", area: "", country: "", bbox: "", ...filters };
+  S.filters = { ...S.filters, q: "", person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "", ...filters };
   S.similar = null;
   S.scope = scope;
   $("#q").value = "";
@@ -34,7 +34,7 @@ function openPlace(kind, id, label, sub) {
 
 function leaveScope() {
   S.scope = null;
-  S.filters = { ...S.filters, person: "", place: "", area: "", country: "", bbox: "" };
+  S.filters = { ...S.filters, person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "" };
   renderScope();
   loadMore(true);
 }
@@ -46,6 +46,7 @@ async function renderScope() {
   box.hidden = !sc;
   if (!sc) return;
   const close = h("button", { type: "button", class: "btn small", onclick: leaveScope, "aria-label": "Back to everything" }, icon("close"), "All photos");
+  if (sc.kind === "album" || sc.kind === "fav") { renderCollectScope(box, sc, close); return; }   // collect.js
   if (sc.kind !== "person") {
     box.append(h("span", { class: "pin" }, icon("pin")),
       h("div", { class: "who" }, h("strong", {}, sc.name), sc.sub ? h("span", {}, sc.sub) : null),
