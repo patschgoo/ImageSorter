@@ -18,7 +18,12 @@ OLDEST_FIRST = f"{UNDATED}, m.taken_sort ASC"
 
 
 def like(term: str) -> str:
-    return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return "%" + like_prefix(term)
+
+
+def like_prefix(text: str) -> str:
+    """A LIKE pattern (with ESCAPE '\\') for values that start with text."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 def fts_term(term: str) -> str:
@@ -78,6 +83,11 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     for gid in _ids(q.get("place")):
         where.append("m.content_id IN (SELECT content_id FROM media_place WHERE place_id=?)")
         args.append(gid)
+    areas = q.get("area") or []
+    for area in [areas] if isinstance(areas, str) else areas:
+        if area:
+            where.append("m.content_id IN (SELECT content_id FROM media_place WHERE area=?)")
+            args.append(str(area))
     countries = q.get("country") or []
     for cc in [countries] if isinstance(countries, str) else countries:
         if re.fullmatch(r"[A-Z]{2}", cc or ""):
@@ -106,9 +116,10 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
             " OR m.content_id IN (SELECT fc.content_id FROM faces fc JOIN persons ps USING (person_id)"
             "  WHERE ps.name LIKE ? ESCAPE '\\')"
             " OR m.content_id IN (SELECT content_id FROM media_place"
-            "  WHERE city LIKE ? ESCAPE '\\' OR region LIKE ? ESCAPE '\\' OR country LIKE ? ESCAPE '\\'))"
+            "  WHERE city LIKE ? ESCAPE '\\' OR area LIKE ? ESCAPE '\\' OR region LIKE ? ESCAPE '\\'"
+            "  OR country LIKE ? ESCAPE '\\'))"
         )
-        args += [p] * 5 + [fts_term(term)] * 3 + [p] * 4
+        args += [p] * 5 + [fts_term(term)] * 3 + [p] * 5
     return " AND ".join(where), args
 
 

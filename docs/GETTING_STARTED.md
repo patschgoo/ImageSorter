@@ -213,12 +213,43 @@ videos you take on the phone are copied to the PC by themselves:
    are complete. With Tailscale on, this also works away from home.
 
 **Places.** Photos with GPS (most phone photos) get the name of their town and country, from a
-list of towns built into the app, so nothing is looked up online. Photos from a camera without GPS
-take the place of a phone photo taken within two hours; the viewer marks those as *Probably*.
-WhatsApp and Telegram remove the location, so their photos have none. The **Places** screen
-shows a world map with your photos (scroll or use + and − to zoom, drag to move, click a group of
-photos to see them) and a list of countries and towns. Search for places by name: `Lisbon`,
-`Lissabon`, `Portugal`, or with other words: `beach Lisbon`.
+list of towns built into the app, so nothing is looked up online. WhatsApp and Telegram remove the
+location, so their photos have none. Photos and videos without GPS (from a camera, say) get a place
+worked out from the rest of your library, marked *Probably* in the viewer, which says what it came
+from. The first of these that works is used:
+
+1. **Set by you:** in the viewer, **Set place…** (or **Change…**) next to *Place*. Type a town, an
+   island, a region or a country, and choose whether it is for this photo only, for everything in
+   its folder from that day, or for the whole folder. What you set wins over everything, even over
+   GPS, and helps place the photos taken around it. **No place** takes a wrong place away; **Work it
+   out again** undoes what you set.
+2. **A photo with a place taken within two hours** (usually your phone): its town.
+3. **The photos before and after it agree:** the last photo with a place before it and the first
+   one after it are in the same town, at most 3 days apart: that town. In the same island, region
+   or country, at most 7 days apart: that, without a town (*Somewhere in Spain*). On a day you
+   crossed a border, nothing. A photo with only a date uses all the places of that day.
+4. **The folder's name:** `2019 Mallorca`, `Urlaub Toskana`, `Spanien/Valencia`, `Bayern`, in
+   English, German and other languages: towns of 15,000 people or more, countries, regions and
+   the well-known islands and holiday areas (`Mallorca`, `Kreta`, `Sylt`, `Bali`, ...). Not when
+   the GPS photos of those hours were taken somewhere else, and names that are also everyday words
+   or first names (`Sofia`, `Florence`, `Essen`) only when the GPS photos of those hours agree.
+   It also makes rule 3 more exact (Valencia instead of *Somewhere in Spain*).
+5. **Its folder mates:** nearly all the photos with a place in its folder (a folder of one trip, at
+   most a month) are in one town or country, and this one is from those days or has no date.
+
+Videos that store their time only in UTC (many cameras) are compared in UTC, and once their place
+is known they show the local time of that place. The **Places** screen shows a world map with your
+photos (scroll or use + and − to zoom, drag to move, click a group of photos to see them) and a
+list of countries, islands and towns; photos that only know the country are counted as
+*Somewhere in …* and are not on the map. Search for places by name: `Lisbon`, `Lissabon`,
+`Portugal`, `Mallorca`, or with other words: `beach Lisbon`.
+
+**Camera clocks.** With smart search on, ImageSorter also checks camera clocks: when your camera and
+your phone took pictures of the same moment (the same view, the same people), the difference
+between their times shows how far the camera's clock was off, for example still on home time on a
+trip abroad. Where at least three such pairs agree, every photo and video from that camera on
+that trip (until a pause of two days) is moved to the right time, and the viewer says *Corrected
+by +1 h: the camera's clock was off*. Then the camera's photos also get the right place.
 
 **Viewer.** Click a picture or video. On the right you see the date and *where the date came from*
 (the camera, the file name, ...), the camera, the size and length, the place (click the town to see all photos from there; **Show on map** for files with their own GPS), the people in it,
@@ -267,10 +298,10 @@ where ExifTool is, and smart search:
 
 | In the index | Shown in the viewer as | Meaning |
 |---|---|---|
-| `exif` | Date from the camera | The camera wrote the capture time (with time zone if the phone saved one) |
+| `exif` | Date from the camera | The camera wrote the capture time (with time zone if the phone saved one). "Corrected by …" when the camera's clock was off (see *Camera clocks*) |
 | `quicktime` | Date from the video file | Phone video creation time, with time zone |
 | `xmp` | Date saved by an editing app | Written by an editing or photo-management app |
-| `quicktime_utc` | Date from the video file (time zone guessed) | Video time in UTC; local time uses this PC's time zone |
+| `quicktime_utc` | Date from the video file (time zone guessed) | Video time in UTC; local time uses this PC's time zone, or the place's once the video has one ("local time of the place where it was taken") |
 | `filename` | Date from the file name | Screenshots, Telegram, Signal, WhatsApp Desktop, `IMG_20240501_123045` |
 | `filename_utc` | Date from the file name (UTC, converted) | Pixel phones (`PXL_...`) name files in UTC |
 | `filename_date+mtime` | Day from the file name, time from the file date | WhatsApp-style name with only the day; the time of day comes from the file's modified time on that day |

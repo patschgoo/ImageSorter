@@ -284,3 +284,23 @@ def test_self_check(tmp_path):
     assert any(s["step"] == "phone pairing" and s["result"] == "ok" for s in report.steps)
     if HAS_FFMPEG:
         assert any(s["step"] == "kept video frames" and s["result"] == "ok" for s in report.steps)
+
+
+def test_server_set_place_by_hand(server):
+    make_photo(server.lib / "DCIM" / "Camera" / "IMG_20240501_130000.jpg", color=(20, 200, 20))
+    call(server, "POST", "/api/roots", {"path": str(server.lib)})
+    wait_idle(server.indexer)
+    items = call(server, "GET", "/api/media?limit=10")[1]["items"]
+    hexid = next(i["id"] for i in items if "Camera" in call(server, "GET", f"/api/media/{i['id']}")[1]["files"][0]["path"])
+    status, found, _ = call(server, "GET", "/api/places/find?q=Teneri")
+    assert status == 200 and found["places"][0]["name"] == "Tenerife" and found["places"][0]["level"] == "area"
+    scope = call(server, "GET", f"/api/media/{hexid}/place")[1]
+    assert scope["day"] == 1 and scope["folder"] == 2 and scope["folder_name"] == "Camera"   # no dates read here
+    status, r, _ = call(server, "POST", f"/api/media/{hexid}/place", {"place": found["places"][0], "scope": "folder"})
+    assert status == 200 and r["count"] == 2 and r["place"]["area"] == "Tenerife" and r["place"]["manual"]
+    assert call(server, "GET", "/api/media?area=Tenerife")[1]["total"] == 2
+    assert call(server, "GET", "/api/media?q=Teneriffa")[1]["total"] == 2           # its German name finds it
+    assert call(server, "GET", "/api/places")[1]["countries"][0]["areas"] == [{"name": "Tenerife", "count": 2}]
+    assert call(server, "POST", f"/api/media/{hexid}/place", {"place": {"level": "town", "id": -5}})[0] == 400
+    call(server, "POST", f"/api/media/{hexid}/place", {"place": None, "scope": "folder"})
+    assert call(server, "GET", f"/api/media/{hexid}")[1]["place"] is None

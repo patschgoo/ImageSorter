@@ -20,7 +20,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timedelta
 
-from imagesorter import dates, places, tools
+from imagesorter import clock, tools
 from imagesorter.db import get_setting, transaction
 from imagesorter.filenames import FilenameInfo, classify, parse_name, utc_to_local_guess
 from imagesorter.jobs import Stage, WorkItem
@@ -413,6 +413,7 @@ def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None
                 [values[c] for c in _COLUMNS] + [item.content_id],
             )
             conn.execute("DELETE FROM date_guess WHERE content_id=?", (item.content_id,))  # read anew: guess again
+            conn.execute("DELETE FROM time_fix WHERE content_id=?", (item.content_id,))
             results[item.content_id] = None
     return results
 
@@ -425,6 +426,6 @@ STAGE = Stage(
     lane="cpu",
     title="Dates, GPS, camera and size (ExifTool)",
     check=check,
-    after=lambda conn: (dates.update(conn), places.update(conn)),
+    after=clock.work_out,
     after_title="Working out dates and places",
 )

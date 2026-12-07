@@ -437,8 +437,11 @@ async function fillViewer() {
       date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
       (d.time_source === "filename_date" ? "" : ", " + date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))
     : "No date"));
-  if (d.place) {
-    info.append(h("div", { class: "where" }, [d.place.city, d.place.region, d.place.country].filter(Boolean).join(", ")));
+  if (d.place && d.place.cc) {
+    const p = d.place;
+    const where = p.city ? [p.city, p.area || p.region, p.country] : p.area ? [p.area, p.country] : [`Somewhere in ${p.region ? p.region + ", " : ""}${p.country}`];
+    info.append(h("div", { class: "where" }, [...new Set(where.filter(Boolean))].join(", ") +
+      (p.how === "gps" || p.manual ? "" : " (probably)")));
   }
   const people = d.faces.filter((f) => f.person && f.name && !f.hidden);
   if (people.length) {

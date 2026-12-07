@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from imagesorter import __version__, ask, claude, dates, library, nas, people, phone, places, tailscale, tools, updates
+from imagesorter import __version__, ask, claude, clock, dates, library, nas, people, phone, places, tailscale, tools, updates
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
@@ -743,6 +743,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
                              (m["content_id"],)).fetchone()
         understood = understand_stage.of(conn, m["content_id"])
         date_guess = dates.guess_of(conn, m["content_id"]) if m["time_source"] == "nearby" else None
+        time_fix = clock.fix_of(conn, m["content_id"])
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -755,7 +756,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
     h._json({
         "id": hexid, "kind": m["kind"], "size": m["size"],
         "taken_local": m["taken_local"], "tz_offset_min": m["tz_offset_min"], "taken_utc": m["taken_utc"],
-        "time_source": m["time_source"], "date_guess": date_guess, "gps": gps, "make": m["make"], "model": m["model"],
+        "time_source": m["time_source"], "date_guess": date_guess, "time_fix": time_fix, "gps": gps, "make": m["make"], "model": m["model"],
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
         "faces": faces, "place": place,
@@ -1281,6 +1282,61 @@ def api_places(h: _Handler) -> None:
         })
 
 
+def api_places_find(h: _Handler) -> None:
+    h._json({"places": places.gazetteer().find(str(h.query.get("q") or ""))})
+
+
+def _place_scope(conn, cid: str, scope: str) -> list[str]:
+    """This item, or every item in its folder (on its day)."""
+    if scope not in ("day", "folder"):
+        return [cid]
+    f = conn.execute("SELECT volume_id, rel_path FROM files WHERE content_id=? AND status='present' ORDER BY file_id LIMIT 1",
+                     (cid,)).fetchone()
+    if f is None:
+        return [cid]
+    folder = f["rel_path"].rpartition("/")[0]
+    rows = conn.execute(
+        "SELECT DISTINCT f.content_id, f.rel_path, m.taken_sort, m.time_source FROM files f JOIN media m USING (content_id)"
+        " WHERE f.volume_id=? AND f.status='present' AND f.rel_path LIKE ? ESCAPE '\\'",
+        (f["volume_id"], library.like_prefix(folder + "/") if folder else "%")).fetchall()
+    mine = conn.execute("SELECT taken_sort, time_source FROM media WHERE content_id=?", (cid,)).fetchone()
+    day = (mine["taken_sort"] or "")[:10] if mine["time_source"] not in (None, "mtime") else None
+    out = {cid}
+    for r in rows:
+        if r["rel_path"].rpartition("/")[0] != folder:
+            continue                                      # only this folder, not the ones inside it
+        if scope == "day" and (day is None or r["time_source"] in (None, "mtime") or (r["taken_sort"] or "")[:10] != day):
+            continue
+        out.add(r["content_id"])
+    return sorted(out)
+
+
+def api_media_place_scope(h: _Handler, hexid: str) -> None:
+    threading.Thread(target=lambda: places.gazetteer().names(), daemon=True).start()   # ready for typing
+    with h.app.db() as conn:
+        cid = _media_row(conn, hexid)["content_id"]
+        day, folder = _place_scope(conn, cid, "day"), _place_scope(conn, cid, "folder")
+        f = conn.execute("SELECT rel_path FROM files WHERE content_id=? AND status='present' ORDER BY file_id LIMIT 1",
+                         (cid,)).fetchone()
+        h._json({"day": len(day), "folder": len(folder),
+                 "folder_name": f["rel_path"].rpartition("/")[0].rpartition("/")[2] if f else None})
+
+
+def api_media_place(h: _Handler, hexid: str) -> None:
+    """{"place": a place from /api/places/find | {"level": "none"} | null (work it out again),
+    "scope": "one" | "day" | "folder"}."""
+    body = h.body()
+    with h.app.db() as conn:
+        cid = _media_row(conn, hexid)["content_id"]
+        cids = _place_scope(conn, cid, str(body.get("scope") or "one"))
+        place = body.get("place")
+        try:
+            n = places.set_manual(conn, cids, place if isinstance(place, dict) else None)
+        except (ValueError, KeyError, TypeError):
+            raise ApiError(400, "That place is not known.") from None
+        h._json({"count": n, "place": places.place_of(conn, cid)})
+
+
 # ---------------------------------------------------------------------------
 # Claude (Claude Desktop reads the library through the MCP bridge, imagesorter.mcp)
 # ---------------------------------------------------------------------------
@@ -1578,6 +1634,9 @@ ROUTES = [
     ("POST", r"/api/faces/(\d+)", api_face_change),
     ("GET", r"/face/(\d+)", serve_face),
     ("GET", r"/api/places", api_places),
+    ("GET", r"/api/places/find", api_places_find),
+    ("GET", rf"/api/media/{HEX}/place", api_media_place_scope),
+    ("POST", rf"/api/media/{HEX}/place", api_media_place),
     ("POST", r"/api/audio/enable", api_audio_enable),
     ("POST", r"/api/audio/model", api_audio_model),
     ("POST", r"/api/audio/cancel", api_audio_cancel),

@@ -11,7 +11,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -138,21 +138,46 @@ CREATE TABLE IF NOT EXISTS face_rejects (
     PRIMARY KEY (face_id, person_id)
 );
 
--- Places: where each item was taken, from its own GPS or borrowed from a phone photo near in time.
+-- Places: where each item was taken (see places.py for how). Worked out again whenever dates,
+-- GPS or a place set by hand change.
 CREATE TABLE IF NOT EXISTS media_place (
     content_id  TEXT PRIMARY KEY,
-    lat         REAL NOT NULL,
-    lon         REAL NOT NULL,
-    how         TEXT NOT NULL,           -- gps | nearby (borrowed, gap_min minutes away)
-    gap_min     REAL,
-    place_id    INTEGER,                 -- GeoNames id of the nearest town
+    lat         REAL,                    -- NULL when only the region or country is known
+    lon         REAL,
+    how         TEXT NOT NULL,           -- gps | nearby | stay | folder | mates | manual
+    level       TEXT NOT NULL DEFAULT 'point',   -- point | town | area | region | country
+    gap_min     REAL,                    -- nearby: minutes to the photo it was borrowed from
+    place_id    INTEGER,                 -- GeoNames id of the town
     city        TEXT,
+    area        TEXT,                    -- an island or holiday area (data/areas.tsv), when in one
     region      TEXT,
     country     TEXT,
-    cc          TEXT                     -- ISO country code
+    cc          TEXT,                    -- ISO country code
+    detail      TEXT                     -- JSON: what it was worked out from (shown in the viewer)
 );
 CREATE INDEX IF NOT EXISTS media_place_city ON media_place(place_id);
 CREATE INDEX IF NOT EXISTS media_place_cc ON media_place(cc);
+
+-- Places set by hand (they win over everything else, and help place the files around them).
+CREATE TABLE IF NOT EXISTS place_manual (
+    content_id  TEXT PRIMARY KEY,
+    level       TEXT NOT NULL,           -- town | area | region | country | none (no place: a wrong guess)
+    place_id    INTEGER,
+    area        TEXT,
+    region      TEXT,
+    cc          TEXT,
+    set_at      REAL NOT NULL
+);
+
+-- Times corrected after reading: a camera clock that was off (clock.py), or the local time
+-- of a video that stores only UTC, once its place is known (places.py).
+CREATE TABLE IF NOT EXISTS time_fix (
+    content_id  TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL,           -- clock | zone
+    own         TEXT NOT NULL,           -- JSON: the item's own time values, put back when the fix goes
+    shift_min   INTEGER,                 -- clock: minutes added; zone: the UTC offset used
+    detail      TEXT                     -- JSON
+);
 
 -- Speech: what is said in videos, one line per phrase, with when it was said (seconds).
 CREATE TABLE IF NOT EXISTS speech (
@@ -281,9 +306,14 @@ def connect(path: str | Path, *, threads: bool = False) -> sqlite3.Connection:
 
 
 def migrate(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='meta'").fetchone() else None
     current = int(row["value"]) if row else 0
+    if 0 < current < 5:
+        # media_place got new columns; it is worked out again from the files anyway.
+        conn.execute("DROP TABLE IF EXISTS media_place")
+        conn.execute("DELETE FROM meta WHERE key='setting.places_fingerprint'")
+    conn.executescript(SCHEMA)
     if current > SCHEMA_VERSION:
         raise RuntimeError(
             f"This index was made by a newer ImageSorter (schema {current}); please update."

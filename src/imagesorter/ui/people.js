@@ -10,7 +10,7 @@ const faceUrl = (id) => withToken(`/face/${id}`);
 // ---------------------------------------------------------------------------
 function openScope(scope, filters) {
   closeViewer();
-  S.filters = { ...S.filters, q: "", person: "", place: "", country: "", bbox: "", ...filters };
+  S.filters = { ...S.filters, q: "", person: "", place: "", area: "", country: "", bbox: "", ...filters };
   S.similar = null;
   S.scope = scope;
   $("#q").value = "";
@@ -28,12 +28,13 @@ function openPlace(kind, id, label, sub) {
   const scope = { kind, id, name: label, sub };
   if (kind === "country") openScope(scope, { country: id });
   else if (kind === "area") openScope(scope, { bbox: id });
+  else if (kind === "island") openScope(scope, { area: id });
   else openScope(scope, { place: String(id) });
 }
 
 function leaveScope() {
   S.scope = null;
-  S.filters = { ...S.filters, person: "", place: "", country: "", bbox: "" };
+  S.filters = { ...S.filters, person: "", place: "", area: "", country: "", bbox: "" };
   renderScope();
   loadMore(true);
 }
@@ -170,18 +171,113 @@ async function renderPeople() {
 // ---------------------------------------------------------------------------
 // Viewer: who is in this photo, and where it was taken
 // ---------------------------------------------------------------------------
-function placeText(d, it) {
+const shortWhen = (iso) => {
+  const d = parseLocal(iso);
+  return d ? d.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+};
+
+// Why the viewer shows this place: its own GPS, or how it was worked out.
+function placeHow(p) {
+  const x = p.detail || {};
+  if (p.manual) return "Set by you.";
+  if (p.how === "nearby") return `Probably: a photo with a place was taken ${Math.round(p.gap_min)} min from this one${x.from && x.from.name ? ` (${x.from.name})` : ""}.`;
+  if (p.how === "stay" || (p.how === "folder" && x.before)) {
+    const b = x.before, a = x.after;
+    const stay = `the photos with a place before it (${b.name || "a photo"}, ${shortWhen(b.when)}, ${b.place}) and after it (${a.name || "a photo"}, ${shortWhen(a.when)}, ${a.place})`;
+    return p.how === "folder" ? `Probably: ${stay}, and the folder “${x.folder}”.` : `Probably: ${stay}.`;
+  }
+  if (p.how === "folder") return `Probably: from the folder's name, “${x.folder}”.`;
+  if (p.how === "mates") return `Probably: ${x.n} photos with a place in its folder “${x.folder}” were taken there.`;
+  return null;
+}
+
+function placeText(d, it, panel) {
   const p = d.place;
-  const label = [p.city, p.country].filter(Boolean).join(", ");
-  const how = p.how === "nearby"
-    ? `Probably: a photo with GPS was taken ${Math.round(p.gap_min)} min from this one.`
-    : null;
+  const setLink = h("button", { type: "button", class: "link", onclick: () => setPlace(d, it, panel) }, p ? "Change…" : "Set place…");
+  if (!p || p.how === "none") {
+    const none = p && p.how === "none" ? "None (you took the place away)"
+      : MESSAGING.has(d.source) ? `None saved. ${sourceLabel(d.source)} removes the location from photos.` : "None saved in the file";
+    return h("span", {}, none, " · ", setLink);
+  }
+  const sub = [p.region, p.country].filter(Boolean).join(", ");
+  let main;
+  if (p.city) main = h("button", { type: "button", class: "link", onclick: () => openPlace("place", p.id, p.city, sub) }, [p.city, p.country].filter(Boolean).join(", "));
+  else if (p.area) main = h("button", { type: "button", class: "link", onclick: () => openPlace("island", p.area, p.area, p.country) }, `${p.area}, ${p.country}`);
+  else main = h("button", { type: "button", class: "link", onclick: () => openPlace("country", p.cc, p.country) }, p.region ? `Somewhere in ${p.region}, ${p.country}` : `Somewhere in ${p.country}`);
+  const how = p.how === "gps" ? null : placeHow(p);
   return h("span", {},
-    h("button", { type: "button", class: "link", onclick: () => openPlace("place", p.id, p.city, [p.region, p.country].filter(Boolean).join(", ")) }, label),
-    p.region && p.region !== p.city ? ` · ${p.region}` : "",
+    main,
+    p.city && p.area ? ` · ${p.area}` : p.city && p.region && p.region !== p.city ? ` · ${p.region}` : "",
     // Only the file's own GPS goes to the online map; a borrowed place is a guess.
-    d.gps ? [" · ", h("button", { type: "button", class: "link", onclick: () => mediaAction(it.id, "map") }, "Show on map")] : "",
+    d.gps && p.how === "gps" ? [" · ", h("button", { type: "button", class: "link", onclick: () => mediaAction(it.id, "map") }, "Show on map")] : "",
+    " · ", setLink,
     how ? h("span", { class: "sub", style: "display:block" }, how) : null);
+}
+
+// Set the place of a photo by hand (and, if wanted, of the others in its folder or on its day).
+async function setPlace(d, it, panel) {
+  let scope;
+  try { scope = await api("GET", `/media/${it.id}/place`); } catch (e) { toast(e.message); return; }
+  const back = $("#dialog");
+  let picked = null, timer = null;
+  const field = h("input", { type: "text", placeholder: "Town, island, region or country", "aria-label": "Place", autocomplete: "off" });
+  const results = h("div", { class: "place-results", role: "listbox", "aria-label": "Places" });
+  const save = h("button", { type: "button", class: "btn primary", disabled: true, onclick: () => done(picked) }, "Set place");
+  const choice = (value, label, n) => h("label", { class: "radio" },
+    h("input", { type: "radio", name: "place-scope", value, checked: value === "one" }), ` ${label}`, n ? h("span", { class: "sub" }, ` (${fmtNum(n)})`) : "");
+  const scopes = h("div", { class: "place-scope" },
+    choice("one", "Only this one"),
+    scope.day > 1 ? choice("day", "Everything in this folder from the same day", scope.day) : null,
+    scope.folder > 1 ? choice("folder", `Everything in the folder “${scope.folder_name || "/"}”`, scope.folder) : null);
+  const close = () => { back.hidden = true; back.innerHTML = ""; document.removeEventListener("keydown", onKey, true); };
+  const done = async (place) => {
+    const which = back.querySelector("input[name=place-scope]:checked")?.value || "one";
+    close();
+    try {
+      const r = await api("POST", `/media/${it.id}/place`, { place, scope: which });
+      toast(place === null ? "The place will be worked out again." : r.count > 1 ? `Place set for ${fmtNum(r.count)} photos and videos.` : "Place set.");
+      const fresh = await api("GET", `/media/${it.id}`);
+      if (S.viewer >= 0) renderPanel(panel, it, fresh);
+    } catch (e) { toast(e.message); }
+  };
+  const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  const pick = (p, btn) => {
+    picked = p;
+    results.querySelectorAll(".picked").forEach((b) => b.classList.remove("picked"));
+    btn.classList.add("picked");
+    save.disabled = false;
+  };
+  const find = async () => {
+    const q = field.value.trim();
+    if (q.length < 2) { results.innerHTML = ""; return; }
+    let r;
+    try { r = await api("GET", `/places/find?q=${encodeURIComponent(q)}`); } catch { return; }
+    if (field.value.trim() !== q) return;
+    results.innerHTML = "";
+    for (const p of r.places) {
+      const btn = h("button", { type: "button", class: "folder-row", role: "option", onclick: () => pick(p, btn), ondblclick: () => done(p) },
+        icon("pin"), h("span", {}, p.name, h("span", { class: "sub" }, ` ${p.sub}`)));
+      results.append(btn);
+    }
+    if (!r.places.length) results.append(h("p", { class: "sub" }, "No place of that name."));
+    const first = results.querySelector("button");
+    if (first) pick(r.places[0], first);
+  };
+  field.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(find, 150); });
+  field.addEventListener("keydown", (e) => { if (e.key === "Enter" && picked) { e.preventDefault(); done(picked); } });
+  back.innerHTML = "";
+  back.append(h("div", { class: "dialog wide", role: "dialog", "aria-modal": "true", "aria-label": "Set the place" },
+    h("h2", {}, "Where was it taken?"),
+    h("p", {}, "What you set here wins over everything else, also over GPS, and helps place the photos taken around it."),
+    h("div", { class: "inline-form" }, field), results, scopes,
+    h("div", { class: "actions" },
+      d.place && d.place.manual ? h("button", { type: "button", class: "btn", onclick: () => done(null) }, "Work it out again") : null,
+      d.place && d.place.how !== "none" ? h("button", { type: "button", class: "btn", onclick: () => done({ level: "none" }) }, "No place") : null,
+      h("span", { class: "grow" }),
+      h("button", { type: "button", class: "btn", onclick: close }, "Cancel"), save)));
+  back.hidden = false;
+  document.addEventListener("keydown", onKey, true);
+  field.focus();
 }
 
 function peopleInPanel(d, it, panel) {
@@ -339,11 +435,11 @@ async function renderPlaces(keepView = false) {
   view.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Places"),
     h("p", {}, total
       ? `${plural(total, "photo")} and videos in ${plural(r.countries.length, "country", "countries")}` +
-        (borrowed ? `, ${fmtNum(borrowed)} of them placed by a phone photo taken close in time.` : ".")
+        (borrowed ? `; ${fmtNum(borrowed)} on the map worked out from other photos.` : ".")
       : "Photos with a location show up here."))));
   if (!total) {
     view.append(h("div", { class: "empty" }, h("h2", {}, "No places yet"),
-      h("p", {}, "Phones save where a photo was taken. Camera photos without GPS get the place of a phone photo taken within two hours. WhatsApp and most messengers remove the location.")));
+      h("p", {}, "Phones save where a photo was taken. Camera photos without GPS get their place from the phone photos taken around them, from the name of their folder (“Mallorca 2019”), or from you (Set place… in the viewer). WhatsApp and most messengers remove the location.")));
     return;
   }
   const canvas = h("canvas", { "aria-label": "Map of your photos. Click a group of photos to see them." });
@@ -357,11 +453,17 @@ async function renderPlaces(keepView = false) {
   for (const c of r.countries) {
     list.append(h("button", { type: "button", class: "country", onclick: () => openPlace("country", c.cc, c.name, plural(c.count, "photo")) },
       c.name, h("span", { class: "n" }, fmtNum(c.count))));
+    for (const a of c.areas.slice(0, 6)) {
+      list.append(h("button", { type: "button", class: "town area", onclick: () => openPlace("island", a.name, a.name, c.name) },
+        a.name, h("span", { class: "n" }, fmtNum(a.count))));
+    }
     for (const t of c.towns.slice(0, 12)) {
       list.append(h("button", { type: "button", class: "town", onclick: () => openPlace("place", t.id, t.name, [t.region, c.name].filter(Boolean).join(", ")) },
         t.name, h("span", { class: "n" }, fmtNum(t.count))));
     }
     if (c.towns.length > 12) list.append(h("button", { type: "button", class: "town", onclick: () => openPlace("country", c.cc, c.name) }, `${c.towns.length - 12} more places…`));
+    if (c.vague) list.append(h("div", { class: "town vague", title: "Worked out from the photos before and after them, or from a folder's name; the town is not known" },
+      `Somewhere in ${c.name}`, h("span", { class: "n" }, fmtNum(c.vague))));
   }
   view.append(h("div", { class: "places-layout" }, box, list));
   MAP = { canvas, points: r.points, towns: r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name }))),

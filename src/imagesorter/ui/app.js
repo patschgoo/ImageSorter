@@ -185,7 +185,7 @@ const hasNative = () => !!(window.pywebview && window.pywebview.api);
 // ---------------------------------------------------------------------------
 const S = {
   view: "library",
-  filters: { q: "", kind: "", source: "", year: "", person: "", place: "", country: "", bbox: "", tag: "" },
+  filters: { q: "", kind: "", source: "", year: "", person: "", place: "", area: "", country: "", bbox: "", tag: "" },
   scope: null,    // { kind: "person" | "place" | "country" | "area", ... } while showing one person or place
   names: [],      // people and places the search text was taken to mean
   similar: null,  // { id, t, thumb, kind } while showing "similar to"
@@ -385,7 +385,7 @@ grid.addEventListener("click", (e) => {
 
 function renderResultLine() {
   const f = S.filters;
-  const filtered = f.q || f.kind || f.source || f.year || S.similar || f.person || f.place || f.country || f.bbox || f.tag;
+  const filtered = f.q || f.kind || f.source || f.year || S.similar || f.person || f.place || f.area || f.country || f.bbox || f.tag;
   const line = $("#result-line");
   line.innerHTML = "";
   if (S.similar) {
@@ -432,7 +432,7 @@ function renderLibraryEmpty() {
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing similar found"),
       h("p", {}, "Smart search may still be looking at your pictures. Try again later."),
       h("button", { type: "button", class: "btn", onclick: clearSimilar }, "Back to all")));
-  } else if (f.q || f.kind || f.source || f.year || f.person || f.place || f.country || f.bbox || f.tag) {
+  } else if (f.q || f.kind || f.source || f.year || f.person || f.place || f.area || f.country || f.bbox || f.tag) {
     const ss = st?.search;
     const learning = ss && ss.ready && ss.items_done < ss.items_total;
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing matches"),
@@ -466,7 +466,7 @@ function findSimilar(it, t) {
 }
 
 function clearFilters() {
-  S.filters = { q: "", kind: "", source: "", year: "", person: "", place: "", country: "", bbox: "", tag: "" };
+  S.filters = { q: "", kind: "", source: "", year: "", person: "", place: "", area: "", country: "", bbox: "", tag: "" };
   S.similar = null;
   S.scope = null;
   renderScope();
@@ -603,6 +603,11 @@ function tzText(min) {
   return `UTC${sign}${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}`;
 }
 
+function shiftText(min) {
+  const a = Math.abs(min), hrs = Math.floor(a / 60), m = a % 60;
+  return (min < 0 ? "−" : "+") + [hrs ? `${hrs} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+}
+
 function renderPanel(panel, it, d) {
   panel.innerHTML = "";
   const date = parseLocal(d.taken_local);
@@ -615,6 +620,8 @@ function renderPanel(panel, it, d) {
     : "No date";
   const how = fileOnly && date ? `File date only: ${longDate(date)} (may be when it was copied)`
     : d.time_source === "nearby" && d.date_guess ? `Worked out from ${d.date_guess.before} and ${d.date_guess.after}, taken just before and after it`
+    : d.time_fix && d.time_fix.kind === "clock" ? `Corrected by ${shiftText(d.time_fix.shift_min)}: the camera's clock was off (${plural(d.time_fix.pairs, "photo")} of the same moments from the phone)`
+    : d.time_fix && d.time_fix.kind === "zone" ? "Date from the video file (in UTC), local time of the place where it was taken"
     : TIME_NOTES[d.time_source] || (d.time_source ? d.time_source : "Not read yet");
   const note = [how, tzText(d.tz_offset_min)].filter(Boolean).join(" · ");
 
@@ -630,13 +637,13 @@ function renderPanel(panel, it, d) {
   add("Sound", audioRow(d));
   add("Camera", [d.make, d.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 "));
   add("From", sourceLabel(d.source));
-  if (d.place && d.place.city) {
-    add("Place", placeText(d, it));
+  if (d.place && d.place.cc) {
+    add("Place", placeText(d, it, panel));
   } else if (d.gps) {
     add("Place", h("span", {}, `${d.gps.lat.toFixed(5)}, ${d.gps.lon.toFixed(5)} `,
       h("button", { type: "button", class: "link", onclick: () => mediaAction(it.id, "map") }, "Show on map")));
   } else {
-    add("Place", MESSAGING.has(d.source) ? `None saved. ${sourceLabel(d.source)} removes the location from photos.` : "None saved in the file");
+    add("Place", placeText(d, it, panel));
   }
   panel.append(h("dl", {}, rows));
   if (d.faces && d.faces.length) panel.append(peopleInPanel(d, it, panel));

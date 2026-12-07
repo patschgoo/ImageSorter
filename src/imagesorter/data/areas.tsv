@@ -1,0 +1,97 @@
+# Islands and holiday areas that are not towns, for folder names like "Mallorca 2019" and for
+# searching. name, other names (|), country, box (south,west,north,east; empty: folder names only).
+# Photos with GPS inside a box are in that area too. Boxes are rough and kept off other land.
+# "region" instead of a box: other names of a region as GeoNames names it (Bayern: Bavaria).
+Mallorca	Majorca|Maiorca	ES	39.25,2.30,39.97,3.48
+Menorca	Minorca|Minorque	ES	39.79,3.78,40.10,4.33
+Ibiza	Eivissa	ES	38.83,1.15,39.13,1.65
+Formentera		ES	38.63,1.37,38.75,1.59
+Tenerife	Teneriffa	ES	27.99,-16.93,28.59,-16.11
+Gran Canaria		ES	27.73,-15.84,28.19,-15.35
+Lanzarote		ES	28.83,-13.89,29.25,-13.40
+Fuerteventura		ES	28.04,-14.53,28.77,-13.82
+La Palma		ES	28.45,-18.01,28.86,-17.72
+La Gomera		ES	28.01,-17.35,28.22,-17.09
+Costa Brava		ES
+Costa del Sol		ES
+Andalusia	Andalusien|Andalucía|Andalousie	ES	region
+Madeira		PT	32.62,-17.27,32.88,-16.65
+Azores	Azoren|Açores	PT	36.90,-31.30,39.75,-24.95
+Algarve		PT
+Crete	Kreta|Crète|Creta	GR	34.80,23.50,35.70,26.35
+Rhodes	Rhodos|Rodos	GR	35.85,27.68,36.47,28.25
+Corfu	Korfu|Kerkyra	GR	39.37,19.62,39.83,20.13
+Kos		GR	36.65,26.93,36.92,27.37
+Santorini	Thira	GR	36.33,25.33,36.49,25.49
+Mykonos		GR	37.40,25.30,37.50,25.47
+Zakynthos	Zante	GR	37.63,20.61,37.95,20.99
+Kefalonia	Cephalonia|Kefalinia	GR	38.03,20.33,38.50,20.83
+Naxos		GR	36.93,25.33,37.20,25.60
+Sardinia	Sardinien|Sardegna|Sardaigne	IT	38.85,8.12,41.32,9.85
+Sicily	Sizilien|Sicilia|Sicile	IT	36.64,12.37,38.32,15.63
+Elba		IT	42.70,10.08,42.88,10.45
+Capri		IT	40.53,14.19,40.57,14.27
+Ischia		IT	40.69,13.84,40.77,13.97
+Tuscany	Toskana|Toscana|Toscane	IT	region
+Dolomites	Dolomiten|Dolomiti	IT
+Lake Garda	Gardasee|Lago di Garda	IT	45.55,10.55,45.90,10.90
+Amalfi Coast	Amalfiküste|Costiera Amalfitana	IT
+Corsica	Korsika|Corse	FR	41.33,8.53,43.03,9.57
+Provence		FR
+Côte d'Azur	Cote d'Azur|French Riviera	FR
+Brittany	Bretagne	FR	region
+Normandy	Normandie	FR	region
+Sylt		DE	54.73,8.27,55.06,8.47
+Rügen	Ruegen|Rugen	DE	54.23,13.15,54.69,13.78
+Usedom		DE
+Föhr	Foehr	DE	54.67,8.43,54.76,8.62
+Norderney		DE	53.69,7.09,53.73,7.30
+Borkum		DE	53.55,6.63,53.62,6.78
+Black Forest	Schwarzwald	DE
+Lake Constance	Bodensee|Lac de Constance	DE
+Engadin	Engadine	CH
+Ticino	Tessin	CH	region
+Gozo	Għawdex	MT	36.00,14.18,36.09,14.35
+Bali		ID	-8.85,114.43,-8.06,115.72
+Lombok		ID	-8.95,115.82,-8.20,116.72
+Phuket		TH	7.75,98.25,8.20,98.48
+Koh Samui	Ko Samui	TH	9.40,99.90,9.60,100.10
+Koh Phangan	Ko Pha Ngan	TH	9.65,99.95,9.82,100.10
+Koh Lanta	Ko Lanta	TH	7.45,99.02,7.70,99.15
+Zanzibar	Sansibar	TZ	-6.50,39.15,-5.70,39.60
+Maui		US	20.57,-156.70,21.04,-155.97
+Oahu	O'ahu	US	21.25,-158.29,21.72,-157.64
+Kauai		US	21.86,-159.79,22.24,-159.29
+Big Island	Hawaii Island	US	18.90,-156.08,20.28,-154.79
+Florida Keys		US	24.50,-82.00,25.35,-80.25
+Isle of Skye	Skye	GB	57.04,-6.80,57.72,-5.65
+Isle of Wight		GB	50.57,-1.59,50.77,-1.07
+Scottish Highlands		GB
+Lofoten		NO	67.80,12.00,68.60,15.50
+Bornholm		DK	54.98,14.68,55.30,15.16
+Gotland		SE	56.90,18.05,57.97,19.35
+Hvar		HR	43.08,16.38,43.22,17.22
+Krk		HR	44.97,14.42,45.26,14.83
+Brač	Brac	HR	43.24,16.38,43.42,16.89
+Istria	Istrien|Istra	HR
+Dalmatia	Dalmatien|Dalmacija	HR
+Djerba	Jerba	TN	33.65,10.73,33.95,11.08
+Bora Bora		PF	-16.56,-151.80,-16.42,-151.68
+Tahiti		PF	-17.90,-149.65,-17.47,-149.12
+Bavaria	Bayern	DE	region
+Saxony	Sachsen	DE	region
+Lower Saxony	Niedersachsen	DE	region
+Baden-Wurttemberg	Baden-Württemberg	DE	region
+Tyrol	Tirol	AT	region
+Styria	Steiermark	AT	region
+Carinthia	Kärnten|Kaernten	AT	region
+Valais	Wallis	CH	region
+Grisons	Graubünden|Graubuenden	CH	region
+Trentino-Alto Adige	Südtirol|Suedtirol|South Tyrol|Alto Adige	IT	region
+Lombardy	Lombardei|Lombardia	IT	region
+Piedmont	Piemont|Piemonte	IT	region
+Catalonia	Katalonien|Catalunya|Cataluña	ES	region
+Canary Islands	Kanaren|Kanarische Inseln|Canarias	ES	region
+Balearic Islands	Balearen|Illes Balears	ES	region
+Scotland	Schottland|Écosse	GB	region
+California	Kalifornien|Californie	US	region

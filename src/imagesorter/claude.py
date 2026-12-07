@@ -79,7 +79,7 @@ _ID = {"type": "string", "description": "The id of a photo or video, as the othe
 _FILTERS = {
     "kind": {"type": "string", "enum": ["photo", "video"], "description": "Only photos, or only videos."},
     "person": {"type": "string", "description": "Only items with this person (a name from list_people)."},
-    "place": {"type": "string", "description": "Only items from this town or country (a name from list_places)."},
+    "place": {"type": "string", "description": "Only items from this town, island, area or country (a name from list_places)."},
     "tag": {"type": "string", "description": "Only items with this tag, e.g. 'beach'."},
     "from": {"type": "string", "description": "Taken on or after this date: YYYY, YYYY-MM or YYYY-MM-DD."},
     "to": {"type": "string", "description": "Taken on or before this date: YYYY, YYYY-MM or YYYY-MM-DD."},
@@ -249,12 +249,19 @@ def _when(taken: str | None) -> str | None:
     return taken[:16].replace("T", " ")
 
 
+PLACE_HOW = {
+    "nearby": "probably: from a photo with GPS taken close in time",
+    "stay": "probably: the photos with GPS before and after it were taken there",
+    "folder": "probably: from the folder's name",
+    "mates": "probably: most photos in its folder were taken there",
+}
+
+
 def _place_text(p: dict | None) -> str | None:
-    if not p or not p.get("city"):
+    text = places.text_of(p)
+    if not text:
         return None
-    parts = [p["city"], p.get("region"), p.get("country")]
-    text = ", ".join(dict.fromkeys(x for x in parts if x))
-    return text + (" (probably: from a phone photo taken nearby in time)" if p.get("how") == "nearby" else "")
+    return text + (f" ({PLACE_HOW[p['how']]})" if p.get("how") in PLACE_HOW else "")
 
 
 def _people_in(conn, cids: list[str]) -> dict[str, list[str]]:
@@ -289,7 +296,7 @@ def _items(app, conn, st: dict, cids: list[str], extra: dict[str, dict] | None =
         f"SELECT content_id, kind, taken_local, taken_sort, time_source, duration_s, source_app FROM media WHERE content_id IN ({marks})",
         cids)}
     plc = {r["content_id"]: dict(r) for r in conn.execute(
-        f"SELECT content_id, city, region, country, how FROM media_place WHERE content_id IN ({marks})", cids)}
+        f"SELECT content_id, city, area, region, country, cc, how FROM media_place WHERE content_id IN ({marks})", cids)}
     summary = {r[0]: r[1] for r in conn.execute(
         f"SELECT content_id, text FROM descriptions WHERE t0 IS NULL AND content_id IN ({marks})", cids)}
     tags: dict[str, list[str]] = {}
@@ -353,7 +360,7 @@ def _filters(conn, args: dict) -> dict:
         if name not in known:
             raise ToolError(f"No photos or videos from {args['place']!r} in the library. Use list_places for the names.")
         kind, value = known[name]
-        f["place" if kind == "place" else "country"] = value
+        f[kind if kind in ("place", "area") else "country"] = value
     return f
 
 
@@ -524,7 +531,12 @@ def list_places(app, conn, st, args) -> Result:
             a, b = span.get(t["id"], (None, None))
             towns.append({"town": t["name"], "region": t["region"], "items": t["count"],
                           "first": (a or "")[:10] or None, "last": (b or "")[:10] or None})
-        out.append({"country": c["name"], "items": c["count"], "towns": towns})
+        entry = {"country": c["name"], "items": c["count"], "towns": towns}
+        if c["areas"]:
+            entry["islands_and_areas"] = [{"name": a["name"], "items": a["count"]} for a in c["areas"][:20]]
+        if c["vague"]:
+            entry["town_unknown"] = c["vague"]
+        out.append(entry)
     data = {"countries": out} if out else {"countries": [], "note": "No photos with a location yet."}
     return Result(_text(data), items=sum(c["items"] for c in out))
 

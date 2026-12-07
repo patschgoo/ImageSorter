@@ -56,8 +56,11 @@ Under it, **milestone 1 (skeleton)**:
   person a name, merge two groups that are the same person, or remove a wrong face in the viewer;
   corrections are kept when new photos arrive. Search by name: `Anna`, `Anna beach`
 - **Places** without the internet: every photo with GPS gets its town and country from a list of
-  162,000 towns that ships with the app (GeoNames). Camera photos without GPS borrow the place of
-  a phone photo taken within two hours. Search `Lisbon`, `Lissabon` or `Portugal`, or browse the
+  162,000 towns that ships with the app (GeoNames). Camera photos without GPS get their place from
+  the phone photos taken around them (within two hours, or before and after them in the same town
+  or country), from their folder's name (`2019 Mallorca`), from their folder mates, or from you
+  (**Set place…**). Camera clocks that were off are found with photos of the same moment from the
+  phone, and corrected. Search `Lisbon`, `Lissabon`, `Mallorca` or `Portugal`, or browse the
   **Places** screen: a world map with photo clusters (Natural Earth, drawn offline) and a list of
   countries and towns
 - Names and places combine with the rest of a search: `Anna in Lisbon`, `dog Munich`

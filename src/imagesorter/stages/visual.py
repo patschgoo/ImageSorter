@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from imagesorter import tools
+from imagesorter import clock, tools
 from imagesorter.ai import models as ai_models
 from imagesorter.ai.runtime import Embedder, get_embedder, prepare, prepare_raw
 from imagesorter.db import data_dir_of, get_setting, setting_bool, transaction
@@ -168,4 +168,6 @@ STAGE = Stage(
     lane="gpu",
     title="Making pictures searchable",
     check=check,
+    after=clock.work_out,               # camera clocks are checked with the picture vectors
+    after_title="Checking camera clocks against the phone",
 )

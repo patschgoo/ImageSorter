@@ -379,3 +379,12 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .answer .warn { color: var(--bad); margin: 8px 0 0; }
 .answer .ref { border: 0; padding: 0 5px; margin: 0 1px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; vertical-align: 1px; }
 .tile .ref-num { position: absolute; left: 6px; top: 6px; min-width: 20px; padding: 0 5px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; text-align: center; }
+
+/* Places: islands and areas, places without a town, and Set place… */
+.place-list .town.area { font-style: italic; }
+.place-list .town.vague { color: var(--muted); cursor: default; }
+.place-results { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; margin: 8px 0; }
+.place-results .folder-row.picked { background: rgba(245, 165, 36, .16); outline: 1px solid var(--accent); }
+.place-scope { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; }
+.place-scope .radio { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.dialog .actions .grow { flex: 1; }

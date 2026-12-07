@@ -59,7 +59,7 @@ SIMILAR_SMALL = 0.62   # libraries too small to measure a background (under 20 i
 SIMILAR_SHOWN = 300
 
 
-FILTER_KEYS = ("kind", "source", "year", "person", "place", "country", "bbox", "tag", "from", "to")
+FILTER_KEYS = ("kind", "source", "year", "person", "place", "area", "country", "bbox", "tag", "from", "to")
 # Words that say nothing about what is in a picture: not looked for in descriptions.
 DESCRIPTION_STOP = {"a", "an", "the", "is", "are", "was", "of", "in", "on", "at", "with", "and", "or", "to", "for",
                     "from", "by", "my", "our", "his", "her", "their", "some", "photo", "photos", "picture",
@@ -88,8 +88,11 @@ class Names:
             out["person"] = tuple(p for p, _ in self.people)
         towns = tuple(v for k, v, _ in self.places if k == "place")
         countries = tuple(v for k, v, _ in self.places if k == "country")
+        areas = tuple(v for k, v, _ in self.places if k == "area")
         if towns:
             out["place"] = towns
+        if areas:
+            out["area"] = areas
         if countries:
             out["country"] = countries
         return out

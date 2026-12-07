@@ -52,7 +52,7 @@ def test_places_from_gps_and_borrowed(conn, gaz):
     media(conn, "c1:wa", "2023-05-14T12:05:00", "whatsapp")                       # sent, not taken here
     media(conn, "c1:guess", "2023-05-14T12:10:00", "camera", time_source="filename")  # time only from the name
     r = places.update(conn, gaz=gaz)
-    assert r == {"changed": True, "placed": 2, "borrowed": 1}
+    assert r["placed"] == 2 and r["borrowed"] == 1 and r["by_how"] == {"gps": 1, "nearby": 1}
     phone, dslr = places.place_of(conn, "c1:phone"), places.place_of(conn, "c1:dslr")
     assert phone["city"] == "Lisbon" and phone["how"] == "gps" and phone["country"] == "Portugal"
     assert dslr["city"] == "Lisbon" and dslr["how"] == "nearby" and dslr["gap_min"] == 40
@@ -76,3 +76,159 @@ def test_search_text_names_people_and_places(conn, gaz):
     assert split_names(conn, "Lissabon").places[0][0] == "place"      # German name of the town
     assert split_names(conn, "Portugal").places == [("country", "PT", "Portugal")]
     assert split_names(conn, "dog in the snow").rest == "dog in the snow"
+
+
+# -- worked-out places: stays, UTC videos, folder names, folder mates, set by hand -------------------
+
+BCN = (41.3874, 2.1686)
+MADRID = (40.4168, -3.7038)
+VALENCIA = (39.4699, -0.3763)
+LISBON = (38.7108, -9.1365)
+ZURICH = (47.3769, 8.5417)
+
+
+def add(conn, cid, taken=None, *, path=None, at=None, ts="exif", source="camera", offset=None, utc=None, kind="photo"):
+    lat, lon = at or (None, None)
+    conn.execute(
+        "INSERT INTO media(content_id, kind, size, created_at, taken_local, tz_offset_min, taken_utc, taken_sort,"
+        " time_source, source_app, gps_lat, gps_lon) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (cid, kind, 1, now(), taken, offset, utc, taken, ts, source, lat, lon),
+    )
+    conn.execute("INSERT INTO volumes(volume_id, guid, is_online) VALUES (1, 'v', 1) ON CONFLICT DO NOTHING")
+    rel = path or f"Photos/{cid[3:]}.jpg"
+    conn.execute(
+        "INSERT INTO files(volume_id, rel_path, rel_key, name, size, mtime_ns, kind, content_id, first_seen_at,"
+        " updated_at) VALUES (1,?,?,?,1,1,?,?,1,1)", (rel, rel.lower(), rel.rpartition("/")[2], kind, cid))
+
+
+def test_a_stay_between_two_phone_photos_in_the_same_town(conn, gaz):
+    add(conn, "c1:mon", "2024-06-03T10:00:00", at=BCN, source=None)
+    add(conn, "c1:wed", "2024-06-05T18:00:00", at=BCN, source=None)
+    add(conn, "c1:tue", "2024-06-04T15:00:00")                           # the camera, no GPS
+    add(conn, "c1:chat", "2024-06-04T15:00:00", source="whatsapp")      # sent then, not taken there
+    r = places.update(conn, gaz=gaz)
+    assert r["by_how"] == {"gps": 2, "stay": 1}
+    p = places.place_of(conn, "c1:tue")
+    assert p["city"] == "Barcelona" and p["how"] == "stay" and p["level"] == "town"
+    assert p["detail"]["before"]["name"] == "mon.jpg" and p["detail"]["after"]["place"] == "Barcelona"
+    assert places.place_of(conn, "c1:chat") is None
+
+
+def test_a_stay_in_one_country_knows_only_the_country(conn, gaz):
+    add(conn, "c1:a", "2024-06-03T10:00:00", at=MADRID)
+    add(conn, "c1:b", "2024-06-07T18:00:00", at=VALENCIA)               # 4 days later, another region
+    add(conn, "c1:mid", "2024-06-05T12:00:00")
+    add(conn, "c1:day", "2024-06-05T00:00:00", ts="filename_date")      # a date without a time: that day
+    places.update(conn, gaz=gaz)
+    p = places.place_of(conn, "c1:mid")
+    assert p["level"] == "country" and p["cc"] == "ES" and p["city"] is None and p["lat"] is None
+    assert places.text_of(p) == "Somewhere in Spain"
+    assert places.place_of(conn, "c1:day")["level"] == "country"
+    es = places.summary(conn)[0]
+    assert es["count"] == 4 and es["vague"] == 2 and len(places.points(conn)) == 2     # not on the map
+
+
+def test_no_stay_across_a_border_or_too_long(conn, gaz):
+    add(conn, "c1:a", "2024-06-03T10:00:00", at=LISBON)
+    add(conn, "c1:b", "2024-06-04T10:00:00", at=MADRID)
+    add(conn, "c1:travel", "2024-06-03T18:00:00")                       # a travel day
+    add(conn, "c1:c", "2024-07-04T10:00:00", at=MADRID)
+    add(conn, "c1:month", "2024-06-20T10:00:00")                        # Madrid both sides, but 30 days apart
+    places.update(conn, gaz=gaz)
+    assert places.place_of(conn, "c1:travel") is None and places.place_of(conn, "c1:month") is None
+
+
+def test_a_video_with_only_utc_is_compared_in_utc_and_gets_the_local_time(conn, gaz):
+    # The phone's photo: 14:00 in Barcelona (UTC+2) is 12:00 UTC. The camera's video says 12:20 UTC.
+    add(conn, "c1:phone", "2024-06-03T14:00:00", at=BCN, offset=120, utc="2024-06-03T12:00:00Z")
+    add(conn, "c1:clip", "2024-06-03T13:20:00", ts="quicktime_utc", utc="2024-06-03T12:20:00Z", kind="video")
+    places.update(conn, gaz=gaz)
+    p = places.place_of(conn, "c1:clip")
+    assert p["how"] == "nearby" and p["gap_min"] == 20 and p["city"] == "Barcelona"
+    clip = conn.execute("SELECT * FROM media WHERE content_id='c1:clip'").fetchone()
+    assert clip["taken_local"] == "2024-06-03T14:20:00" and clip["tz_offset_min"] == 120
+    assert conn.execute("SELECT kind, shift_min FROM time_fix").fetchone()[:] == ("zone", 120)
+    assert not places.update(conn, gaz=gaz)["changed"]                  # settled
+    conn.execute("DELETE FROM files WHERE content_id='c1:phone'")       # the phone photo goes
+    conn.execute("DELETE FROM media WHERE content_id='c1:phone'")
+    places.update(conn, gaz=gaz)
+    clip = conn.execute("SELECT * FROM media WHERE content_id='c1:clip'").fetchone()
+    assert clip["taken_local"] == "2024-06-03T13:20:00" and clip["tz_offset_min"] is None    # its own guess again
+    assert conn.execute("SELECT COUNT(*) FROM time_fix").fetchone()[0] == 0
+
+
+def test_folder_names(conn, gaz):
+    add(conn, "c1:m", "2019-07-10T00:00:00", ts="mtime", path="Bilder/2019-07 Mallorca Urlaub/DSC_0001.JPG")
+    add(conn, "c1:v", None, ts=None, path="Fotos/Spanien/Valencia/IMG_1.JPG")
+    add(conn, "c1:s", None, ts=None, path="Sofia Geburtstag/IMG_2.JPG")            # a name, most likely
+    add(conn, "c1:zh", "2015-04-02T11:00:00", at=ZURICH)
+    add(conn, "c1:p", "2015-04-02T15:00:00", path="Paris 2015/IMG_3.JPG")           # the phone was in Zurich then
+    places.update(conn, gaz=gaz)
+    m = places.place_of(conn, "c1:m")
+    assert m["how"] == "folder" and m["level"] == "area" and m["area"] == "Mallorca" and m["cc"] == "ES"
+    assert m["detail"] == {"folder": "2019-07 Mallorca Urlaub"}
+    assert places.place_of(conn, "c1:v")["city"] == "Valencia"
+    assert places.place_of(conn, "c1:s") is None and places.place_of(conn, "c1:p") is None
+    assert split_names(conn, "Mallorca").places == [("area", "Mallorca", "Mallorca")]
+    assert split_names(conn, "Majorca beach").places[0][0] == "area"
+
+
+def test_a_folder_name_makes_a_stay_more_exact(conn, gaz):
+    add(conn, "c1:a", "2024-06-03T10:00:00", at=MADRID)
+    add(conn, "c1:b", "2024-06-07T18:00:00", at=BCN)
+    add(conn, "c1:c", "2024-06-05T12:00:00", path="Spanien 2024/Valencia/DSC_1.JPG")
+    places.update(conn, gaz=gaz)
+    p = places.place_of(conn, "c1:c")
+    assert p["city"] == "Valencia" and p["how"] == "folder" and p["detail"]["before"]["place"] == "Madrid"
+
+
+def test_folder_mates(conn, gaz):
+    for i in range(3):
+        add(conn, f"c1:g{i}", f"2023-05-1{i}T12:00:00", at=LISBON, path=f"Trip/G{i}.jpg")
+    add(conn, "c1:undated", None, ts="mtime", path="Trip/DSC_9.jpg")
+    add(conn, "c1:later", "2023-09-01T12:00:00", path="Trip/DSC_10.jpg")            # months after the trip
+    places.update(conn, gaz=gaz)
+    p = places.place_of(conn, "c1:undated")
+    assert p["how"] == "mates" and p["city"] == "Lisbon" and p["detail"] == {"folder": "Trip", "n": 3}
+    assert places.place_of(conn, "c1:later") is None
+
+
+def test_set_a_place_by_hand(conn, gaz):
+    add(conn, "c1:gps", "2024-06-03T10:00:00", at=MADRID)
+    add(conn, "c1:cam", "2024-06-03T10:30:00")
+    lisbon = next(d for d in gaz.find("Lisbon") if d["level"] == "town")
+    assert gaz.find("Spai")[0]["name"] == "Spain" and gaz.find("Teneriffa")[0]["level"] == "area"
+    places.set_manual(conn, ["c1:gps"], lisbon, gaz=gaz)                # the GPS was wrong
+    assert places.place_of(conn, "c1:gps")["city"] == "Lisbon" and places.place_of(conn, "c1:gps")["manual"]
+    assert places.place_of(conn, "c1:cam")["city"] == "Lisbon"         # and the camera photo follows it
+    places.set_manual(conn, ["c1:cam"], {"level": "none"}, gaz=gaz)
+    assert places.place_of(conn, "c1:cam") == {"how": "none", "manual": True}
+    places.set_manual(conn, ["c1:gps", "c1:cam"], None, gaz=gaz)       # work them out again
+    assert places.place_of(conn, "c1:cam")["city"] == "Madrid" and not places.place_of(conn, "c1:gps")["manual"]
+    with pytest.raises(ValueError):
+        places.set_manual(conn, ["c1:cam"], {"level": "town", "id": -1}, gaz=gaz)
+
+
+@pytest.mark.parametrize(("folder", "level", "name", "sure"), [
+    ("Bilder/2019/2019-07 Mallorca Urlaub", "area", "Mallorca", True),
+    ("Mallorca Island", "area", "Mallorca", True),              # not Iceland ("Island" in German)
+    ("Island 2018", "country", "IS", False),                    # Iceland, if the GPS agrees
+    ("Fotos/Spanien/Valencia", "town", "Valencia", True),       # the one in Spain
+    ("Valencia", "town", "Valencia", True),                     # the city in the Spanish region of that name
+    ("Urlaub Toskana", "region", "Tuscany", True),
+    ("Bayern 2020", "region", "Bavaria", True),
+    ("Florida 2012", "region", "Florida", True),                # the state, not a town of that name
+    ("Reise nach Lissabon", "town", "Lisbon", True),
+    ("2018 New York", "town", "New York City", True),
+    ("Sofia Geburtstag", "town", "Sofia", False),               # most likely a name
+    ("Phone/WhatsApp/Media/WhatsApp Images", None, None, True),  # not Médéa in Algeria
+    ("DCIM/100CANON", None, None, True),
+])
+def test_places_in_folder_names(gaz, folder, level, name, sure):
+    spots, confirm, _ = places.folder_spots(gaz, folder)
+    if level is None:
+        assert spots == []
+        return
+    s = spots[0]
+    assert s.level == level and (s.town.name if s.town else s.area or s.region or s.cc) == name
+    assert confirm is (not sure)

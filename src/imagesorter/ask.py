@@ -269,20 +269,22 @@ def _line(n: int, it: dict) -> str:
 def _places(conn, filters: dict, dropped: list[str]) -> dict:
     where, args = library.filter_sql(filters)
     rows = conn.execute(
-        f"SELECT mp.place_id, mp.city, mp.country, COUNT(*) AS n,"
+        f"SELECT mp.place_id, mp.cc, mp.city, mp.country, COUNT(*) AS n,"
         f" MIN(CASE WHEN {library.DATED} THEN m.taken_sort END) AS a, MAX(CASE WHEN {library.DATED} THEN m.taken_sort END) AS b"
         f" FROM media_place mp JOIN media m USING (content_id)"
-        f" WHERE mp.cc IS NOT NULL AND {where} GROUP BY mp.place_id ORDER BY a IS NULL, a", args).fetchall()
+        f" WHERE mp.cc IS NOT NULL AND {where} GROUP BY COALESCE(mp.place_id, mp.cc) ORDER BY a IS NULL, a", args).fetchall()
     lines, cids, out = [], [], []
     for i, r in enumerate(rows[:30]):
         a, b = (r["a"] or "")[:10], (r["b"] or "")[:10]
         span = "date unknown" if not a else a if a == b else f"{a} to {b}"
-        lines.append(f"[{i + 1}] {r['city']}, {r['country']}: {r['n']} photos and videos, {span}")
+        where_ = f"{r['city']}, {r['country']}" if r["city"] else f"{r['country']} (town unknown)"
+        lines.append(f"[{i + 1}] {where_}: {r['n']} photos and videos, {span}")
         out.append({"town": r["city"], "country": r["country"], "items": r["n"], "first": (r["a"] or "")[:10],
                     "last": (r["b"] or "")[:10]})
         first = conn.execute(           # one photo or video from each place, to show
             f"SELECT m.content_id FROM media_place mp JOIN media m USING (content_id)"
-            f" WHERE mp.place_id=? AND {where} ORDER BY {library.OLDEST_FIRST} LIMIT 1", [r["place_id"], *args]).fetchone()
+            f" WHERE COALESCE(mp.place_id, mp.cc)=? AND {where} ORDER BY {library.OLDEST_FIRST} LIMIT 1",
+            [r["place_id"] if r["place_id"] is not None else r["cc"], *args]).fetchone()
         if first:
             cids.append(first[0])
     found = f"{len(rows)} places" + (f"; nothing in the library is called {', '.join(dropped)}" if dropped else "")

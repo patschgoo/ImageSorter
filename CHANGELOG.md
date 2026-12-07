@@ -53,6 +53,19 @@ Milestone 7: your library on your phone. And asking questions without the intern
   removed it) gets one from the files the camera numbered just before and after it, in the same
   folder and from the same camera, when those are at most 3 days apart. The viewer shows "About …"
   and which two files it came from. The guess goes again if those files change or go away
+- **Places for photos without GPS, worked out more widely.** Besides the phone photo taken
+  within two hours: the photos with a place before and after it, when they agree (the same town
+  within 3 days; the same island, region or country within 7 days, shown as "Somewhere in Spain");
+  the folder's name (`2019 Mallorca`, `Urlaub Toskana`, `Spanien/Valencia`, in several languages,
+  with islands and holiday areas, checked against the GPS of those hours); and the other photos in
+  its folder. The viewer says what each place came from
+- **Set place…** in the viewer: set a town, island, region or country by hand, for one photo, its
+  folder's day or the whole folder. It wins over everything, also GPS, and helps place the photos
+  around it; **No place** takes a wrong one away
+- **Camera clocks:** with smart search on, a camera clock that was off (home time on a trip,
+  summer time) is found from photos of the same moment taken with the phone, and the camera's
+  photos and videos of that trip are moved to the right time
+- Videos that store only UTC are matched in UTC and, once placed, show the local time of the place
 - **No date:** files with only a file date (often the day they were copied) come last in the
   library under "No date", and are left out of years, date ranges and the dates in answers, so
   they no longer show up as taken on the day you copied them
