@@ -1,0 +1,102 @@
+/* The globe on Places (globe.js), in the app window and on the phone page. */
+.globe-box {
+  --globe-ink: var(--text-strong, var(--strong, #F3F4F7));
+  --globe-edge: var(--line-strong, var(--edge, #343A46));
+  --globe-sea-a: #25476B; --globe-sea-b: #132B47; --globe-sea-c: #0A1728;
+  --globe-land: #3B4756; --globe-coast: #6F7F92; --globe-border: rgba(255, 255, 255, .16); --globe-grid: rgba(255, 255, 255, .055);
+  --globe-glow: rgba(96, 156, 235, .34); --globe-glow-off: rgba(96, 156, 235, 0);
+  --globe-shade: rgba(2, 6, 14, .62); --globe-shine: rgba(255, 255, 255, .13); --globe-rim: rgba(140, 190, 255, .2);
+  --globe-star: #FFFFFF;
+  --globe-name: #E9EEF5; --globe-name-halo: rgba(8, 14, 24, .8); --globe-country: rgba(214, 226, 242, .62);
+  --globe-dim: 0.82; --globe-t-name: #F4F6FA; --globe-t-halo: rgba(6, 10, 18, .82); --globe-t-country: rgba(244, 247, 252, .9);
+  --globe-t-coast: rgba(8, 16, 30, .55); --globe-t-border: rgba(255, 255, 255, .42); --globe-t-shade: rgba(2, 6, 14, .42);
+  --globe-point: #F5A524; --globe-point-ring: #FFF4DC; --globe-point-text: #1A1206;
+  --globe-pin: #4C9BFF; --globe-pin-ring: #FFFFFF;
+  --globe-frame: #F3F4F7; --globe-empty: #2A2F39;
+  --globe-label-bg: rgba(10, 14, 22, .82); --globe-label-text: #F3F4F7;
+  --globe-panel: rgba(21, 24, 30, .92);
+  position: relative; overflow: hidden; border-radius: 14px; border: 1px solid var(--line);
+  background: radial-gradient(120% 90% at 50% 38%, #141B28 0%, #0B0E14 58%, #07090D 100%);
+  min-height: 320px;
+}
+:root[data-theme="light"] .globe-box {
+  --globe-sea-a: #D9ECFA; --globe-sea-b: #B9D7EE; --globe-sea-c: #8FB6D9;
+  --globe-land: #FBFAF6; --globe-coast: #8FA3B8; --globe-border: rgba(40, 60, 90, .24); --globe-grid: rgba(40, 70, 110, .09);
+  --globe-glow: rgba(70, 130, 215, .26); --globe-glow-off: rgba(70, 130, 215, 0);
+  --globe-shade: rgba(28, 52, 96, .34); --globe-shine: rgba(255, 255, 255, .3); --globe-rim: rgba(60, 110, 190, .16);
+  --globe-star: ;
+  --globe-name: #1B2636; --globe-name-halo: rgba(255, 255, 255, .88); --globe-country: rgba(38, 58, 90, .62);
+  --globe-dim: 1; --globe-t-name: #141C28; --globe-t-halo: rgba(255, 255, 255, .9); --globe-t-country: rgba(30, 42, 60, .88);
+  --globe-t-coast: rgba(40, 80, 130, .5); --globe-t-border: rgba(60, 50, 60, .45); --globe-t-shade: rgba(28, 52, 96, .26);
+  --globe-point: #C97800; --globe-point-ring: #FFFFFF; --globe-point-text: #FFFFFF;
+  --globe-pin: #1F6FD6; --globe-pin-ring: #FFFFFF;
+  --globe-frame: #FFFFFF; --globe-empty: #D5DAE1;
+  --globe-label-bg: rgba(255, 255, 255, .92); --globe-label-text: #0D1119;
+  --globe-panel: rgba(255, 255, 255, .94);
+  background: radial-gradient(120% 90% at 50% 38%, #FFFFFF 0%, #EEF2F7 60%, #E2E8F0 100%);
+}
+.globe-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; outline-offset: -3px; }
+.globe-box canvas.globe-terrain { pointer-events: none; }
+.globe-box canvas.dragging { cursor: grabbing; }
+.globe-box svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+.globe-top { position: absolute; left: 12px; top: 12px; right: 64px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; pointer-events: none; }
+.globe-top > * { pointer-events: auto; }
+.globe-find { position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 240px; min-width: 150px; min-height: 40px; padding: 0 12px;
+  border-radius: 11px; border: 1px solid var(--globe-edge); background: var(--globe-panel); color: var(--muted); backdrop-filter: blur(8px); }
+.globe-find:focus-within { border-color: var(--accent); }
+.globe-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--globe-ink); font: inherit; font-size: max(1em, 14px); padding: 0; }
+.globe-box.narrow .globe-find input { font-size: 16px; }
+.globe-results { position: absolute; left: -1px; right: -1px; top: calc(100% + 6px); z-index: 3; display: flex; flex-direction: column; padding: 4px;
+  border-radius: 11px; border: 1px solid var(--globe-edge); background: var(--card); box-shadow: 0 12px 30px rgba(0, 0, 0, .35); max-height: 260px; overflow-y: auto; }
+.globe-results button { display: flex; flex-direction: column; gap: 1px; text-align: left; border: 0; background: none; padding: 7px 9px; border-radius: 8px; color: var(--text); }
+.globe-results button:hover, .globe-results button:focus-visible { background: var(--hover-soft, var(--raised)); }
+.globe-results strong { font-weight: 600; color: var(--globe-ink); }
+.globe-results small, .globe-results .sub { color: var(--faint); font-size: 12.5px; }
+.globe-results p { margin: 0; padding: 7px 9px; }
+
+.globe-tool { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 40px; min-height: 40px; padding: 0;
+  border-radius: 11px; border: 1px solid var(--globe-edge); background: var(--globe-panel); color: var(--globe-ink); backdrop-filter: blur(8px); font: inherit; font-weight: 500; }
+.globe-tool:hover { border-color: var(--faint); }
+.globe-tool.wide { padding: 0 14px 0 11px; white-space: nowrap; }
+.globe-tool.wide svg { color: var(--globe-pin); }
+.globe-tool[aria-pressed="true"] { background: var(--globe-pin); border-color: var(--globe-pin); color: #fff; }
+.globe-tool[aria-pressed="true"] svg { color: #fff; }
+.globe-tools { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
+
+.globe-hint { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 999px;
+  background: var(--globe-pin); color: #fff; font-weight: 600; font-size: 13px; text-align: center; box-shadow: 0 6px 20px rgba(0, 0, 0, .3); pointer-events: none; }
+.globe-box.narrow .globe-hint { top: 108px; }
+.globe-note { position: absolute; right: 10px; bottom: 8px; font-size: 11px; color: var(--muted); pointer-events: none; padding: 2px 8px; border-radius: 6px; background: var(--globe-panel); }
+
+.globe-card { position: absolute; left: 12px; bottom: 12px; width: min(340px, calc(100% - 24px)); max-height: calc(100% - 76px); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 14px; border: 1px solid var(--globe-edge); background: var(--card);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .4); animation: globe-card .22s ease-out; z-index: 2; }
+.globe-box.narrow .globe-card { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 72%; padding: 14px; }
+@keyframes globe-card { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { .globe-card { animation: none; } }
+.globe-card h3 { margin: 0; padding-right: 34px; font-size: 18px; font-weight: 650; letter-spacing: -0.2px; color: var(--globe-ink); overflow-wrap: anywhere; }
+.globe-card h4 { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+.globe-card p { margin: 0; }
+.globe-card .sub { color: var(--muted); font-size: 13px; }
+.globe-kicker { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--globe-pin); }
+.globe-kicker svg { width: 15px; height: 15px; }
+.globe-notetext { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); padding: 9px 11px; border-radius: 9px; background: var(--field); border: 1px solid var(--line); }
+.globe-near { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--line); }
+.globe-x { position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--muted); padding: 0; }
+.globe-x:hover { background: var(--hover-soft, var(--raised)); color: var(--globe-ink); }
+.globe-strip { display: flex; gap: 4px; padding: 0; border: 0; background: none; border-radius: 9px; overflow: hidden; }
+.globe-strip img, .globe-strip .more { flex: 1 1 0; min-width: 0; aspect-ratio: 1; max-width: 25%; object-fit: cover; border-radius: 7px; background: var(--globe-empty); display: block; }
+.globe-strip .more { display: grid; place-items: center; color: var(--muted); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; background: var(--field); border: 1px solid var(--line); }
+.globe-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.globe-actions .btn { min-height: 38px; padding: 0 14px; border-radius: 9px; display: inline-flex; align-items: center; }
+.globe-actions .btn.danger { margin-left: auto; color: var(--bad); }
+.globe-form { display: flex; flex-direction: column; gap: 6px; }
+.globe-form label { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+.globe-form input, .globe-form textarea { width: 100%; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--globe-edge); background: var(--field); color: var(--globe-ink);
+  font: inherit; font-size: max(1em, 14px); resize: vertical; }
+.globe-box.narrow .globe-form input, .globe-box.narrow .globe-form textarea { font-size: 16px; }
+.globe-form input:focus, .globe-form textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.globe-error { color: var(--bad); font-size: 13px; min-height: 0; }
+.globe-error:empty { display: none; }
+.globe-coords { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }

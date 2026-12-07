@@ -643,8 +643,13 @@ async function renderPlaces(cached = false) {
       "Places come from the location your phone or camera saved in each photo."));
     return;
   }
-  $("map-box").hidden = !!nameFilter() || !r.points.length;
+  const noMap = !!nameFilter() || !r.points.length, globe = placesMode() === "globe";
+  $("places-switch").hidden = noMap;
+  for (const b of $("places-switch").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.mode === placesMode()));
+  $("map-box").hidden = noMap || globe;
+  $("globe-box").hidden = $("pins-list").hidden = noMap || !globe;
   if (!$("map-box").hidden) showMap(r);
+  if (!$("globe-box").hidden) showGlobe(r);
   const list = h("div", { class: "list" });
   for (const c of r.countries) {
     const towns = c.towns.filter((t) => matches(t.name, t.region, c.name));
@@ -662,6 +667,53 @@ async function renderPlaces(cached = false) {
   }
   if (!list.children.length) { noneFound(v); return; }
   v.append(h("h2", {}, nameFilter() ? `Places for “${$("q").value.trim()}”` : plural(r.with_gps, "item") + tr(" with a place")), list);
+}
+
+// -- the globe (globe.js): your photos as points, and pins for places you want to go ---------------------
+let GLOBE = null;
+const placesMode = () => (localStorage.getItem("places-view") === "map" ? "map" : "globe");
+$("places-switch").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) { localStorage.setItem("places-view", b.dataset.mode); renderPlaces(true); }
+});
+
+function showPins(pins) {
+  const box = $("pins-list"), can = !!(state.me && state.me.edit);
+  const up = () => $("globe-box").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  box.replaceChildren(
+    h("h2", {}, h("span", {}, "Places to visit"),
+      can ? h("button", { type: "button", class: "link", onclick: () => { GLOBE.startPin(); up(); } }, "Pin a place") : null),
+    pins.length ? h("div", { class: "list" }, pins.map((p) => h("button", { type: "button", class: "row pin", onclick: () => { GLOBE.showPin(p.id); up(); } },
+      h("span", { class: "grow" }, document.createTextNode(p.name), h("small", {}, document.createTextNode(" · " + ((p.note || "").split("\n")[0] || [p.city, p.country].filter(Boolean).join(", "))))))))
+      : h("p", { class: "sub pins-none" }, can ? "No pins yet. Pin a place you want to go." : "No pins yet."));
+}
+
+function showGlobe(r) {
+  const towns = r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name })));
+  if (!GLOBE) {
+    const send = (method, path, body) => api(path, { method, body });
+    GLOBE = Globe.create($("globe-box"), {
+      world: "/ui/world.json", labels: "/ui/labels.json", terrain: "/ui/terrain.jpg", tiles: r.map,
+      thumb: (id) => withKey(`/thumb/${id}`), canEdit: !!(state.me && state.me.edit),
+      api: {
+        find: async (q) => (await api(`/api/places/find?where=1&q=${encodeURIComponent(q)}`)).places.filter((p) => p.lat != null),
+        near: (lat, lon) => api(`/api/places/near?lat=${lat}&lon=${lon}`),
+        addPin: (pin) => send("POST", "/api/pins", pin),
+        changePin: (id, change) => send("POST", `/api/pins/${id}`, change),
+        removePin: (id) => send("DELETE", `/api/pins/${id}`),
+      },
+      onOpen: (a) => {
+        state.area = { box: a.box, name: a.title };
+        state.person = state.place = state.country = state.album = null;
+        show("library");
+        reload();
+      },
+      onPins: showPins,
+    });
+    showPins([]);
+    api("/api/pins").then((p) => { GLOBE.setPins(p.pins); showPins(p.pins); }).catch(() => {});
+  }
+  GLOBE.setData({ points: r.points, towns });
 }
 
 // -- the map: Natural Earth outlines (ui/world.json, no map service) with your photos in groups ------------

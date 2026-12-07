@@ -16,6 +16,19 @@ how to install.
 - **On the phone** too: the same button at the top of the date sheet, with 1, 2 or 6 pictures per
   day, the day by the hour, and **Show in library**
 - In German, French, Spanish, Italian and Dutch as well
+- **A globe in Places:** Places now opens on a globe you can spin, with terrain, country and city
+  names, and a point wherever your photos and videos were taken. Zoom in and the points split up
+  until each stands on its exact GPS spot; click one to see what was taken there. **Globe / Map**
+  at the top switches back to the flat map. On the phone page too
+- **Pin places you want to go:** **Pin a place** sets a pin anywhere on the globe (or on a place
+  you searched for), with a name and a note. Each pin shows your own photos from within 50 km, and
+  the pins are listed beside the globe and on **Travel**, where **Show on the globe** flies to
+  one. Pins are part of the backup file. A paired phone can set pins if it may make changes
+- **Streets and terrain close up:** zoomed in to towns and streets, the globe loads a street map
+  with shaded terrain from the internet (OpenTopoMap, made from OpenStreetMap). The map service
+  sees which area you look at, never your photos. Without internet the globe keeps working with
+  the map that comes with ImageSorter, which fades to a clean map close up. Settings → **Globe** →
+  **Online map close up** turns it off, and **Map service** takes another map
 
 ## 0.9.0
 

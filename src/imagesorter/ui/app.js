@@ -971,6 +971,13 @@ async function renderSettings() {
     settingSwitch(s, "show_originals", "Show originals next to their edits",
       "Off: an edited photo or video shows only the edit, with Edited / Original in the viewer. On: the original is in the library too, as a photo of its own (also on the phone page).",
       () => { toast("Saved."); S.items = []; pollSoon(); })));
+  view.append(h("div", { class: "card" }, h("h2", {}, "Globe"),
+    settingSwitch(s, "online_map", "Online map close up",
+      "On: zoomed in to towns and streets, the globe in Places loads map pieces from the internet, so you see streets and terrain. The map service sees which area you look at, never your photos. Off, or without internet: the globe uses only the map that comes with ImageSorter."),
+    h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "Map service"),
+      h("span", {}, s.map_tiles ? document.createTextNode(s.map_tiles) : "OpenTopoMap: OpenStreetMap streets on shaded terrain.")),
+      s.map_tiles ? h("button", { type: "button", class: "btn small", onclick: () => setMapService("") }, "Use OpenTopoMap") : null,
+      h("button", { type: "button", class: "btn small", onclick: chooseMapService }, "Change…"))));
   if (!st.server) view.append(renderStartCard(s));
   view.append(renderAppearanceCard(s));
   view.append(renderSearchSettings(st, toggle));
@@ -1058,6 +1065,16 @@ function renderAboutCard(st, s) {
 }
 
 // One switch in Settings (renderSettings has its own copy with the same look).
+// Another map service for the globe's online map: its address with {z}, {x} and {y} in it. Empty: the usual one.
+async function chooseMapService() {
+  const value = await dialog({ title: "Map service", message: "The address of a map service, with {z}, {x} and {y} in it.",
+    okLabel: "Save", input: { placeholder: "https://…/{z}/{x}/{y}.png" } });
+  if (value) setMapService(value);
+}
+async function setMapService(value) {
+  try { await api("POST", "/settings", { key: "map_tiles", value }); toast("Saved."); renderSettings(); } catch (e) { toast(e.message, 6000); }
+}
+
 function settingSwitch(s, key, title, text, onChange) {
   const input = h("input", { type: "checkbox", role: "switch", "aria-label": title, ...(s[key] ? { checked: true } : {}) });
   input.addEventListener("change", async () => {

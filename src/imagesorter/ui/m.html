@@ -10,6 +10,7 @@
 <link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/ui/icon-192.png">
 <link rel="stylesheet" href="/ui/m.css">
+<link rel="stylesheet" href="/ui/globe.css">
 <script src="/ui/i18n.js"></script>
 </head>
 <body>
@@ -57,6 +58,13 @@
     </section>
     <section id="view-people" class="view" hidden></section>
     <section id="view-places" class="view" hidden>
+      <div class="view-switch" id="places-switch" hidden>
+        <div class="segmented" role="group" aria-label="Globe or map">
+          <button type="button" data-mode="globe">Globe</button><button type="button" data-mode="map">Map</button>
+        </div>
+      </div>
+      <div class="globe-host" id="globe-box" hidden></div>
+      <div id="pins-list" hidden></div>
       <div class="map-box" id="map-box" hidden>
         <canvas id="map" aria-label="Map of your photos. Tap a group of photos to see them."></canvas>
         <div class="map-tools">
@@ -123,6 +131,7 @@
 <input type="file" id="up-files" multiple hidden>
 
 <div id="toast" class="toast" role="status" hidden></div>
+<script src="/ui/globe.js"></script>
 <script src="/ui/m.js"></script>
 </body>
 </html>

@@ -234,7 +234,7 @@ def test_backup_round_trip_and_faces_that_come_later(tmp_path, resolver, conn):
     albums.set_favorite(conn, cids[:2], True)
     albums.add(conn, albums.create(conn, "Best"), cids[1:])
     data = backup.export(conn)
-    assert backup.summary(data) == {"people": 1, "places": 1, "favorites": 2, "albums": 1, "kinds": 0}
+    assert backup.summary(data) == {"people": 1, "places": 1, "favorites": 2, "albums": 1, "kinds": 0, "pins": 0}
     assert "server_password" not in json.dumps(data)
 
     # A new index of the same files: faces not found yet.

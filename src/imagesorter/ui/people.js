@@ -424,8 +424,73 @@ async function loadWorld() {
   return WORLD;
 }
 
+let GLOBE = null;          // the globe (globe.js), while the Places screen shows it
+const placesMode = () => (localStorage.getItem("places-view") === "map" ? "map" : "globe");
+
 function stopMap() {
   if (MAP) { MAP.ro.disconnect(); MAP = null; }
+  if (GLOBE) { S.globeView = GLOBE.view(); GLOBE.destroy(); GLOBE = null; }
+}
+
+// The list beside the map: countries, their islands and towns.
+function placeRows(r) {
+  const rows = [];
+  for (const c of r.countries) {
+    rows.push(h("button", { type: "button", class: "country", onclick: () => openPlace("country", c.cc, c.name, plural(c.count, "photo")) },
+      c.name, h("span", { class: "n" }, fmtNum(c.count))));
+    for (const a of c.areas.slice(0, 6)) {
+      rows.push(h("button", { type: "button", class: "town area", onclick: () => openPlace("island", a.name, a.name, c.name) },
+        a.name, h("span", { class: "n" }, fmtNum(a.count))));
+    }
+    for (const t of c.towns.slice(0, 12)) {
+      rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("place", t.id, t.name, [t.region, c.name].filter(Boolean).join(", ")) },
+        t.name, h("span", { class: "n" }, fmtNum(t.count))));
+    }
+    if (c.towns.length > 12) rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("country", c.cc, c.name) }, `${c.towns.length - 12} more places…`));
+    if (c.vague) rows.push(h("div", { class: "town vague", title: "Worked out from the photos before and after them, or from a folder's name; the town is not known" },
+      `Somewhere in ${c.name}`, h("span", { class: "n" }, fmtNum(c.vague))));
+  }
+  return rows;
+}
+const placeTowns = (r) => r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name })));
+
+// The globe: your photos as points, and pins for places you want to go (also listed on Travel).
+function showGlobe(r, view, total) {
+  const box = h("div", { class: "map-box globe-host" });
+  const pinRows = h("div", { class: "pin-items" }), rows = h("div", { class: "place-rows" }, placeRows(r));
+  const list = h("div", { class: "place-list", role: "list" }, pinRows,
+    total ? h("div", { class: "list-head" }, h("span", {}, "Where you have been")) : null, rows);
+  const fill = (pins) => {
+    pinRows.replaceChildren(
+      h("div", { class: "list-head" }, h("span", {}, "Places to visit"),
+        h("button", { type: "button", class: "link", onclick: () => GLOBE && GLOBE.startPin() }, "Pin a place")),
+      ...(pins.length ? pins.map((p) => h("button", { type: "button", class: "pin-item", onclick: () => GLOBE && GLOBE.showPin(p.id) }, icon("pin"),
+        h("span", {}, document.createTextNode(p.name), h("small", {}, document.createTextNode((p.note || "").split("\n")[0] || [p.city, p.country].filter(Boolean).join(", "))))))
+        : [h("p", { class: "list-note" }, "No pins yet. Pin a place you want to go.")]),
+      ...(pins.length ? [h("p", { class: "list-note" }, "Also listed on ", h("button", { type: "button", class: "link", onclick: () => showView("travel") }, "Travel"), ".")] : []));
+  };
+  view.append(h("div", { class: "places-layout" }, box, list), gpsLogsBox());
+  const globe = GLOBE = Globe.create(box, {
+    world: "/ui/world.json", labels: "/ui/labels.json", terrain: "/ui/terrain.jpg", tiles: r.map, thumb: thumbUrl, canEdit: true,
+    api: {
+      find: async (q) => (await api("GET", `/places/find?where=1&q=${encodeURIComponent(q)}`)).places.filter((p) => p.lat != null),
+      near: (lat, lon) => api("GET", `/places/near?lat=${lat}&lon=${lon}`),
+      addPin: (pin) => api("POST", "/pins", pin),
+      changePin: (id, change) => api("POST", `/pins/${id}`, change),
+      removePin: (id) => api("DELETE", `/pins/${id}`),
+    },
+    onOpen: (a) => openPlace("area", a.box, a.title, a.sub),
+    onPins: fill,
+  });
+  globe.rows = rows;
+  globe.setData({ points: r.points, towns: placeTowns(r) });
+  if (S.globeView) globe.setView(S.globeView);
+  fill([]);
+  api("GET", "/pins").then((p) => {
+    if (GLOBE !== globe) return;
+    globe.setPins(p.pins); fill(p.pins);
+    if (S.globePin) { globe.showPin(S.globePin); S.globePin = null; }      // "Show on the globe" on Travel
+  }).catch(() => {});
 }
 
 async function renderPlaces(keepView = false) {
@@ -433,6 +498,12 @@ async function renderPlaces(keepView = false) {
   let r;
   try { [r] = await Promise.all([api("GET", "/places"), loadWorld()]); } catch (e) { toast(e.message); return; }
   if (S.view !== "places") return;
+  const mode = placesMode();
+  if (keepView && GLOBE && mode === "globe" && GLOBE.rows.isConnected) {       // new photos while the globe is open: only they change
+    GLOBE.setData({ points: r.points, towns: placeTowns(r) });
+    GLOBE.rows.replaceChildren(...placeRows(r));
+    return;
+  }
   const old = keepView && MAP ? { scale: MAP.scale, ox: MAP.ox, oy: MAP.oy } : null;
   stopMap();
   view.innerHTML = "";
@@ -442,7 +513,14 @@ async function renderPlaces(keepView = false) {
     h("p", {}, total
       ? `${plural(total, "photo")} and videos in ${plural(r.countries.length, "country", "countries")}` +
         (borrowed ? `; ${fmtNum(borrowed)} on the map worked out from other photos.` : ".")
-      : "Photos with a location show up here."))));
+      : "Photos with a location show up here.")),
+    h("div", { class: "segmented", role: "group", "aria-label": "Globe or map" }, ["globe", "map"].map((m) =>
+      h("button", { type: "button", "aria-pressed": String(m === mode), onclick: () => { localStorage.setItem("places-view", m); renderPlaces(); } }, m === "globe" ? "Globe" : "Map")))));
+  if (mode === "globe") {
+    if (!total) view.append(h("p", { class: "sub globe-empty" }, "No photo has a place yet. Photos with a location show up here as points; you can already pin places you want to go."));
+    showGlobe(r, view, total);
+    return;
+  }
   if (!total) {
     view.append(h("div", { class: "empty" }, h("h2", {}, "No places yet"),
       h("p", {}, "Phones save where a photo was taken. Camera photos without GPS get their place from the phone photos taken around them, from a GPS log, from the name of their folder (“Mallorca 2019”), or from you (Set place… in the viewer). WhatsApp and most messengers remove the location.")),
@@ -456,24 +534,9 @@ async function renderPlaces(keepView = false) {
       h("button", { type: "button", class: "btn", "aria-label": "Zoom out", onclick: () => zoomMap(0.5) }, "−"),
       h("button", { type: "button", class: "btn", "aria-label": "Show all", title: "Show all", onclick: () => { fitMap(); drawMap(); } }, icon("map"))),
     h("div", { class: "map-note" }, "Map: Natural Earth · places: GeoNames"));
-  const list = h("div", { class: "place-list", role: "list" });
-  for (const c of r.countries) {
-    list.append(h("button", { type: "button", class: "country", onclick: () => openPlace("country", c.cc, c.name, plural(c.count, "photo")) },
-      c.name, h("span", { class: "n" }, fmtNum(c.count))));
-    for (const a of c.areas.slice(0, 6)) {
-      list.append(h("button", { type: "button", class: "town area", onclick: () => openPlace("island", a.name, a.name, c.name) },
-        a.name, h("span", { class: "n" }, fmtNum(a.count))));
-    }
-    for (const t of c.towns.slice(0, 12)) {
-      list.append(h("button", { type: "button", class: "town", onclick: () => openPlace("place", t.id, t.name, [t.region, c.name].filter(Boolean).join(", ")) },
-        t.name, h("span", { class: "n" }, fmtNum(t.count))));
-    }
-    if (c.towns.length > 12) list.append(h("button", { type: "button", class: "town", onclick: () => openPlace("country", c.cc, c.name) }, `${c.towns.length - 12} more places…`));
-    if (c.vague) list.append(h("div", { class: "town vague", title: "Worked out from the photos before and after them, or from a folder's name; the town is not known" },
-      `Somewhere in ${c.name}`, h("span", { class: "n" }, fmtNum(c.vague))));
-  }
+  const list = h("div", { class: "place-list", role: "list" }, placeRows(r));
   view.append(h("div", { class: "places-layout" }, box, list), gpsLogsBox());
-  MAP = { canvas, points: r.points, towns: r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name }))),
+  MAP = { canvas, points: r.points, towns: placeTowns(r),
     scale: 1, ox: 0, oy: 0, clusters: [], images: new Map(), ro: null };
   MAP.points.forEach((p) => { const [x, y] = project(p[1], p[0]); p.x = x; p.y = y; });
   if (old) Object.assign(MAP, old); else fitMap();

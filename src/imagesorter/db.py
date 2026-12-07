@@ -314,6 +314,20 @@ CREATE TABLE IF NOT EXISTS album_items (
 );
 CREATE INDEX IF NOT EXISTS album_items_media ON album_items(content_id);
 
+-- Pins: places you want to go, set on the globe (pins.py). city/country: what is there, for lists.
+CREATE TABLE IF NOT EXISTS pins (
+    pin_id      INTEGER PRIMARY KEY,
+    lat         REAL NOT NULL,
+    lon         REAL NOT NULL,
+    name        TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    city        TEXT,
+    country     TEXT,
+    cc          TEXT,
+    created_at  REAL NOT NULL,
+    changed_at  REAL NOT NULL
+);
+
 -- Picture fingerprints for finding duplicates and series (dupes.py): a 64-bit difference
 -- hash of the preview, and how sharp the picture is (higher is sharper).
 -- What a file is (stages/origin.py): camera | screenshot | screen_recording | download, or NULL

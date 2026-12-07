@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from imagesorter import __version__, people
+from imagesorter import pins as pins_mod
 from imagesorter.db import get_setting, set_setting, transaction
 
 log = logging.getLogger(__name__)
@@ -83,13 +84,14 @@ def export(conn: sqlite3.Connection) -> dict:
     return {"imagesorter_backup": FORMAT, "app_version": __version__,
             "made_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "people": out_people, "places": places, "favorites": favorites, "albums": albums, "kinds": kinds,
-            "settings": settings}
+            "pins": pins_mod.export(conn), "settings": settings}
 
 
 def summary(data: dict) -> dict:
     return {"people": sum(1 for p in data.get("people", []) if p.get("name")),
             "places": len(data.get("places", [])), "favorites": len(data.get("favorites", [])),
-            "albums": len(data.get("albums", [])), "kinds": len(data.get("kinds", []))}
+            "albums": len(data.get("albums", [])), "kinds": len(data.get("kinds", [])),
+            "pins": len(data.get("pins", []))}
 
 
 def parse(raw: bytes | str) -> dict:
@@ -99,7 +101,7 @@ def parse(raw: bytes | str) -> dict:
         raise BackupError("This is not an ImageSorter backup file.") from e
     if not isinstance(data, dict) or data.get("imagesorter_backup") != FORMAT:
         raise BackupError("This is not an ImageSorter backup file (or one from a newer version).")
-    for key in ("people", "places", "favorites", "albums", "kinds"):
+    for key in ("people", "places", "favorites", "albums", "kinds", "pins"):
         if not isinstance(data.get(key, []), list):
             raise BackupError("The backup file is damaged.")
     return data
@@ -109,7 +111,7 @@ def restore(conn: sqlite3.Connection, data: dict) -> dict:
     """Add the backup to this index. Returns what was restored and how many faces wait for the faces step."""
     from imagesorter import places as places_mod
 
-    done = {"favorites": 0, "albums": 0, "places": 0, "kinds": 0, "settings": 0}
+    done = {"favorites": 0, "albums": 0, "places": 0, "kinds": 0, "pins": 0, "settings": 0}
     now = time.time()
     with transaction(conn):
         for h in data.get("favorites", []):
@@ -146,6 +148,7 @@ def restore(conn: sqlite3.Connection, data: dict) -> dict:
             conn.execute("INSERT OR REPLACE INTO origin_hand(content_id, origin, set_at) VALUES (?,?,?)",
                          (cid, None if k["kind"] == "none" else k["kind"], now))
             done["kinds"] += 1
+        done["pins"] = pins_mod.restore(conn, data.get("pins", []))
         settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
         for k in SETTINGS:
             if isinstance(settings.get(k), str):
@@ -241,7 +244,7 @@ def _apply_people(conn: sqlite3.Connection, pending: list[dict]) -> list[dict]:
 
 
 def has_work(data: dict) -> bool:
-    return any(data.get(k) for k in ("people", "places", "favorites", "albums", "kinds"))
+    return any(data.get(k) for k in ("people", "places", "favorites", "albums", "kinds", "pins"))
 
 
 def auto(conn: sqlite3.Connection, data_dir: Path, now: float | None = None) -> Path | None:
