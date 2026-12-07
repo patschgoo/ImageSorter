@@ -232,3 +232,60 @@ def test_space_and_programs_api(server, monkeypatch):
         time.sleep(0.05)
     assert calls == ["BillStewart.SyncthingWindowsSetup"]
     assert call(server, "POST", "/api/programs/other/install")[0] == 404
+
+
+# -- kinds worked out for files that say nothing; kinds set by hand ------------------------------
+
+def test_twins_lend_their_kind_and_hand_wins(conn, monkeypatch):
+    from imagesorter import backup, dupes, kinds
+
+    _media(conn, "c1:" + "a" * 32, "DCIM/Camera/IMG_20240501_120000.jpg", origin_kind="camera")
+    _media(conn, "c1:" + "b" * 32, "WhatsApp/Media/WhatsApp Images/IMG-20240502-WA0001.jpg", src="whatsapp")
+    _media(conn, "c1:" + "c" * 32, "WhatsApp/Media/WhatsApp Images/IMG-20240502-WA0002.jpg", src="whatsapp")
+    monkeypatch.setattr(dupes, "find_groups", lambda c: {"similar": [{"items": ["a" * 32, "b" * 32], "best": "a" * 32}],
+                                                         "series": [], "hashed": 3})
+    kinds.update(conn, force=True)
+    row = conn.execute("SELECT origin, how, why FROM media_kind WHERE content_id=?", ("c1:" + "b" * 32,)).fetchone()
+    assert row["origin"] == "camera" and row["how"] == "twin" and "IMG_20240501_120000.jpg" in row["why"]
+    assert conn.execute("SELECT origin FROM media_kind WHERE content_id=?", ("c1:" + "c" * 32,)).fetchone()[0] is None
+
+    # By hand wins over everything, "none" too, and the backup keeps it.
+    kinds.set_by_hand(conn, ["c1:" + "b" * 32], "screenshot", 1.0)
+    kinds.set_by_hand(conn, ["c1:" + "a" * 32], "none", 1.0)
+    got = {r[0][3]: (r[1], r[2]) for r in conn.execute("SELECT content_id, origin, how FROM media_kind")}
+    assert got["b"] == ("screenshot", "hand") and got["a"] == (None, "hand")
+    data = backup.export(conn)
+    assert {"c": "b" * 32, "kind": "screenshot"} in data["kinds"] and {"c": "a" * 32, "kind": "none"} in data["kinds"]
+    kinds.set_by_hand(conn, ["c1:" + "b" * 32, "c1:" + "a" * 32], None, 2.0)     # let ImageSorter decide again
+    assert conn.execute("SELECT origin FROM media_kind WHERE content_id=?", ("c1:" + "a" * 32,)).fetchone()[0] == "camera"
+    assert backup.restore(conn, backup.parse(__import__("json").dumps(data)))["kinds"] == 2
+    assert conn.execute("SELECT origin FROM media_kind WHERE content_id=?", ("c1:" + "b" * 32,)).fetchone()[0] == "screenshot"
+
+
+def test_kind_from_the_picture_needs_a_clear_winner():
+    import numpy as np
+
+    from imagesorter import kinds
+
+    e = np.eye(4, dtype=np.float32)
+    prompts = {"camera": e[[0]], "screenshot": e[[1]], "download": e[[2]]}
+    assert kinds.classify(np.array([0.9, 0.1, 0.0, 0.4], np.float32), prompts) == "camera"
+    assert kinds.classify(np.array([0.5, 0.49, 0.0, 0.7], np.float32), prompts) is None     # too close to call
+
+
+def test_kind_api_by_hand(server):
+    from imagesorter import jobs
+    from imagesorter.stages import metadata, thumbs
+    jobs.set_stages([metadata.STAGE, origin.STAGE, thumbs.STAGE])
+    call(server, "POST", "/api/roots", {"path": str(server.lib)})
+    wait_idle(server.indexer)
+    wa = next(i["id"] for i in call(server, "GET", "/api/media?source=whatsapp")[1]["items"])
+    assert call(server, "GET", f"/api/media/{wa}")[1]["made"] is None
+    assert call(server, "POST", "/api/kind", {"ids": [wa], "origin": "robot"})[0] == 400
+    assert call(server, "POST", "/api/kind", {"ids": [wa], "origin": "download"})[0] == 200
+    made = call(server, "GET", f"/api/media/{wa}")[1]["made"]
+    assert made["origin"] == "download" and made["how"] == "hand"
+    assert call(server, "GET", "/api/media?made=download")[1]["total"] == 1
+    call(server, "POST", "/api/kind", {"ids": [wa], "origin": "none"})
+    assert call(server, "GET", f"/api/media/{wa}")[1]["made"]["how"] == "hand"
+    assert call(server, "GET", "/api/media?made=unknown")[1]["total"] >= 1

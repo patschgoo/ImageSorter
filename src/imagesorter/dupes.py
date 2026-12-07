@@ -100,7 +100,15 @@ STAGE = Stage(
     batch_size=200,
     lane="cpu",
     title="Looking for duplicates",
+    after=lambda conn: _kinds_then_places(conn),
+    after_title="Telling photos from screenshots",
 )
+
+
+def _kinds_then_places(conn: sqlite3.Connection) -> None:
+    from imagesorter import kinds     # a look-alike of a known photo or screenshot gets its kind
+
+    kinds.then_places(conn)
 
 
 # -- grouping ---------------------------------------------------------------------------------

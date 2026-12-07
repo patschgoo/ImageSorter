@@ -212,10 +212,48 @@ function renderSelectBar() {
     h("button", { type: "button", class: "btn small", disabled: none || null, onclick: async () => { if (await pickAlbum(ids)) stopSelecting(); } }, icon("album"), "Add to album…"),
     inAlbum ? h("button", { type: "button", class: "btn small", disabled: none || null, onclick: () => removeFromAlbum(ids) }, "Remove from album") : null,
     h("button", { type: "button", class: "btn small", disabled: none || null, onclick: () => copyOut(ids) }, icon(isServer() ? "download" : "copy"), isServer() ? "Download" : "Copy to folder…"),
+    h("button", { type: "button", class: "btn small", disabled: none || null, onclick: async () => {
+      if (await pickKind(ids, true)) { stopSelecting(); loadMore(true); }
+    } }, "Kind…"),
     S.state?.can_trash ? h("button", { type: "button", class: "btn small", disabled: none || null, onclick: async () => {
       if (await moveToBin({ ids, what: plural(ids.length, "item") })) { stopSelecting(); loadMore(true); }
     } }, icon("bin"), "Recycle Bin…") : null,
     h("button", { type: "button", class: "btn small primary", onclick: stopSelecting }, "Done")].filter(Boolean));
+}
+
+// Set what something is by hand: camera, screenshot, screen recording, from the internet, none of
+// these, or back to ImageSorter's own judgement. Resolves true when something was changed.
+function pickKind(ids, byHand) {
+  return new Promise((resolve) => {
+    const back = $("#dialog");
+    const done = (v) => { back.hidden = true; back.innerHTML = ""; document.removeEventListener("keydown", onKey, true); resolve(v); };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+    const set = async (origin) => {
+      try {
+        await api("POST", "/kind", { ids, origin });
+        toast(origin === "auto" ? "ImageSorter decides again." : `${plural(ids.length, "item")} changed.`);
+        pollSoon();
+        done(true);
+      } catch (e) { toast(e.message); }
+    };
+    const options = [["camera", "Camera photo or video", "Taken with a camera or phone camera"],
+      ["screenshot", "Screenshot", "A picture of a screen, taken on the device"],
+      ["screen_recording", "Screen recording", "A video of a screen"],
+      ["download", "From the internet", "Downloaded, saved or forwarded: memes, graphics, pictures from websites"],
+      ["none", "None of these", "For example a scan"]];
+    back.innerHTML = "";
+    back.append(h("div", { class: "dialog kind-pick", role: "dialog", "aria-modal": "true", "aria-label": "What is it?" },
+      h("h2", {}, ids.length > 1 ? `What are these ${fmtNum(ids.length)} items?` : "What is it?"),
+      h("p", { class: "sub" }, "What you set here wins over what ImageSorter works out. Screenshots and pictures from the internet give no place to the photos around them."),
+      h("div", { class: "album-pick" }, options.map(([key, label, sub]) => h("button", { type: "button", class: "folder-row", onclick: () => set(key) },
+        h("span", {}, label), h("span", { class: "sub" }, sub)))),
+      h("div", { class: "actions" },
+        byHand ? h("button", { type: "button", class: "btn", onclick: () => set("auto") }, "Let ImageSorter decide") : null,
+        h("button", { type: "button", class: "btn", onclick: () => done(false) }, "Cancel"))));
+    back.hidden = false;
+    document.addEventListener("keydown", onKey, true);
+    back.querySelector(".folder-row").focus();
+  });
 }
 
 async function favorite(ids, on) {
@@ -241,20 +279,25 @@ async function moveToBin({ ids = null, files = null, what }) {
   const ok = await dialog({
     title: `Move ${what} to the Recycle Bin?`,
     message: "They can be restored from the Windows Recycle Bin, like files deleted in Explorer, and then come back into ImageSorter. "
-      + "Files on USB sticks, memory cards or network drives are kept: those have no Recycle Bin.",
+      + "USB sticks and memory cards have no Recycle Bin: files there go to a folder named “bin” on that drive (Clean up → Bin on drives). "
+      + "Files on network drives are kept.",
     okLabel: "Move to Recycle Bin", danger: true,
   });
   if (!ok) return false;
   let r;
   try { r = await api("POST", "/trash", files ? { files } : { ids }); } catch (e) { toast(e.message, 6000); return false; }
-  if (r.failed.length) {
-    const reasons = [...new Set(r.failed.map((f) => f.reason))].join(" ");
-    toast(`${r.moved ? `${plural(r.moved, "file")} moved to the Recycle Bin. ` : ""}${plural(r.failed.length, "file")} kept: ${reasons}`, 9000);
-  } else {
-    toast(`${plural(r.moved, "file")} moved to the Recycle Bin.`);
-  }
+  toastPutAway(r);
   pollSoon();
   return r.moved > 0;
+}
+
+function toastPutAway(r) {
+  const bin = r.to_drive_bin || 0;
+  const parts = [];
+  if (r.moved - bin) parts.push(`${plural(r.moved - bin, "file")} moved to the Recycle Bin.`);
+  if (bin) parts.push(`${plural(bin, "file")} moved to the bin folder on the USB stick or memory card.`);
+  if (r.failed.length) parts.push(`${plural(r.failed.length, "file")} kept: ${[...new Set(r.failed.map((f) => f.reason))].join(" ")}`);
+  toast(parts.join(" ") || "Nothing to put away.", r.failed.length ? 9000 : 5000);
 }
 
 document.addEventListener("keydown", (e) => {

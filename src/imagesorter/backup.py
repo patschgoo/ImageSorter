@@ -72,6 +72,8 @@ def export(conn: sqlite3.Connection) -> dict:
     places = [{"c": _hex(r["content_id"]), "level": r["level"], "place_id": r["place_id"], "area": r["area"],
                "region": r["region"], "cc": r["cc"]} for r in conn.execute("SELECT * FROM place_manual")]
     favorites = [_hex(r[0]) for r in conn.execute("SELECT content_id FROM favorites ORDER BY added_at")]
+    kinds = [{"c": _hex(r[0]), "kind": r[1] or "none"} for r in conn.execute(
+        "SELECT content_id, origin FROM origin_hand ORDER BY set_at")]
     albums = []
     for a in conn.execute("SELECT album_id, name FROM albums ORDER BY album_id"):
         items = [_hex(r[0]) for r in conn.execute(
@@ -80,13 +82,14 @@ def export(conn: sqlite3.Connection) -> dict:
     settings = {k: v for k in SETTINGS if (v := get_setting(conn, k)) is not None}
     return {"imagesorter_backup": FORMAT, "app_version": __version__,
             "made_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "people": out_people, "places": places, "favorites": favorites, "albums": albums, "settings": settings}
+            "people": out_people, "places": places, "favorites": favorites, "albums": albums, "kinds": kinds,
+            "settings": settings}
 
 
 def summary(data: dict) -> dict:
     return {"people": sum(1 for p in data.get("people", []) if p.get("name")),
             "places": len(data.get("places", [])), "favorites": len(data.get("favorites", [])),
-            "albums": len(data.get("albums", []))}
+            "albums": len(data.get("albums", [])), "kinds": len(data.get("kinds", []))}
 
 
 def parse(raw: bytes | str) -> dict:
@@ -96,7 +99,7 @@ def parse(raw: bytes | str) -> dict:
         raise BackupError("This is not an ImageSorter backup file.") from e
     if not isinstance(data, dict) or data.get("imagesorter_backup") != FORMAT:
         raise BackupError("This is not an ImageSorter backup file (or one from a newer version).")
-    for key in ("people", "places", "favorites", "albums"):
+    for key in ("people", "places", "favorites", "albums", "kinds"):
         if not isinstance(data.get(key, []), list):
             raise BackupError("The backup file is damaged.")
     return data
@@ -106,7 +109,7 @@ def restore(conn: sqlite3.Connection, data: dict) -> dict:
     """Add the backup to this index. Returns what was restored and how many faces wait for the faces step."""
     from imagesorter import places as places_mod
 
-    done = {"favorites": 0, "albums": 0, "places": 0, "settings": 0}
+    done = {"favorites": 0, "albums": 0, "places": 0, "kinds": 0, "settings": 0}
     now = time.time()
     with transaction(conn):
         for h in data.get("favorites", []):
@@ -136,6 +139,13 @@ def restore(conn: sqlite3.Connection, data: dict) -> dict:
                 " VALUES (?,?,?,?,?,?,?)",
                 (cid, p["level"], p.get("place_id"), p.get("area"), p.get("region"), p.get("cc"), now))
             done["places"] += 1
+        for k in data.get("kinds", []):
+            cid = _cid(k.get("c")) if isinstance(k, dict) else None
+            if not cid or k.get("kind") not in ("camera", "screenshot", "screen_recording", "download", "none"):
+                continue
+            conn.execute("INSERT OR REPLACE INTO origin_hand(content_id, origin, set_at) VALUES (?,?,?)",
+                         (cid, None if k["kind"] == "none" else k["kind"], now))
+            done["kinds"] += 1
         settings = data.get("settings") if isinstance(data.get("settings"), dict) else {}
         for k in SETTINGS:
             if isinstance(settings.get(k), str):
@@ -231,7 +241,7 @@ def _apply_people(conn: sqlite3.Connection, pending: list[dict]) -> list[dict]:
 
 
 def has_work(data: dict) -> bool:
-    return any(data.get(k) for k in ("people", "places", "favorites", "albums"))
+    return any(data.get(k) for k in ("people", "places", "favorites", "albums", "kinds"))
 
 
 def auto(conn: sqlite3.Connection, data_dir: Path, now: float | None = None) -> Path | None:

@@ -62,6 +62,9 @@ function icon(name) {
     tidy: '<path d="M4 20h16M7 20l1-9h8l1 9M10 11V5.5a2 2 0 0 1 4 0V11"/>',
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     bin: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   };
   const span = document.createElement("span");
   span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
@@ -160,7 +163,7 @@ const MADE = {
   camera: { label: "Camera photos", one: "Taken with a camera" },
   screenshot: { label: "Screenshots", one: "Screenshot" },
   screen_recording: { label: "Screen recordings", one: "Screen recording" },
-  download: { label: "Downloaded", one: "Downloaded or saved from the internet" },
+  download: { label: "From the internet", one: "From the internet (downloaded, saved or forwarded)" },
 };
 const sourceLabel = (s) => (SOURCES[s || "unknown"] || { label: s }).label;
 const MESSAGING = new Set(["whatsapp", "telegram", "signal", "messenger", "instagram", "snapchat", "viber", "wechat", "discord", "threema"]);
@@ -693,8 +696,15 @@ function renderPanel(panel, it, d) {
   add("Sound", audioRow(d));
   add("Camera", [d.make, d.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 "));
   add("From", sourceLabel(d.source));
-  if (d.made && MADE[d.made.origin]) {
-    add("Kind", h("span", {}, MADE[d.made.origin].one, d.made.why ? h("span", { class: "sub why" }, ` · ${d.made.why}`) : null));
+  {
+    const m = d.made && MADE[d.made.origin] ? d.made : null;
+    const guessed = m && (m.how === "twin" || m.how === "look");
+    const change = h("button", { type: "button", class: "link", onclick: async () => {
+      if (await pickKind([it.id], d.made?.how === "hand")) openViewer(S.viewer);
+    } }, m ? "Change…" : "Set…");
+    add("Kind", h("span", {}, m ? (guessed ? `Probably: ${MADE[m.origin].one.toLowerCase()}` : MADE[m.origin].one) : d.made?.how === "hand" ? "None of these (set by you)" : "Not known",
+      m?.how === "hand" ? h("span", { class: "sub why" }, " · Set by you") : m?.why ? h("span", { class: "sub why" }, ` · ${m.why}`) : null,
+      " ", change));
   }
   if (d.place && d.place.cc) {
     add("Place", placeText(d, it, panel));

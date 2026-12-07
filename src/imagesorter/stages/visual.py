@@ -159,6 +159,13 @@ def requeue(conn: sqlite3.Connection) -> int:
         ).rowcount
 
 
+def _after(conn: sqlite3.Connection) -> None:
+    from imagesorter import kinds
+
+    kinds.update(conn)
+    clock.work_out(conn)
+
+
 STAGE = Stage(
     name="visual",
     version=1,
@@ -168,6 +175,6 @@ STAGE = Stage(
     lane="gpu",
     title="Making pictures searchable",
     check=check,
-    after=clock.work_out,               # camera clocks are checked with the picture vectors
+    after=lambda conn: _after(conn),    # kinds from the picture; camera clocks are checked with the vectors
     after_title="Checking camera clocks against the phone",
 )

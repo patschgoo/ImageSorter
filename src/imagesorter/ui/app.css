@@ -540,3 +540,14 @@ body.selecting .tile .src { display: none; }
 .chip-gap { width: 1px; align-self: stretch; background: var(--line-strong); margin: 4px 4px; }
 .viewer .why { font-size: 12.5px; }
 body.selecting .tile .made { display: none; }
+
+/* Clean up: copies by drive, old screenshots, the bin folders on USB drives */
+.copy-drives { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.copy-drives .chip .dot:not(.ok) { background: var(--faint); }
+.copy-drives .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cleanup-row.strip .tile { width: 96px; height: 96px; cursor: pointer; }
+.cleanup-row .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.drive-bin .file .copy-thumb { width: 44px; height: 44px; flex: none; }
+.drive-bin .file .copy-thumb.ph { display: grid; place-items: center; background: var(--surface); }
+.drive-bin .file .txt { display: flex; flex-direction: column; flex: 1 1 300px; min-width: 0; }
+.drive-bin .file .mono { word-break: break-all; }

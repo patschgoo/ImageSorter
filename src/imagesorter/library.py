@@ -78,8 +78,10 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
         args.append(md)
     made = q.get("made")
     if made in ("camera", "screenshot", "screen_recording", "download"):
-        where.append("EXISTS (SELECT 1 FROM media_origin o WHERE o.content_id=m.content_id AND o.origin=?)")
+        where.append("EXISTS (SELECT 1 FROM media_kind o WHERE o.content_id=m.content_id AND o.origin=?)")
         args.append(made)
+    elif made == "unknown":
+        where.append("NOT EXISTS (SELECT 1 FROM media_kind o WHERE o.content_id=m.content_id AND o.origin IS NOT NULL)")
     if str(q.get("fav") or "") in ("1", "yes", "true"):
         where.append("m.content_id IN (SELECT content_id FROM favorites)")
     for aid in _ids(q.get("album")):
@@ -152,7 +154,7 @@ def _ids(value) -> list[int]:
 
 TILE_COLUMNS = """
     m.content_id, m.kind, m.taken_sort, m.time_source, m.source_app, m.width, m.height, m.duration_s,
-    (SELECT o.origin FROM media_origin o WHERE o.content_id=m.content_id) AS origin,
+    (SELECT o.origin FROM media_kind o WHERE o.content_id=m.content_id) AS origin,
     EXISTS (SELECT 1 FROM files f JOIN volumes v USING (volume_id)
              WHERE f.content_id=m.content_id AND f.status='present' AND v.is_online=1) AS online,
     EXISTS (SELECT 1 FROM stage_state s

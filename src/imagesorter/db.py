@@ -11,7 +11,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -316,6 +316,67 @@ CREATE TABLE IF NOT EXISTS media_origin (
     host        TEXT
 );
 CREATE INDEX IF NOT EXISTS media_origin_kind ON media_origin(origin);
+
+-- A kind set by hand: wins over everything. origin NULL means "none of these".
+CREATE TABLE IF NOT EXISTS origin_hand (
+    content_id  TEXT PRIMARY KEY,
+    origin      TEXT,
+    set_at      REAL NOT NULL
+);
+
+-- A kind worked out when the file itself says nothing (kinds.py): from a look-alike whose kind
+-- is known (how='twin') or from what the picture looks like to smart search (how='look').
+CREATE TABLE IF NOT EXISTS origin_guess (
+    content_id  TEXT PRIMARY KEY,
+    origin      TEXT NOT NULL,
+    why         TEXT,
+    how         TEXT NOT NULL
+);
+
+-- The kind the library shows and filters by: by hand, else from the file, else worked out.
+CREATE VIEW IF NOT EXISTS media_kind AS
+SELECT m.content_id AS content_id,
+       CASE WHEN h.content_id IS NOT NULL THEN h.origin WHEN o.origin IS NOT NULL THEN o.origin ELSE g.origin END AS origin,
+       CASE WHEN h.content_id IS NOT NULL THEN 'hand' WHEN o.origin IS NOT NULL THEN 'file'
+            WHEN g.origin IS NOT NULL THEN g.how END AS how,
+       CASE WHEN h.content_id IS NOT NULL THEN NULL WHEN o.origin IS NOT NULL THEN o.why ELSE g.why END AS why,
+       o.host AS host
+FROM media m
+LEFT JOIN origin_hand h ON h.content_id = m.content_id
+LEFT JOIN media_origin o ON o.content_id = m.content_id
+LEFT JOIN origin_guess g ON g.content_id = m.content_id;
+
+-- Files ImageSorter moved into the bin folder of a USB stick or memory card (trash.py):
+-- where each was, and where it is now, so it can be put back or deleted for good.
+CREATE TABLE IF NOT EXISTS drive_bin (
+    bin_id      INTEGER PRIMARY KEY,
+    volume_id   INTEGER NOT NULL REFERENCES volumes(volume_id),
+    rel_path    TEXT NOT NULL,
+    bin_rel     TEXT NOT NULL,
+    content_id  TEXT,
+    size        INTEGER,
+    moved_at    REAL NOT NULL
+);
+
+-- GPS logs (gpslog.py): a GPX file or a Google location history, for photos from cameras
+-- without GPS. local is the point's time in its own time zone, as cameras keep it.
+CREATE TABLE IF NOT EXISTS gps_logs (
+    log_id      INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    points      INTEGER NOT NULL DEFAULT 0,
+    first_local TEXT,
+    last_local  TEXT,
+    imported_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gps_points (
+    log_id      INTEGER NOT NULL REFERENCES gps_logs(log_id) ON DELETE CASCADE,
+    utc         REAL NOT NULL,
+    local       TEXT NOT NULL,
+    lat         REAL NOT NULL,
+    lon         REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gps_points_local ON gps_points(local);
 
 CREATE TABLE IF NOT EXISTS media_hash (
     content_id  TEXT PRIMARY KEY,

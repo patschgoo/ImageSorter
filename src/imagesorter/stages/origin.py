@@ -29,7 +29,7 @@ import re
 import sqlite3
 from urllib.parse import urlparse
 
-from imagesorter import places
+from imagesorter import kinds
 from imagesorter.filenames import MESSAGING_APPS, classify
 from imagesorter.jobs import Stage, WorkItem
 from imagesorter.paths import IS_WINDOWS, long_path
@@ -193,7 +193,7 @@ def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None
 
 
 def after(conn: sqlite3.Connection) -> None:
-    places.update(conn)       # downloads and screenshots no longer lend places
+    kinds.then_places(conn)   # kinds for files that say nothing; then places (downloads lend none)
 
 
 STAGE = Stage(

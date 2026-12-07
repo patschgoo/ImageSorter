@@ -466,9 +466,10 @@ def _fingerprint(conn: sqlite3.Connection) -> str:
         " (SELECT COUNT(*) || ':' || COALESCE(SUM(file_id), 0) FROM files WHERE status='present'),"
         " (SELECT COUNT(*) || ':' || COALESCE(MAX(set_at), 0) FROM place_manual),"
         " (SELECT COUNT(*) || ':' || COALESCE(SUM(origin='download'), 0) || ':' || COALESCE(SUM(origin='camera'), 0)"
-        "  || ':' || COALESCE(SUM(origin IN ('screenshot', 'screen_recording')), 0) FROM media_origin) FROM media"
+        "  || ':' || COALESCE(SUM(origin IN ('screenshot', 'screen_recording')), 0) FROM media_kind),"
+        " (SELECT COUNT(*) || ':' || COALESCE(MAX(log_id), 0) FROM gps_logs) FROM media"
     ).fetchone()
-    return "v3:" + ":".join(str(v) for v in r)
+    return "v4:" + ":".join(str(v) for v in r)
 
 
 def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None = None) -> dict:
@@ -479,7 +480,7 @@ def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None 
     gaz = gaz or gazetteer()
     rows = conn.execute(
         "SELECT m.content_id, gps_lat, gps_lon, taken_local, tz_offset_min, taken_utc, taken_sort, time_source,"
-        " source_app, o.origin FROM media m LEFT JOIN media_origin o USING (content_id)"
+        " source_app, o.origin FROM media m LEFT JOIN media_kind o USING (content_id)"
     ).fetchall()
     zone_own = {r["content_id"]: json.loads(r["own"])
                 for r in conn.execute("SELECT content_id, own FROM time_fix WHERE kind='zone'")}

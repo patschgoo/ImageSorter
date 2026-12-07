@@ -20,6 +20,7 @@ from imagesorter.mediatypes import kind_of
 from imagesorter.paths import IS_WINDOWS, join_rel, long_path, rel_key
 from imagesorter.volumes import VolumeResolver
 
+BIN_MARKER = ".imagesorter-bin"   # in the bin folder ImageSorter makes on drives without a Recycle Bin
 SKIP_DIRS = {
     "$recycle.bin", "system volume information", "recycler", "$windows.~bt", "$windows.~ws",
     "windows", "program files", "program files (x86)", "programdata", "appdata",
@@ -117,6 +118,9 @@ def _walk(mount: str, root_rel: str, opts: ScanOptions, stats: ScanStats,
             stats.errors.append(f"cannot read folder {abs_dir}: {e.strerror or e}")
             continue
 
+        if any(e.name == BIN_MARKER for e in entries):
+            stats.skipped_dirs += 1          # ImageSorter's bin on a USB stick or memory card
+            continue
         if opts.honor_nomedia and rel_dir != root_rel and any(e.name.lower() == ".nomedia" for e in entries):
             stats.skipped_dirs += 1
             continue

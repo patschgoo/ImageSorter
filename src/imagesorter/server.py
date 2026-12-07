@@ -41,6 +41,7 @@ from imagesorter import (
     copyout,
     dates,
     dupes,
+    kinds,
     library,
     nas,
     people,
@@ -800,7 +801,7 @@ def api_facets(h: _Handler) -> None:
             " GROUP BY y ORDER BY y='unknown', y DESC"
         ).fetchall()
         made = conn.execute(
-            f"SELECT o.origin, COUNT(*) AS n FROM media_origin o JOIN media m USING (content_id) WHERE {base}"
+            f"SELECT o.origin, COUNT(*) AS n FROM media_kind o JOIN media m USING (content_id) WHERE {base}"
             " AND o.origin IS NOT NULL GROUP BY o.origin"
         ).fetchall()
         tags = conn.execute(
@@ -883,7 +884,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         date_guess = dates.guess_of(conn, m["content_id"]) if m["time_source"] == "nearby" else None
         time_fix = clock.fix_of(conn, m["content_id"])
         favorite = albums.is_favorite(conn, m["content_id"])
-        made = conn.execute("SELECT origin, why, host FROM media_origin WHERE content_id=?", (m["content_id"],)).fetchone()
+        made = conn.execute("SELECT origin, why, host, how FROM media_kind WHERE content_id=?", (m["content_id"],)).fetchone()
         in_albums = albums.albums_of(conn, m["content_id"])
     if primary is None:
         preview = {"type": "offline"}
@@ -901,7 +902,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
         "faces": faces, "place": place, "favorite": favorite, "albums": in_albums,
-        "made": dict(made) if made and made["origin"] else None,
+        "made": dict(made) if made and (made["origin"] or made["how"] == "hand") else None,
         "speech": said,
         "understood": understood,
         "audio": {"has_audio": bool(heard["has_audio"]), "speech_s": heard["speech_s"], "lang": heard["lang"]}
@@ -1845,6 +1846,19 @@ def api_favorite(h: _Handler) -> None:
     h._json({"ok": True})
 
 
+def api_kind(h: _Handler) -> None:
+    """Set the kind of some items by hand: a kind, "none", or "auto" to let ImageSorter decide again."""
+    body = h.body()
+    cids = _hex_ids(body.get("ids"))
+    origin = body.get("origin")
+    if origin not in (*kinds.HAND, "auto"):
+        raise ApiError(400, "unknown kind")
+    with h.app.db() as conn:
+        n = kinds.set_by_hand(conn, cids, None if origin == "auto" else origin, time.time())
+        places.update(conn)
+    h._json({"ok": True, "changed": n})
+
+
 def api_albums(h: _Handler) -> None:
     with h.app.db() as conn:
         h._json({"albums": albums.albums(conn), "favorites": albums.favorite_count(conn)})
@@ -1882,15 +1896,110 @@ def api_album_change(h: _Handler, album_id: str) -> None:
 
 # -- clean up: copies, look-alikes, series -------------------------------------------------------
 
+OLD_KINDS = (("screenshot", "Screenshots"), ("screen_recording", "Screen recordings"), ("download", "From the internet"))
+OLD_DAYS = 365
+
+
+def _old_where(made: str) -> tuple[str, list]:
+    """Screenshots, screen recordings or pictures from the internet from more than a year ago."""
+    cutoff = time.strftime("%Y-%m-%d", time.localtime(time.time() - OLD_DAYS * 86400))
+    where = (f"{library.PRESENT} AND m.taken_sort < ? AND m.content_id NOT IN (SELECT content_id FROM favorites)"
+             " AND EXISTS (SELECT 1 FROM media_kind k WHERE k.content_id=m.content_id AND k.origin=?)")
+    return where, [cutoff, made]
+
+
+def _old_groups(conn) -> list[dict]:
+    out = []
+    for made, title in OLD_KINDS:
+        where, args = _old_where(made)
+        n, size = conn.execute(f"SELECT COUNT(*), COALESCE(SUM(m.size), 0) FROM media m WHERE {where}", args).fetchone()
+        if not n:
+            continue
+        ids = [r[0] for r in conn.execute(
+            f"SELECT m.content_id FROM media m WHERE {where} ORDER BY m.taken_sort DESC LIMIT 24", args)]
+        tiles = library.tiles_for(conn, ids)
+        out.append({"made": made, "title": title, "count": n, "bytes": size, "before": args[0],
+                    "items": [tiles[i] for i in ids if i in tiles]})
+    return out
+
+
+def api_cleanup_old_ids(h: _Handler) -> None:
+    """Every id of one kind of old pictures, for "All to the Recycle Bin"."""
+    made = h.query.get("made")
+    if made not in dict(OLD_KINDS):
+        raise ApiError(400, "unknown kind")
+    where, args = _old_where(made)
+    with h.app.db() as conn:
+        ids = [r[0] for r in conn.execute(f"SELECT m.content_id FROM media m WHERE {where} LIMIT ?",
+                                          [*args, copyout.MAX_ITEMS])]
+    h._json({"ids": [i.split(":", 1)[1] for i in ids]})
+
+
+def _copy_drives(conn, groups: list[dict]) -> list[dict]:
+    """Per drive: how many items in Copies have a copy on it."""
+    cids = ["c1:" + g["best"] for g in groups]
+    counts: dict[int, int] = {}
+    for i in range(0, len(cids), 500):
+        chunk = cids[i:i + 500]
+        for r in conn.execute(
+                f"SELECT volume_id, COUNT(DISTINCT content_id) FROM files WHERE status='present'"
+                f" AND content_id IN ({','.join('?' * len(chunk))}) GROUP BY volume_id", chunk):
+            counts[r[0]] = counts.get(r[0], 0) + r[1]
+    out = []
+    for r in conn.execute("SELECT volume_id, label, last_mount, is_online, fs FROM volumes"):
+        if r["volume_id"] in counts:
+            out.append({"volume_id": r["volume_id"], "drive": library.describe(r), "online": bool(r["is_online"]),
+                        "count": counts[r["volume_id"]]})
+    return sorted(out, key=lambda d: -d["count"])
+
+
+def api_cleanup_drive_copies(h: _Handler) -> None:
+    """Move every copy on one drive to the bin, where another copy stays on a connected drive."""
+    if h.app.server is not None:
+        raise ApiError(400, "On a NAS, files are deleted with the NAS's own file manager.")
+    vid = h.body().get("volume_id")
+    if not isinstance(vid, int):
+        raise ApiError(400, "expected volume_id")
+    with h.app.db() as conn:
+        groups = h.app.dupes.groups(conn)["copies"]
+        todo: list[dict] = []
+        for g in groups:
+            files = _present_files(conn, "c1:" + g["best"])
+            here = [f for f in files if f["volume_id"] == vid]
+            elsewhere = [f for f in files if f["volume_id"] != vid]
+            if here and elsewhere:
+                todo += here
+            elif len(here) > 1:          # several copies on this drive only: keep one
+                todo += here[1:]
+    if not todo:
+        h._json({"moved": 0, "to_drive_bin": 0, "failed": []})
+        return
+    h._json(_put_away(h.app, todo))
+
+
 def api_cleanup(h: _Handler) -> None:
     kind = h.query.get("kind") or "series"
-    if kind not in ("series", "similar", "copies"):
+    if kind not in ("series", "similar", "copies", "old"):
         raise ApiError(400, "unknown kind")
     offset = max(int(h.query.get("offset", 0) or 0), 0)
     limit = min(max(int(h.query.get("limit", 30) or 30), 1), 100)
+    drive = h.query.get("drive")
     with h.app.db() as conn:
         groups = h.app.dupes.groups(conn)
-        page = groups[kind][offset:offset + limit]
+        old = _old_groups(conn)
+        bin_count = conn.execute("SELECT COUNT(*) FROM drive_bin").fetchone()[0]
+        if kind == "old":
+            h._json({"kind": kind, "groups": old, "offset": 0, "hashed": groups["hashed"], "photos": 0,
+                     "counts": {**{k: len(groups[k]) for k in ("series", "similar", "copies")},
+                                "old": sum(g["count"] for g in old), "bin": bin_count}})
+            return
+        listed = groups[kind]
+        drives = _copy_drives(conn, listed) if kind == "copies" else None
+        if kind == "copies" and drive and drive.isdigit():
+            on = {r[0].split(":", 1)[1] for r in conn.execute(
+                "SELECT DISTINCT content_id FROM files WHERE status='present' AND volume_id=?", (int(drive),))}
+            listed = [g for g in listed if g["best"] in on]
+        page = listed[offset:offset + limit]
         tiles = library.tiles_for(conn, ["c1:" + x for g in page for x in g["items"]])
         out = []
         for g in page:
@@ -1902,8 +2011,9 @@ def api_cleanup(h: _Handler) -> None:
             out.append({"items": items, "best": g["best"], **extra})
         hashed = groups["hashed"]
         photos = conn.execute(f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT}").fetchone()[0]
-    h._json({"kind": kind, "groups": out, "offset": offset,
-             "counts": {k: len(groups[k]) for k in ("series", "similar", "copies")},
+    h._json({"kind": kind, "groups": out, "offset": offset, "listed": len(listed), "drives": drives,
+             "counts": {**{k: len(groups[k]) for k in ("series", "similar", "copies")},
+                        "old": sum(g["count"] for g in old), "bin": bin_count},
              "hashed": hashed, "photos": photos})
 
 
@@ -1989,17 +2099,19 @@ def api_program_open(h: _Handler, key: str) -> None:
 def _present_files(conn, cid: str) -> list[dict]:
     """The connected copies of one item: file_id and full path."""
     rows = conn.execute(
-        "SELECT f.file_id, f.rel_path, v.last_mount FROM files f JOIN volumes v USING (volume_id)"
+        "SELECT f.file_id, f.rel_path, f.volume_id, f.size, v.last_mount FROM files f JOIN volumes v USING (volume_id)"
         " WHERE f.content_id=? AND f.status='present' AND v.is_online=1 AND v.last_mount IS NOT NULL",
         (cid,),
     ).fetchall()
-    return [{"file_id": r["file_id"], "path": join_rel(r["last_mount"], r["rel_path"])} for r in rows]
+    return [{"file_id": r["file_id"], "path": join_rel(r["last_mount"], r["rel_path"]), "mount": r["last_mount"],
+             "rel": r["rel_path"], "volume_id": r["volume_id"], "size": r["size"], "content_id": cid} for r in rows]
 
 
 def api_trash(h: _Handler) -> None:
     """Move files to the Recycle Bin: whole items ({"ids": [...]}) or single copies
-    ({"files": [{"id", "path"}]}). Only paths the index has for that item, and only on drives
-    with a Recycle Bin. The index then counts the file as gone; it comes back if restored."""
+    ({"files": [{"id", "path"}]}). Only paths the index has for that item. On USB sticks and
+    memory cards (no Recycle Bin) into the drive's bin folder instead (trash.py). The index then
+    counts the file as gone; it comes back if restored."""
     if h.app.server is not None:
         raise ApiError(400, "On a NAS, files are deleted with the NAS's own file manager.")
     if not trash.available():
@@ -2021,21 +2133,115 @@ def api_trash(h: _Handler) -> None:
         for cid, path in wanted:
             have = _present_files(conn, cid)
             todo += [f for f in have if path is None or f["path"] == path]
-    moved, failed = [], []
+    h._json(_put_away(h.app, todo))
+
+
+def _put_away(app: AppServer, todo: list[dict]) -> dict:
+    """Move these files (from _present_files) to the Recycle Bin or a drive's bin folder."""
+    moved, failed, binned = [], [], []
     for f in todo:
         try:
-            trash.to_bin(f["path"])
+            if trash.method(f["path"]) == "drive_bin":
+                f["bin_rel"] = trash.to_drive_bin(f["mount"], f["rel"])
+                binned.append(f)
+            else:
+                trash.to_bin(f["path"])
             moved.append(f)
         except trash.TrashError as e:
             failed.append({"path": f["path"], "reason": str(e)})
         except OSError as e:
             failed.append({"path": f["path"], "reason": str(e) or type(e).__name__})
     if moved:
-        with h.app.db() as conn:
+        with app.db() as conn:
             with transaction(conn):
                 conn.executemany("UPDATE files SET status='missing', updated_at=? WHERE file_id=?",
                                  [(time.time(), f["file_id"]) for f in moved])
-    h._json({"moved": len(moved), "failed": failed})
+                conn.executemany(
+                    "INSERT INTO drive_bin(volume_id, rel_path, bin_rel, content_id, size, moved_at) VALUES (?,?,?,?,?,?)",
+                    [(f["volume_id"], f["rel"], f["bin_rel"], f["content_id"], f["size"], time.time()) for f in binned])
+    return {"moved": len(moved), "to_drive_bin": len(binned), "failed": failed}
+
+
+def api_drive_bin(h: _Handler) -> None:
+    """What is in the bin folders on USB sticks and memory cards, newest first."""
+    with h.app.db() as conn:
+        rows = conn.execute(
+            "SELECT b.*, v.label, v.last_mount, v.is_online FROM drive_bin b JOIN volumes v USING (volume_id)"
+            " ORDER BY b.moved_at DESC LIMIT 2000").fetchall()
+        tiles = library.tiles_for(conn, [r["content_id"] for r in rows if r["content_id"]])
+    items, drives = [], {}
+    for r in rows:
+        online = bool(r["is_online"] and r["last_mount"])
+        items.append({"id": r["bin_id"], "was": r["rel_path"], "where": join_rel(r["last_mount"] or "", r["bin_rel"]),
+                      "size": r["size"], "moved_at": r["moved_at"], "online": online, "volume_id": r["volume_id"],
+                      "drive": r["label"] or (r["last_mount"] or "").rstrip("\\/") or "USB drive",
+                      "tile": tiles.get(r["content_id"])})
+        d = drives.setdefault(r["volume_id"], {"volume_id": r["volume_id"], "drive": items[-1]["drive"],
+                                              "online": online, "count": 0, "bytes": 0})
+        d["count"] += 1
+        d["bytes"] += r["size"] or 0
+    h._json({"items": items, "drives": list(drives.values())})
+
+
+def _bin_rows(conn, ids) -> list:
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+        raise ApiError(400, "expected a list of ids")
+    marks = ",".join("?" * len(ids[:5000]))
+    return conn.execute(
+        f"SELECT b.*, v.last_mount, v.is_online FROM drive_bin b JOIN volumes v USING (volume_id)"
+        f" WHERE b.bin_id IN ({marks})", ids[:5000]).fetchall()
+
+
+def api_drive_bin_restore(h: _Handler) -> None:
+    """Put files back where they were."""
+    if h.app.server is not None:
+        raise ApiError(400, "Not on a NAS.")
+    with h.app.db() as conn:
+        rows = _bin_rows(conn, h.body().get("ids"))
+    done, failed = [], []
+    for r in rows:
+        if not (r["is_online"] and r["last_mount"]):
+            failed.append({"path": r["rel_path"], "reason": "The drive is not connected."})
+            continue
+        try:
+            new_rel = trash.restore_from_drive_bin(r["last_mount"], r["bin_rel"], r["rel_path"])
+            done.append((r, new_rel))
+        except trash.TrashError as e:
+            failed.append({"path": join_rel(r["last_mount"], r["rel_path"]), "reason": str(e)})
+    if done:
+        with h.app.db() as conn:
+            with transaction(conn):
+                for r, new_rel in done:
+                    conn.execute("DELETE FROM drive_bin WHERE bin_id=?", (r["bin_id"],))
+                    if new_rel == r["rel_path"]:
+                        conn.execute("UPDATE files SET status='present', updated_at=? WHERE volume_id=? AND rel_path=?",
+                                     (time.time(), r["volume_id"], r["rel_path"]))
+        if any(new_rel != r["rel_path"] for r, new_rel in done):
+            h.app.indexer.start()       # put back under another name: let the scan find it
+    h._json({"restored": len(done), "failed": failed})
+
+
+def api_drive_bin_delete(h: _Handler) -> None:
+    """Delete files in the drives' bin folders for good (the page warned first)."""
+    if h.app.server is not None:
+        raise ApiError(400, "Not on a NAS.")
+    with h.app.db() as conn:
+        rows = _bin_rows(conn, h.body().get("ids"))
+    done, failed = [], []
+    for r in rows:
+        if not (r["is_online"] and r["last_mount"]):
+            failed.append({"path": r["rel_path"], "reason": "The drive is not connected."})
+            continue
+        try:
+            trash.delete_for_good(r["last_mount"], r["bin_rel"])
+            done.append(r["bin_id"])
+        except trash.TrashError as e:
+            failed.append({"path": join_rel(r["last_mount"], r["bin_rel"]), "reason": str(e)})
+    if done:
+        with h.app.db() as conn:
+            with transaction(conn):
+                conn.executemany("DELETE FROM drive_bin WHERE bin_id=?", [(i,) for i in done])
+    h._json({"deleted": len(done), "failed": failed})
 
 
 # -- copy out -------------------------------------------------------------------------------------
@@ -2210,6 +2416,12 @@ ROUTES = [
     ("POST", r"/api/albums/(\d+)", api_album_change),
     ("GET", r"/api/cleanup", api_cleanup),
     ("POST", r"/api/trash", api_trash),
+    ("POST", r"/api/kind", api_kind),
+    ("GET", r"/api/drive-bin", api_drive_bin),
+    ("GET", r"/api/cleanup/old-ids", api_cleanup_old_ids),
+    ("POST", r"/api/cleanup/drive-copies", api_cleanup_drive_copies),
+    ("POST", r"/api/drive-bin/restore", api_drive_bin_restore),
+    ("POST", r"/api/drive-bin/delete", api_drive_bin_delete),
     ("GET", r"/api/space", api_space),
     ("POST", r"/api/programs/(tailscale|syncthing)/install", api_program_install),
     ("POST", r"/api/programs/(tailscale|syncthing)/open", api_program_open),
