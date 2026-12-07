@@ -96,6 +96,14 @@ def _names(towns: Counter, areas: Counter, countries: list[str], placed: int) ->
     return countries[:3]
 
 
+def _day_summary(d: date, info: dict) -> dict:
+    """One day of a trip, for the phone's day-by-day view: the towns of its photos (most first), photos, videos."""
+    towns = Counter(r["city"] for r in info["items"] if r["city"])
+    return {"day": d.isoformat(), "towns": [t for t, _ in towns.most_common(3)],
+            "photos": sum(1 for r in info["items"] if r["kind"] == "photo"),
+            "videos": sum(1 for r in info["items"] if r["kind"] == "video")}
+
+
 def _title(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
@@ -103,7 +111,8 @@ def _title(names: list[str]) -> str:
 def trips(conn: sqlite3.Connection, home: dict | None = None) -> dict:
     """{"home": ..., "trips": [...newest first]}. Each trip: id, start, end, days, photos, videos,
     title (and names, to join in the language in use), countries [{cc, name}], towns [{name, count, lat, lon}], km (farthest from home),
-    lat/lon/bbox of where it went, cover (up to 4 item ids)."""
+    lat/lon/bbox of where it went, cover (up to 4 item ids), per_day [{day, towns, photos, videos}]
+    (only the days with photos)."""
     home = home if home is not None else get_home(conn)
     if home is None:
         return {"home": None, "trips": []}
@@ -175,6 +184,7 @@ def trips(conn: sqlite3.Connection, home: dict | None = None) -> dict:
                       for t, n in towns.most_common(8)],
             "km": round(max(kms)) if kms else None,
             "cover": cover,
+            "per_day": [_day_summary(d, days[d]) for d in g],
         }
         if pts:
             trip["lat"] = round(sum(p[0] for p in pts) / len(pts), 4)

@@ -601,7 +601,7 @@ $("ask-btn").addEventListener("click", askQuestion);
 
 // -- people and places ----------------------------------------------------------------------------
 // On People and Places the search box finds a name in the list; the library search is kept for later.
-const lists = { people: null, places: null };
+const lists = { people: null, places: null, travel: null };
 const nameFilter = () => $("q").value.trim().toLocaleLowerCase();
 const matches = (...names) => { const f = nameFilter(); return !f || names.some((n) => n && n.toLocaleLowerCase().includes(f)); };
 const noneFound = (v) => v.append(h("div", { class: "empty" }, h("strong", {}, `Nothing called “${nm($("q").value.trim())}”`),
@@ -956,7 +956,300 @@ async function renderAlbums(cached = false) {
       : "Albums and favourites are made in ImageSorter on your PC."));
 }
 
-const PLACEHOLDER = { people: "Find a person", places: "Find a place", albums: "Find an album" };
+// -- Travel: the trips worked out from where and when photos were taken (trips.py), and the places pinned to visit ---
+// Three pages in the tab: the trips by year, one trip day by day, and the pins. Back (the phone's too) goes to the trips.
+const NEAR_KM = 50;
+const travel = { page: "list", trip: null, dayTrips: false, gen: 0 };
+const dayOf = (iso) => new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
+
+function kmBetween(lat1, lon1, lat2, lon2) {
+  const r = Math.PI / 180, a = Math.sin((lat2 - lat1) * r / 2) ** 2 +
+    Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(a));
+}
+
+// "10–14 May 2024" in the language in use.
+function tripDates(t) {
+  const fmt = new Intl.DateTimeFormat(UI.locale, { day: "numeric", month: "long", year: "numeric" });
+  return t.start === t.end || !fmt.formatRange ? fmt.format(dayOf(t.start)) : fmt.formatRange(dayOf(t.start), dayOf(t.end));
+}
+
+// "Florence, Siena and Rome", "Florenz, Siena und Rom": the names joined the way the language does.
+function tripTitle(t) {
+  const names = (t.names && t.names.length ? t.names : [t.title]).map(nm);
+  try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names); } catch { return nm(t.title); }
+}
+
+const tripCounts = (photos, videos) => [photos ? plural(photos, "photo") : "", videos ? plural(videos, "video") : ""].filter(Boolean).join(", ");
+
+function travelPage(page, trip = null) {
+  history.pushState({ travel: page }, "");
+  travel.page = page;
+  travel.trip = trip;
+  renderTravel(true);
+  scrollTo(0, 0);
+}
+const travelBack = () => (history.state && history.state.travel ? history.back() : travelPage("list"));
+addEventListener("popstate", () => {
+  if (travel.page !== "list" && !(history.state && history.state.travel)) {
+    travel.page = "list";
+    travel.trip = null;
+    if (state.view === "travel") renderTravel(true);
+  }
+});
+
+async function renderTravel(cached = false) {
+  const v = $("view-travel");
+  let r = cached && lists.travel;
+  if (!r) {
+    v.replaceChildren(h("p", { class: "sub travel-loading" }, "Loading…"));
+    try {
+      const [t, p] = await Promise.all([api("/api/travel"), api("/api/pins").catch(() => ({ pins: [] }))]);
+      r = lists.travel = { ...t, pins: p.pins || [] };
+    } catch (e) { v.replaceChildren(h("p", { class: "empty" }, e.message)); return; }
+  }
+  if (state.view !== "travel") return;
+  // Typing in the search box filters the trips; a trip or the pins page stays as it is.
+  const key = travel.page === "list" ? "" : travel.page + (travel.trip ? travel.trip.id : "");
+  if (cached && key && v.dataset.shown === key) return;
+  v.dataset.shown = key;
+  if (travel.page === "trip" && travel.trip) renderTrip(v, travel.trip);
+  else if (travel.page === "pins") renderTravelPins(v, r);
+  else renderTripList(v, r);
+}
+
+function backButton() {
+  return h("button", { type: "button", class: "travel-back", onclick: travelBack },
+    svgIcon('<path d="M15 5l-7 7 7 7"/>'), "Travel");
+}
+
+function renderTripList(v, r) {
+  const home = r.home, away = r.trips.filter((t) => t.days > 1);
+  const canEdit = !!(state.me && state.me.edit);
+  v.replaceChildren(h("div", { class: "travel-head" },
+    h("div", { class: "grow" }, h("h1", {}, "Travel"),
+      h("p", { class: "sub" }, home
+        ? `${plural(away.length, "trip")} away from ${nm(home.name) || "home"}, worked out from where and when your photos were taken.`
+        : "Trips show up here once photos have places.")),
+    home && canEdit ? h("button", { type: "button", class: "btn", onclick: () => pickHome(home) },
+      svgIcon(TRAVEL_ICONS.pin), `Home: ${nm(home.name) || "?"}`) : null));
+  if (!nameFilter()) {
+    const pins = r.pins;
+    v.append(h("button", { type: "button", class: "travel-pins-row", onclick: () => travelPage("pins") },
+      h("span", { class: "pin-badge" }, svgIcon(TRAVEL_ICONS.pin)),
+      h("span", { class: "grow" }, h("strong", {}, "Places to visit"),
+        h("small", {}, pins.length ? pins.slice(0, 3).map((p) => nm(p.name || p.city || "Pinned place")).join(", ") + (pins.length > 3 ? " …" : "") : "No pins yet.")),
+      svgIcon('<path d="M9 5l7 7-7 7"/>')));
+  }
+  if (!home || !r.trips.length) {
+    v.append(h("div", { class: "empty" }, h("strong", {}, "No trips yet"),
+      `ImageSorter takes the town with photos on the most days as home. Days with photos more than ${NEAR_KM} km from there make a trip. Phones save where a photo was taken; see Places for camera photos without GPS.`));
+    return;
+  }
+  const dayTrips = r.trips.length - away.length;
+  if (dayTrips && !nameFilter()) {
+    v.append(h("div", { class: "travel-chips" }, h("button", { type: "button", class: "chip", "aria-pressed": String(travel.dayTrips),
+      onclick: () => { travel.dayTrips = !travel.dayTrips; renderTravel(true); } },
+    travel.dayTrips ? "Day trips shown" : `Show ${plural(dayTrips, "day trip")} too`)));
+  }
+  const shown = r.trips.filter((t) => (travel.dayTrips || t.days > 1 || nameFilter()) &&
+    matches(...(t.names || [t.title]), ...t.towns.map((x) => x.name), ...t.countries.map((c) => c.name)));
+  if (!shown.length) { if (nameFilter()) noneFound(v); return; }
+  const years = new Map();
+  for (const t of shown) {
+    const y = t.start.slice(0, 4);
+    if (!years.has(y)) years.set(y, []);
+    years.get(y).push(t);
+  }
+  for (const [y, list] of years) {
+    const days = list.reduce((a, t) => a + t.days, 0);
+    v.append(h("div", { class: "travel-year" }, h("strong", {}, y), h("span", { class: "sub" }, `${plural(list.length, "trip")} · ${plural(days, "day")} away`)),
+      h("div", { class: "trip-grid" }, list.map(tripCard)));
+  }
+}
+
+function tripCard(t) {
+  const covers = t.cover.slice(0, t.cover.length >= 3 ? 3 : 1);
+  const named = new Set(t.names || [t.title]);
+  const where = [...t.towns.slice(0, 3).map((x) => x.name).filter((x) => !named.has(x)),
+    ...t.countries.map((c) => c.name).filter((c) => !named.has(c))].slice(0, 4).map(nm).join(", ");
+  return h("button", { type: "button", class: "trip-card", onclick: () => travelPage("trip", t) },
+    h("span", { class: `trip-cover n${covers.length}` },
+      covers.length ? covers.map((id) => h("img", { src: withKey(`/thumb/${id}`), alt: "", loading: "lazy", onerror: (e) => { e.target.style.visibility = "hidden"; } }))
+        : svgIcon(TRAVEL_ICONS.pin)),
+    h("strong", {}, tripTitle(t)),
+    h("span", { class: "trip-when" }, `${tripDates(t)} · ${plural(t.days, "day")}`),
+    where ? h("span", { class: "sub" }, where) : null,
+    h("span", { class: "trip-n" }, tripCounts(t.photos, t.videos), t.km ? ` · ${t.km.toLocaleString(UI.locale)} km` : ""));
+}
+
+// One trip, day by day: the photos of each day oldest first, with the towns of that day.
+async function renderTrip(v, t) {
+  const gen = ++travel.gen;
+  const countries = t.countries.map((c) => nm(c.name)).join(", ");
+  const head = h("div", { class: "trip-head" }, backButton(),
+    h("h1", {}, tripTitle(t)),
+    h("p", {}, `${tripDates(t)} · ${plural(t.days, "day")}`),
+    h("p", { class: "sub" }, [countries, tripCounts(t.photos, t.videos), t.km ? `${t.km.toLocaleString(UI.locale)} km` : ""].filter(Boolean).join(" · ")),
+    h("div", { class: "trip-actions" },
+      h("button", { type: "button", class: "btn", onclick: () => { clearFilters(); pickDates({ from: t.start, to: t.end }); } },
+        svgIcon(TRAVEL_ICONS.grid), "Open in Library")));
+  const body = h("div", { class: "trip-days" }, h("p", { class: "sub" }, "Loading…"));
+  v.replaceChildren(head, body);
+  let r;
+  try { r = await api(`/api/media?from=${t.start}&to=${t.end}&limit=1000`); } catch (e) { body.replaceChildren(h("p", { class: "warn" }, e.message)); return; }
+  if (gen !== travel.gen || state.view !== "travel") return;
+  const items = r.items;                       // newest first, as the library has them
+  const perDay = new Map((t.per_day || []).map((d) => [d.day, d]));
+  const byDay = new Map();
+  for (const it of [...items].reverse()) {
+    const d = (it.taken || "").slice(0, 10);
+    if (!byDay.has(d)) byDay.set(d, []);
+    byDay.get(d).push(it);
+  }
+  body.replaceChildren();
+  for (const [d, list] of [...byDay].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const towns = ((perDay.get(d) || {}).towns || []).map(nm).join(", ");
+    const videos = list.filter((it) => it.kind === "video").length;
+    body.append(h("section", { class: "trip-day" },
+      h("div", { class: "trip-day-head" }, h("strong", {}, dayOf(d).toLocaleDateString(UI.locale, { weekday: "long", day: "numeric", month: "long" })),
+        h("span", { class: "sub" }, [towns, tripCounts(list.length - videos, videos)].filter(Boolean).join(" · "))),
+      h("div", { class: "grid" }, list.map((it) => h("button", { type: "button", class: "tile", "aria-label": it.kind === "video" ? "Video" : "Photo",
+        onclick: () => openFromTrip(t, items, r.total, it.id) },
+      it.thumb ? h("img", { src: withKey(`/thumb/${it.id}`), alt: "", loading: "lazy", decoding: "async" }) : null,
+      it.kind === "video" ? h("span", { class: "badge" }, "▶ " + fmtDuration(it.duration)) : null)))));
+  }
+  if (!byDay.size) body.append(h("p", { class: "sub" }, "Nothing found"));
+}
+
+function clearFilters() {
+  state.q = ""; state.kind = "";
+  state.person = state.place = state.country = state.area = state.album = null;
+  for (const o of document.querySelectorAll("#kind button")) o.setAttribute("aria-pressed", String(o.dataset.kind === ""));
+}
+
+// The viewer goes through the trip's photos: the library behind it is set to the trip's days, with these items.
+function openFromTrip(t, items, total, id) {
+  clearFilters();
+  state.dates = { from: t.start, to: t.end };
+  state.gen++;
+  clearAnswer();
+  Object.assign(state, { items: [...items], total, offset: items.length, done: items.length >= total, loading: false, lastMonth: null, mode: "timeline" });
+  $("grid").innerHTML = "";
+  $("more").textContent = "";
+  renderScope();
+  renderCount({ mode: "timeline", total });
+  renderTiles(state.items, 0);
+  const at = state.items.findIndex((x) => x.id === id);
+  if (at >= 0) openViewer(at);
+}
+
+// Places pinned on the globe, with your photos from nearby and whether a trip went near.
+async function renderTravelPins(v, r) {
+  const canEdit = !!(state.me && state.me.edit);
+  v.replaceChildren(h("div", { class: "trip-head" }, backButton(),
+    h("div", { class: "travel-head flat" }, h("h1", { class: "grow" }, "Places to visit"),
+      canEdit ? h("button", { type: "button", class: "btn primary", onclick: () => toGlobe(null, true) }, svgIcon('<path d="M12 5v14M5 12h14"/>'), "Pin a place") : null),
+    h("p", { class: "sub" }, "Pin places you want to see on the globe in Places. They are listed here with your photos from nearby.")));
+  if (!r.pins.length) { v.append(h("p", { class: "sub pins-none" }, canEdit ? "No pins yet. Pin a place you want to go." : "No pins yet.")); return; }
+  let pts = (lists.places && lists.places.points) || null;
+  if (!pts) { try { lists.places = await api("/api/places"); pts = lists.places.points; } catch { pts = []; } }
+  if (state.view !== "travel" || travel.page !== "pins") return;
+  const list = h("div", { class: "pin-cards" });
+  for (const p of r.pins) {
+    const near = pts.filter((q) => Math.abs(q[0] - p.lat) < 1 && kmBetween(p.lat, p.lon, q[0], q[1]) <= NEAR_KM).length;
+    const been = r.trips.find((t) => t.towns.some((x) => x.lat != null && kmBetween(p.lat, p.lon, x.lat, x.lon) <= NEAR_KM));
+    const where = [p.city, p.country].filter(Boolean).map(nm).join(", ");
+    const dlat = NEAR_KM / 111, dlon = NEAR_KM / (111 * Math.max(0.2, Math.cos(p.lat * Math.PI / 180)));
+    const box = [p.lat - dlat, p.lon - dlon, p.lat + dlat, p.lon + dlon].map((x) => x.toFixed(4)).join(",");
+    const name = nm(p.name) || where || "Pinned place";
+    list.append(h("div", { class: "pin-card" },
+      h("div", { class: "pin-top" }, h("span", { class: "pin-dot" }, svgIcon(TRAVEL_ICONS.pin)),
+        h("div", { class: "grow" }, h("strong", {}, name),
+          p.note ? h("span", { class: "pin-note" }, nm(p.note)) : null,
+          h("span", { class: "sub" }, where && p.name ? `${where} · ` : "", been ? `You were near here: ${tripDates(been)}` : "Not been yet"))),
+      h("div", { class: "pin-actions" },
+        near ? h("button", { type: "button", class: "btn", onclick: () => {
+          clearFilters();
+          state.area = { box, name };
+          show("library");
+          reload();
+        } }, svgIcon(TRAVEL_ICONS.photo), `${plural(near, "photo")} from nearby`) : null,
+        h("button", { type: "button", class: "btn", onclick: () => toGlobe(p.id) }, svgIcon(TRAVEL_ICONS.globe), "Show on the globe"))));
+  }
+  v.append(list);
+}
+
+// Places, on the globe: a pin shown, or a new pin started.
+async function toGlobe(pinId, newPin = false) {
+  localStorage.setItem("places-view", "globe");
+  $("q").value = "";
+  show("places");
+  for (let i = 0; i < 100 && !(GLOBE && !$("globe-box").hidden); i++) await new Promise((r) => setTimeout(r, 50));
+  if (!GLOBE || $("globe-box").hidden) return;
+  $("globe-box").scrollIntoView({ block: "nearest" });
+  if (newPin) { GLOBE.startPin(); return; }
+  try { const p = await api("/api/pins"); GLOBE.setPins(p.pins); showPins(p.pins); } catch { /* the globe has its own */ }
+  GLOBE.showPin(pinId);
+}
+
+// Home: a town picked by name, or back to the town with photos on the most days.
+function pickHome(home) {
+  const back = $("home"), sheet = $("home-sheet");
+  let picked = null, timer = null;
+  const close = () => { back.hidden = true; document.body.classList.remove("sheet-open"); };
+  const field = h("input", { type: "text", class: "field", placeholder: "Town", "aria-label": "Town", autocomplete: "off", enterkeyhint: "search" });
+  const results = h("div", { class: "list pick-list", role: "listbox", "aria-label": "Places" });
+  const save = h("button", { type: "button", class: "btn primary grow", disabled: true, onclick: () => done(picked) }, "Set as home");
+  const done = async (place) => {
+    try { await api("/api/travel/home", { method: "POST", body: { home: place } }); } catch (e) { toast(e.message); return; }
+    close();
+    lists.travel = null;
+    renderTravel();
+  };
+  const find = async () => {
+    const q = field.value.trim();
+    if (q.length < 2) { results.replaceChildren(); return; }
+    let r;
+    try { r = await api(`/api/places/find?q=${encodeURIComponent(q)}`); } catch { return; }
+    if (field.value.trim() !== q) return;
+    const towns = r.places.filter((x) => x.level === "town").slice(0, 8);
+    results.replaceChildren(...towns.map((p) => {
+      const row = h("button", { type: "button", class: "row", role: "option", "aria-selected": "false", onclick: () => {
+        picked = p;
+        for (const o of results.children) o.setAttribute("aria-selected", String(o === row));
+        save.disabled = false;
+      } }, h("span", { class: "grow" }, nm(p.name), p.sub ? h("small", {}, " · ", nm(p.sub)) : null));
+      return row;
+    }));
+    if (!towns.length) results.replaceChildren(h("p", { class: "sub pins-none" }, "No town of that name."));
+    else results.firstChild.click();
+  };
+  field.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(find, 200); });
+  sheet.replaceChildren(
+    h("div", { class: "sheet-head" }, h("strong", {}, "Where is home?"),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: close }, h("span", { "aria-hidden": "true" }, "×"))),
+    h("p", { class: "sub" }, home.set
+      ? `Trips are the days with photos more than ${NEAR_KM} km from here.`
+      : `ImageSorter took ${nm(home.name) || "this town"}: it has photos on the most days. Trips are the days with photos more than ${NEAR_KM} km from home.`),
+    field, results,
+    h("div", { class: "home-actions" },
+      home.set ? h("button", { type: "button", class: "btn", onclick: () => done(null) }, "Work it out again") : null,
+      h("button", { type: "button", class: "btn", onclick: close }, "Cancel"), save));
+  back.hidden = false;
+  document.body.classList.add("sheet-open");
+  field.focus();
+}
+$("home").addEventListener("click", (e) => { if (e.target === $("home")) { $("home").hidden = true; document.body.classList.remove("sheet-open"); } });
+
+const TRAVEL_ICONS = {
+  pin: '<path d="M12 21s-6.5-6.1-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.9 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.4"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  photo: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 15l4.5-4 4 3.5 2.5-2 6 4"/>',
+};
+
+const PLACEHOLDER = { people: "Find a person", places: "Find a place", albums: "Find an album", travel: "Find a trip" };
 
 function show(view, cached = false) {
   const was = state.view;
@@ -970,13 +1263,20 @@ function show(view, cached = false) {
   for (const b of document.querySelectorAll(".tabs button")) {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
-  for (const name of ["library", "people", "places", "albums"]) $(`view-${name}`).hidden = name !== view;
+  for (const name of ["library", "people", "places", "travel", "albums"]) $(`view-${name}`).hidden = name !== view;
   if (view === "people") renderPeople(cached);
+  if (view === "travel") renderTravel(cached);
   if (view === "albums") renderAlbums(cached);
   if (view === "places") renderPlaces(cached);
   if (!cached) scrollTo(0, 0);
 }
-for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => show(b.dataset.view));
+for (const b of document.querySelectorAll(".tabs button")) {
+  b.addEventListener("click", () => {
+    // Travel again while on a trip or the pins: back to the trips.
+    if (b.dataset.view === "travel" && state.view === "travel" && travel.page !== "list") { travelBack(); return; }
+    show(b.dataset.view);
+  });
+}
 
 // -- viewer ------------------------------------------------------------------------------------------
 let viewing = -1;

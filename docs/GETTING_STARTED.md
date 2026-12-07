@@ -231,7 +231,7 @@ and on mobile data; nothing is opened to the internet, and ImageSorter answers o
 On the phone you can search (the same search as on the PC), scroll the timeline, open photos and
 play videos (from the PC, so a long video uses mobile data), see what happens and what is said,
 and browse **People** and **Places**, with a map of your photos (pinch to zoom, tap a group to see
-it). You can also **Ask** a question if the description model is downloaded. In the viewer, the
+it), and **Travel**: your trips by year, each one day by day, and the places you pinned to visit. You can also **Ask** a question if the description model is downloaded. In the viewer, the
 star marks a favourite and the album button adds the photo to an album, takes it out, or starts a
 new album. If you turn it on, a phone can also upload photos and set pins on the globe; albums
 are renamed and deleted on the PC, and nothing is ever deleted from the phone page. Turn off

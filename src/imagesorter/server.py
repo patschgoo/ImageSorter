@@ -2196,6 +2196,11 @@ def phone_pin_remove(h: _Handler, pin_id: str) -> None:
     api_pin_remove(h, pin_id)
 
 
+def phone_travel_home(h: _Handler) -> None:
+    _phone_may_edit(h)
+    api_travel_home(h)
+
+
 def phone_album_create(h: _Handler) -> None:
     _phone_may_edit(h)
     api_album_create(h)
@@ -3076,6 +3081,8 @@ PHONE_ROUTES = [
     ("POST", r"/api/pins", phone_pin_add),
     ("POST", r"/api/pins/(\d+)", phone_pin_change),
     ("DELETE", r"/api/pins/(\d+)", phone_pin_remove),
+    ("GET", r"/api/travel", api_travel),
+    ("POST", r"/api/travel/home", phone_travel_home),
     ("GET", r"/api/albums", api_albums),
     ("GET", r"/api/ask", api_ask_state),
     ("POST", r"/api/ask", api_ask),        # only reads the library, like the rest

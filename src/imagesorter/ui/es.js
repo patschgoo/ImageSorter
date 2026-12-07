@@ -413,6 +413,8 @@ window.UI_ES = {
 "Find a place": "Buscar un lugar",
 "Find a topic: album, phone, update…": "Busca un tema: álbum, móvil, actualización…",
 "Find an album": "Buscar un álbum",
+"Find a trip": "Buscar un viaje",
+"Open in Library": "Abrir en la biblioteca",
 "Find people": "Encontrar personas",
 "Find people in your photos": "Encontrar personas en tus fotos",
 "Find similar": "Buscar parecidas",

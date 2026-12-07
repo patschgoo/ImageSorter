@@ -54,6 +54,8 @@ def test_trips_from_places(conn, gaz):
     assert [c["name"] for c in pt["countries"]] == ["Portugal"]
     assert [t["name"] for t in pt["towns"]] == ["Porto", "Lisbon"] and pt["km"] > 1500
     assert len(pt["cover"]) == 4 and pt["bbox"][0] < pt["bbox"][2]
+    assert [(d["day"], d["towns"], d["photos"]) for d in pt["per_day"]] == [
+        ("2023-05-10", ["Lisbon"], 3), ("2023-05-11", ["Lisbon"], 4), ("2023-05-13", ["Porto"], 5), ("2023-05-14", ["Porto"], 3)]
 
 
 def test_home_set_by_hand(conn, gaz):

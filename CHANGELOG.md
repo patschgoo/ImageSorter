@@ -4,6 +4,14 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Travel on the phone page:** a fifth tab at the bottom, between Places and Albums. Your trips
+  by year with their photos, a chip for day trips, and **Home: …** to pick your home town (when
+  the phone may change things). Tap a trip to see its photos day by day, with the towns of each
+  day; a photo opens in the viewer and swipes through the trip. **Places to visit** lists the pins
+  from the globe, with your photos from nearby, whether you have been, and **Show on the globe**
+
 ## 0.11.1
 
 Fixes from a review of the whole project: safer updates, a NAS image that no longer runs as root,

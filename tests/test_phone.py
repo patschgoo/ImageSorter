@@ -472,3 +472,16 @@ def test_the_app_uploads_in_pieces_and_skips_what_the_pc_has(srv, tmp_path):
     assert call(srv, "DELETE", f"/api/phone/devices/{d['id']}")[0] == 200
     with srv.db() as conn:
         assert conn.execute("SELECT COUNT(*) FROM phone_backup").fetchone()[0] == 0
+
+
+def test_a_phone_sees_travel_and_sets_home_only_when_allowed(srv):
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    key = pair(srv)
+    status, r = ask(srv, "GET", "/api/travel", key=key)
+    assert status == 200 and "trips" in r
+    lisbon = {"lat": 38.7108, "lon": -9.1365, "name": "Lisbon", "cc": "PT"}
+    status, r = ask(srv, "POST", "/api/travel/home", {"home": lisbon}, key=key)
+    assert status == 200 and r["home"]["name"] == "Lisbon"
+    call(srv, "POST", "/api/phone/settings", {"edit": False})
+    assert ask(srv, "POST", "/api/travel/home", {"home": None}, key=key)[0] == 403
+    assert ask(srv, "GET", "/api/travel")[0] == 401          # not paired

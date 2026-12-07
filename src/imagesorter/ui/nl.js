@@ -413,6 +413,8 @@ window.UI_NL = {
 "Find a place": "Een plaats zoeken",
 "Find a topic: album, phone, update…": "Zoek een onderwerp: album, telefoon, update…",
 "Find an album": "Een album zoeken",
+"Find a trip": "Een reis zoeken",
+"Open in Library": "Openen in de bibliotheek",
 "Find people": "Mensen vinden",
 "Find people in your photos": "Mensen in je foto’s vinden",
 "Find similar": "Vergelijkbare zoeken",
