@@ -197,15 +197,22 @@ fun dayLabel(ctx: Context, ms: Long): String {
 object Trash {
     val toTrash: Boolean get() = Build.VERSION.SDK_INT >= 30
 
+    /** Android 10 asks about one photo at a time: the photos still to delete once it said yes. */
+    var left: List<Photo> = emptyList()
+
     /** Android's question to ask, or null when it was done right away. */
     fun request(context: Context, photos: List<Photo>): IntentSender? {
+        left = emptyList()
         if (photos.isEmpty()) return null
         if (Build.VERSION.SDK_INT >= 30) return MediaStore.createTrashRequest(context.contentResolver, photos.map { it.uri }, true).intentSender
-        for (p in photos) {
+        for ((i, p) in photos.withIndex()) {
             try {
                 context.contentResolver.delete(p.uri, null, null)
             } catch (e: SecurityException) {
-                if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) return e.userAction.actionIntent.intentSender
+                if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) {
+                    left = photos.drop(i)          // this one again (now allowed) and the rest
+                    return e.userAction.actionIntent.intentSender
+                }
             }
         }
         return null
@@ -217,14 +224,38 @@ object Trash {
 fun rememberDeleter(done: () -> Unit): (List<Photo>) -> Unit {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val again = remember { arrayOf<((IntentSender) -> Unit)?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val ok = r.resultCode == android.app.Activity.RESULT_OK
+        if (ok && Trash.left.isNotEmpty()) {
+            // Android 10: the OK was for one photo; delete it now and go on with the rest.
+            val next = try { Trash.request(ctx, Trash.left) } catch (e: Exception) { null }
+            if (next != null) { again[0]?.invoke(next); return@rememberLauncherForActivityResult }
+        }
+        Trash.left = emptyList()
         scope.launch { Library.refresh(ctx) }
-        if (r.resultCode == android.app.Activity.RESULT_OK) done()
+        if (ok) done()
     }
+    again[0] = { sender -> launcher.launch(IntentSenderRequest.Builder(sender).build()) }
     return { photos ->
         val ask = try { Trash.request(ctx, photos) } catch (e: Exception) { null }
         if (ask != null) launcher.launch(IntentSenderRequest.Builder(ask).build())
         else { scope.launch { Library.refresh(ctx) }; done() }
+    }
+}
+
+/** The photos the PC confirms it has right now (by content id); null when the PC cannot be asked. */
+fun confirmedOnPc(context: Context, photos: List<Photo>): List<Photo>? {
+    val api = Store(context).api() ?: return null
+    val sent = Sent(context)
+    val ids = try { sent.contentIds() } finally { sent.close() }
+    val wanted = photos.mapNotNull { p -> ids[p.key]?.let { p to it } }
+    return try {
+        val known = HashSet<String>()
+        for (chunk in wanted.map { it.second }.distinct().chunked(500)) known += api.known(chunk)
+        wanted.filter { it.second in known }.map { it.first }
+    } catch (e: Exception) {
+        null
     }
 }
 
@@ -840,6 +871,8 @@ private fun ReviewScreen(snap: Snapshot, title: String, keys: List<String>, free
     val picked = remember { mutableStateListOf<String>().apply { if (freeUp) addAll(keys) } }
     val chosen = photos.filter { it.key in picked }
     val delete = rememberDeleter { onBack() }
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(C.bg)) {
         ScreenHeader(title, onBack, stringResource(R.string.review_picked, chosen.size, fmtSize(ctx, chosen.sumOf { it.size }))) {
@@ -861,7 +894,22 @@ private fun ReviewScreen(snap: Snapshot, title: String, keys: List<String>, free
             }
         }
         Column(Modifier.fillMaxWidth().background(C.bar).padding(12.dp)) {
-            Button(onClick = { delete(chosen) }, enabled = chosen.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            Button(onClick = {
+                if (!freeUp) delete(chosen)
+                else scope.launch {
+                    // Free up space: the PC must say now that it still has each one, not only the app's own list.
+                    checking = true
+                    val sure = withContext(Dispatchers.IO) { confirmedOnPc(ctx, chosen) }
+                    checking = false
+                    if (sure == null) {
+                        Toast.makeText(ctx, ctx.getString(R.string.free_up_no_pc), Toast.LENGTH_LONG).show()
+                    } else {
+                        val kept = chosen.size - sure.size
+                        if (kept > 0) Toast.makeText(ctx, ctx.getString(R.string.free_up_kept, kept), Toast.LENGTH_LONG).show()
+                        if (sure.isNotEmpty()) delete(sure)
+                    }
+                }
+            }, enabled = chosen.isNotEmpty() && !checking, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = C.accent, contentColor = C.onAccent)) {
                 Text(stringResource(if (Trash.toTrash) R.string.move_to_trash else R.string.delete_n, chosen.size), fontWeight = FontWeight.Bold)
             }

@@ -44,7 +44,8 @@ card with DirectX 12 (NVIDIA, AMD or Intel) makes the AI features faster; withou
 the processor.
 
 - **Updates:** Settings → About → **Check for updates**, then **Update now**: one click, your index
-  and everything you did are kept. **Check once a week** is a switch there (off at first).
+  and everything you did are kept. It installs only a setup whose checksum is in the release's
+  list signed with ImageSorter's release key. **Check once a week** is a switch there (off at first).
 - **Start with Windows** (Settings → Starting and running, off at first): ImageSorter waits in
   the tray and picks up new photos by itself.
 - **Without installing:** the release also has `ImageSorter-<version>-windows-x64.zip`. Unpack it to a
@@ -351,7 +352,8 @@ like `v0.3.0`, or open [windows-app](https://github.com/patschgoo/ImageSorter/ac
 pass, the release with the setup, the zip, the Android app and the notes appears on the
 [releases page](https://github.com/patschgoo/ImageSorter/releases). The Android app is signed with
 the release key from the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; keep the asset name `ImageSorter-android.apk`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. The same key signs `ImageSorter-<version>-SHA256SUMS.txt`
+(the `.sig` next to it), which the Windows app checks before it installs an update; keep the asset name `ImageSorter-android.apk`,
 because the app updates itself from it. The NAS image is published separately: **docker** → Run
 workflow → *Publish the image*.
 

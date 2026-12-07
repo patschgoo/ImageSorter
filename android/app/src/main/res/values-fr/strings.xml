@@ -192,4 +192,6 @@
     <string name="upd_note_permission">ImageSorter %1$s est sorti. Touchez pour autoriser les mises à jour.</string>
     <string name="upd_offline">GitHub est injoignable. Réessayez quand le téléphone est en ligne.</string>
     <string name="yesterday">Hier</string>
+    <string name="free_up_no_pc">Le PC n’a pas pu être interrogé, rien n’a donc été supprimé. Connectez-vous au PC (Tailscale activé) et réessayez.</string>
+    <string name="free_up_kept">%d ont été gardées : le PC ne les a pas en ce moment.</string>
 </resources>

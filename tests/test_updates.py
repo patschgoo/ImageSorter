@@ -116,3 +116,50 @@ def test_installer_script():
     app = (ROOT / "src" / "imagesorter" / "app.py").read_text(encoding="utf-8")
     name = re.search(r"^AppMutex=(\S+)", iss, re.M).group(1)
     assert f'"{name}"' in app
+
+
+# A list of sums signed with the real release key (the setup is the bytes b"a test setup").
+SIGNED_SUMS = (b"e559c3c000ca15a8cf8b8b2084a646ee016ea9d47b2b51b38c9c94e7fb736fef  ImageSorter-9.9.9-setup.exe\n"
+               b"e559c3c000ca15a8cf8b8b2084a646ee016ea9d47b2b51b38c9c94e7fb736fef  ImageSorter-9.9.9-windows-x64.zip\n")
+SIGNED_SIG = __import__("base64").b64decode("i0o5bqpx1cPaGcTulI/jBj4QRradbRLc2qZ5uguvlLABtaFXN0Vo7G19YM1lS+PwJQOePaNoNSHrolptgmXJGMzr4EiiBDgX9SJmRT3kSuE5HoZVJfp/rO82DlnYuErdwSNFpvqx/5WLmYQRbQfJ+kSozOkRidhzSBWXvcKLH/LhYFZxS/wfapmIELIMLc6TbOzBlkbvjMYk+wkoGNAaBdZYz4F0uX1i30K8C8KTILotNeVuJlm1ZzPVZWpLPgKBxBQvTT/qSoPDu4EL2+8jA+o8FM2dDiI26nZBmVHInbEu5x2JP326/YqdgUriqc5RUnqPFsJGEmrx5ujegeQRdQyDdoJhD4hf3Ae70vutRCjzzOapVtYSelNP2vy+Mq5apG+jfl5uUitFxzac7SI7bYBV/gqhyHYS+jyXGWgju756UBG44LGOJYx+PiikQR3iwUBawVnkGr+T+v46fb4vBsvUrPW0EfKOCLltQ2fUA5zvVBldbugcN3NxtAYTv1Xlx4+LFZruvYJyLRJLKSrZVcxktF2NDBzzRDj3UyIYkWEocvDv+9RmZ8zah+vSx1EkwItxdnjRb/17khNKWvpQDW83vsH4+zthf9MprasYAvmop+nw8uuUHVIoCRQ+Iiu0t0Pcvgf4KbeMJx4NRevBdPiCl4BAHbzihzYF3t/KHRo=")
+
+
+def test_release_signature():
+    assert updates.signed_by_release_key(SIGNED_SUMS, SIGNED_SIG)
+    assert not updates.signed_by_release_key(SIGNED_SUMS.replace(b"e559", b"f559", 1), SIGNED_SIG)
+    assert not updates.signed_by_release_key(SIGNED_SUMS, SIGNED_SIG[:-1] + bytes([SIGNED_SIG[-1] ^ 1]))
+    assert not updates.signed_by_release_key(SIGNED_SUMS, b"")
+    assert updates.sum_for(SIGNED_SUMS.decode(), "ImageSorter-9.9.9-setup.exe").startswith("e559")
+
+
+def _setup(sums=True):
+    base = updates.DOWNLOADS + "v9.9.9/"
+    return {"name": "ImageSorter-9.9.9-setup.exe", "url": base + "ImageSorter-9.9.9-setup.exe", "size": 12, "sha256": None,
+            "sums_url": base + "ImageSorter-9.9.9-SHA256SUMS.txt" if sums else None,
+            "sig_url": base + "ImageSorter-9.9.9-SHA256SUMS.txt.sig" if sums else None}
+
+
+def _files(setup_bytes=b"a test setup", sums=SIGNED_SUMS, sig=SIGNED_SIG):
+    def opener(req, timeout):
+        url = req.full_url
+        return FakeResponse(sig if url.endswith(".sig") else sums if url.endswith(".txt") else setup_bytes)
+    return opener
+
+
+def test_update_installs_only_a_signed_setup(tmp_path):
+    ok = updates.Installer(tmp_path, opener=_files())
+    assert ok.download(_setup()).read_bytes() == b"a test setup"
+    with pytest.raises(updates.UpdateError, match="not signed"):
+        updates.Installer(tmp_path, opener=_files()).download(_setup(sums=False))
+    with pytest.raises(updates.UpdateError, match="not signed"):
+        updates.Installer(tmp_path, opener=_files(sums=SIGNED_SUMS + b"x")).download(_setup())
+    with pytest.raises(updates.UpdateError, match="does not match"):
+        updates.Installer(tmp_path, opener=_files(setup_bytes=b"another one!")).download(_setup())
+
+
+def test_setup_asset_finds_the_signed_sums():
+    base = updates.DOWNLOADS + "v9.9.9/"
+    rel = {"assets": [{"name": n, "browser_download_url": base + n, "size": 1} for n in
+                      ("ImageSorter-9.9.9-setup.exe", "ImageSorter-9.9.9-SHA256SUMS.txt", "ImageSorter-9.9.9-SHA256SUMS.txt.sig")]}
+    a = updates.setup_asset(rel, "9.9.9")
+    assert a["sums_url"].endswith("SHA256SUMS.txt") and a["sig_url"].endswith(".sig")

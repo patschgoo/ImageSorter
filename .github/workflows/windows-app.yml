@@ -130,6 +130,31 @@ jobs:
         with:
           name: ImageSorter-android
           path: release
+      - name: Sign the list of checksums
+        # The app installs an update only when this list is signed with the release key (the Android
+        # app's key) and the setup matches it; checked here against the public key built into the app.
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          setup=$(ls release/ImageSorter-*-setup.exe)
+          version=$(basename "$setup" | sed -E 's/^ImageSorter-(.+)-setup\.exe$/\1/')
+          sums="ImageSorter-$version-SHA256SUMS.txt"
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::The release key is missing (ANDROID_KEYSTORE_B64)"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          openssl pkcs12 -in "$RUNNER_TEMP/release.p12" -nocerts -nodes -passin env:KEYSTORE_PASSWORD -out "$RUNNER_TEMP/key.pem"
+          rm -f "$RUNNER_TEMP/release.p12"
+          (cd release && sha256sum -- *) > "$RUNNER_TEMP/$sums"
+          mv "$RUNNER_TEMP/$sums" "release/$sums"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/key.pem" -out "release/$sums.sig" "release/$sums"
+          rm -f "$RUNNER_TEMP/key.pem"
+          cat "release/$sums"
+          python3 -I -c "import sys; sys.path.insert(0, 'src'); from imagesorter import updates as u; d = open(sys.argv[1], 'rb').read(); assert u.signed_by_release_key(d, open(sys.argv[1] + '.sig', 'rb').read()), 'signature does not match the key in the app'; print('signature checked')" "release/$sums"
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.p12" "$RUNNER_TEMP/key.pem"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

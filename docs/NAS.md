@@ -185,6 +185,7 @@ so they can be left out to save space: `thumbs`, `previews`, `frames`, `kept_fra
 | `IMAGESORTER_FOLDERS` | `/photos` | The folders that may be added, separated by `:` |
 | `IMAGESORTER_PORT` | `8642` | The port inside the container |
 | `IMAGESORTER_HOST` | `0.0.0.0` | The address to listen on inside the container |
+| `PUID`, `PGID` | the owner of the photo folder | The user and group ImageSorter runs as. From 0.11.1 it no longer runs as root: it takes the owner of the first photo folder, hands the index in `/data` over to that user once, and writes phone uploads as that user. If that user cannot read your photos, it says so in the log and runs as root as before; then set these to a user who can (on Synology, `id <your user>` over SSH shows the numbers). `PUID=0` keeps root |
 | `IMAGESORTER_DATA` | `/data` | Where the index is kept inside the container |
 | `TZ` | UTC | The time zone for local times of videos |
 

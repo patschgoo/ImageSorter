@@ -5,13 +5,17 @@ Asks GitHub when the user clicks "Check for updates", or once a week if they tur
 version in the User-Agent.
 
 "Update now" (the installed Windows app only) downloads the new setup from the release,
-checks its size and SHA-256 against what GitHub lists for it, then closes ImageSorter and
-runs the setup without questions; the setup starts ImageSorter again when it is done.
+checks it against the release's list of SHA-256 sums, which the release build signs with
+ImageSorter's own release key (the one that signs the Android app; its public half is below),
+then closes ImageSorter and runs the setup without questions; the setup starts ImageSorter again
+when it is done. A release without a valid signature is not installed by itself, so a changed
+release on GitHub alone cannot slip a different setup in.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -33,6 +37,22 @@ LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
 DOWNLOADS = f"https://github.com/{REPO}/releases/download/"
 WEEK = 7 * 24 * 3600
+
+# The public half of the release key (RSA 4096, e = 65537; CN=ImageSorter, the Android app's key).
+RELEASE_KEY_N = int(
+    "ab32297e6536e6c5e70d2e0f6ca49fd16e711732075ba2579293f418eff82ba8f57e01e4f48722c186ed8f1492811469"
+    "9e0b10b9957bfd2e2039d837fb37c6ea7e66dd7c7f1ba0c3e84a511700d3349f27a31a5a25a109717339317fd604e5fe"
+    "a144626933dc853cc1652804fe0f5a2d827774ab44a4b61be6fe5f13ec6d19eeb2f1b01e033c4cb8c17e4376348d124a"
+    "5c117cdcc59ab63becb8ab4996fd42c4daeac428fb29fa1f4676e35d202bdfb0989685af394bbab1bc48cb9b475624fd"
+    "fe14de9269a6e3fcc2da0067de3a82b3cf3e3e9d9c3b507f8e528c30d5105a1ee1f6a1a2e946353be4a20334275e1865"
+    "ba2d3ccf5e481477015d64fb39eb801d71c1190e229f74e7d8b19cde5326da056a1978542893e1fe1fcdca6c7a5b94a8"
+    "0afffdd75b6bcfe64fbad651033e3add04f471f67a365662da93fbbfde1438e0416ab37363eead929ebddd555d4e3ae0"
+    "06b424e134fa2452f66ddba5b8e845babea2bfd54112f8ffb4b32de8e5c4c26daba3574b77b0e7b73463f14f80cdfe83"
+    "682adbfac8e7f3a88f3895a2b86858a46a04569b845ef743dc065b5dc65231f6d2860116b750de56405ad0f8e454c6e4"
+    "28332df4faddeefd4d2c63b06c18bfe2cf2effe42b8cfd3c91bc5049b10a61af5b77e0f7259bf6534515a6a75979f181"
+    "914d1ccae0413c18f5b2ac8a80417fe8e775719fef928f75fae06ceae466a55f", 16)
+RELEASE_KEY_E = 65537
+_SHA256_INFO = bytes.fromhex("3031300d060960864801650304020105000420")   # DER prefix of a SHA-256 DigestInfo
 
 
 class UpdateError(Exception):
@@ -91,15 +111,52 @@ def check(opener=urllib.request.urlopen, timeout: float = 15) -> dict:
 
 
 def setup_asset(release: dict, version: str) -> dict | None:
-    """The Windows setup of a release, if it has one: name, url, size and SHA-256."""
+    """The Windows setup of a release, if it has one: name, url, size and SHA-256, and where the
+    signed list of sums is (sums_url, sig_url; None for releases made before it existed)."""
     want = f"ImageSorter-{version}-setup.exe"
+    urls = {str(a.get("name")): str(a.get("browser_download_url") or "") for a in release.get("assets") or []}
+    found = None
     for a in release.get("assets") or []:
         url = str(a.get("browser_download_url") or "")
         if a.get("name") != want or not url.startswith(DOWNLOADS):
             continue
         digest = str(a.get("digest") or "")
         sha = digest[7:].lower() if digest.startswith("sha256:") else None
-        return {"name": want, "url": url, "size": int(a.get("size") or 0), "sha256": sha}
+        found = {"name": want, "url": url, "size": int(a.get("size") or 0), "sha256": sha}
+        break
+    if found is None:
+        return None
+    sums, sig = urls.get(sums_name(version), ""), urls.get(sums_name(version) + ".sig", "")
+    found["sums_url"] = sums if sums.startswith(DOWNLOADS) else None
+    found["sig_url"] = sig if sig.startswith(DOWNLOADS) else None
+    return found
+
+
+def sums_name(version: str) -> str:
+    return f"ImageSorter-{version}-SHA256SUMS.txt"
+
+
+def signed_by_release_key(message: bytes, signature: bytes, n: int = RELEASE_KEY_N, e: int = RELEASE_KEY_E) -> bool:
+    """An RSA PKCS#1 v1.5 signature over SHA-256 (what `openssl dgst -sha256 -sign` makes).
+    The whole padded block is compared, so no part of it is parsed."""
+    k = (n.bit_length() + 7) // 8
+    if len(signature) != k:
+        return False
+    s = int.from_bytes(signature, "big")
+    if s >= n:
+        return False
+    block = pow(s, e, n).to_bytes(k, "big")
+    info = _SHA256_INFO + hashlib.sha256(message).digest()
+    expected = b"\x00\x01" + b"\xff" * (k - 3 - len(info)) + b"\x00" + info
+    return hmac.compare_digest(block, expected)
+
+
+def sum_for(sums: str, name: str) -> str | None:
+    """The SHA-256 of `name` in a sha256sum list ("<hex>  <name>" lines)."""
+    for line in sums.splitlines():
+        m = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line.strip())
+        if m and m.group(2).strip() == name:
+            return m.group(1).lower()
     return None
 
 
@@ -153,9 +210,9 @@ class Installer:
         url, name = setup["url"], setup["name"]
         if not url.startswith(DOWNLOADS) or not re.fullmatch(r"ImageSorter-[0-9.]+-setup\.exe", name):
             raise UpdateError("That is not an ImageSorter setup.")
-        if not setup.get("sha256"):
-            # GitHub lists a SHA-256 for every release file; without it the setup cannot be checked.
-            raise UpdateError("This release has no checksum, so it is not installed automatically. "
+        expected = self.signed_sum(setup)
+        if setup.get("sha256") and setup["sha256"] != expected:
+            raise UpdateError("The release's checksums do not agree, so it is not installed. "
                               "Download it from the release page instead.")
         self.folder.mkdir(parents=True, exist_ok=True)
         for old in self.folder.glob("ImageSorter-*-setup.exe"):
@@ -175,11 +232,37 @@ class Installer:
         if setup.get("size") and done != setup["size"]:
             part.unlink(missing_ok=True)
             raise UpdateError("The download was incomplete. Try again.")
-        if setup.get("sha256") and digest.hexdigest() != setup["sha256"]:
+        if digest.hexdigest() != expected:
             part.unlink(missing_ok=True)
             raise UpdateError("The download does not match the release. Try again.")
         os.replace(part, dest)
         return dest
+
+    def _small(self, url: str, limit: int = 64 * 1024) -> bytes:
+        req = urllib.request.Request(url, headers={"User-Agent": f"ImageSorter/{__version__}"})
+        with self._opener(req, timeout=30) as r:
+            data = r.read(limit + 1)
+        if len(data) > limit:
+            raise UpdateError("The release's list of checksums is too big.")
+        return data
+
+    def signed_sum(self, setup: dict) -> str:
+        """The setup's SHA-256 from the release's signed list; UpdateError when it is not signed right."""
+        unsigned = UpdateError("This release is not signed with ImageSorter's release key, so it is not "
+                               "installed automatically. Download it from the release page instead.")
+        sums_url, sig_url = setup.get("sums_url"), setup.get("sig_url")
+        if not (sums_url and sig_url and sums_url.startswith(DOWNLOADS) and sig_url.startswith(DOWNLOADS)):
+            raise unsigned
+        try:
+            sums, sig = self._small(sums_url), self._small(sig_url, 4096)
+        except (urllib.error.URLError, OSError) as e:
+            raise UpdateError("Could not download the release's checksums. Try again.") from e
+        if not signed_by_release_key(sums, sig):
+            raise unsigned
+        expected = sum_for(sums.decode("utf-8", "replace"), setup["name"])
+        if not expected:
+            raise unsigned
+        return expected
 
     @staticmethod
     def launch(setup_path: Path, pid: int | None = None) -> None:

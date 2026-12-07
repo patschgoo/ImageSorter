@@ -8,9 +8,19 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY pyproject.toml README.md LICENSE ./
+# The exact package versions of uv.lock (the ones the tests ran with), checked by their hashes.
+COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
-RUN pip install --no-cache-dir . && rm -rf /root/.cache
+RUN pip install --no-cache-dir uv==0.11.32 \
+ && uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt \
+ && pip uninstall -y uv \
+ && pip install --no-cache-dir -r /tmp/requirements.txt \
+ && pip install --no-cache-dir --no-deps . \
+ && rm -rf /root/.cache /tmp/requirements.txt
+COPY packaging/THIRD-PARTY-NOTICES.txt ./
+COPY packaging/licenses ./licenses
+# Runs ImageSorter as the owner of the photos (or PUID/PGID), not as root: see the script.
+COPY packaging/docker-entrypoint.sh /usr/local/bin/imagesorter-entrypoint
 
 ENV IMAGESORTER_DATA=/data \
     IMAGESORTER_FOLDERS=/photos \
@@ -22,5 +32,7 @@ HEALTHCHECK --interval=60s --timeout=10s --start-period=30s \
   CMD python -c "import urllib.request,os; urllib.request.urlopen('http://127.0.0.1:%s/api/server' % os.environ['IMAGESORTER_PORT'], timeout=5)"
 LABEL org.opencontainers.image.title="ImageSorter" \
       org.opencontainers.image.description="Local, private search for your own photos and videos" \
-      org.opencontainers.image.licenses="GPL-3.0-or-later"
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/patschgoo/ImageSorter"
+ENTRYPOINT ["imagesorter-entrypoint"]
 CMD ["imagesorter-server"]

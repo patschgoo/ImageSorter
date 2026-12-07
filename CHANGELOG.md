@@ -4,9 +4,25 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.11.1
 
-Fixes from a review of the whole project.
+Fixes from a review of the whole project: safer updates, a NAS image that no longer runs as root,
+and the Android app's Free up space asks the PC first.
+
+- **Signed updates:** every release now has a list of checksums signed with ImageSorter's own
+  release key. **Update now** installs a new version only when that signature and the setup's
+  checksum are right, so a changed release on GitHub alone cannot slip in a different setup.
+  Without a signature it says so and points to the release page
+- **Android, Free up space:** before removing phone copies, the app asks the PC whether it still
+  has each photo. Photos the PC no longer has are kept, and nothing is removed while the PC cannot
+  be reached
+- **Android 10:** deleting from Clean up and the photo view works (Android asks for each photo)
+- **NAS image:** ImageSorter no longer runs as root in the container. It runs as the owner of the
+  photo folder (or `PUID`/`PGID`) and hands the index over to that user once; if that user cannot
+  read the photos, it says so in the log and keeps working as before. The image installs the exact
+  package versions the tests ran with, and carries the third-party notices
+- **Graphics card:** after indexing, the description model and Whisper are unloaded, so the card's
+  memory is free for other programs; they load again when needed
 
 - **Dates:** when ExifTool gives no answer at all (blocked by antivirus, crashed), the files are
   tried again later instead of being dated from their names for good

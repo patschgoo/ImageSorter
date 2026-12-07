@@ -193,4 +193,6 @@
     <string name="upd_note_permission">ImageSorter %1$s is out. Tap to allow app updates.</string>
     <string name="upd_offline">GitHub could not be reached. Try again when the phone is online.</string>
     <string name="yesterday">Yesterday</string>
+    <string name="free_up_no_pc">The PC could not be asked, so nothing was removed. Connect to the PC (Tailscale on) and try again.</string>
+    <string name="free_up_kept">%d were kept: the PC does not have them right now.</string>
 </resources>

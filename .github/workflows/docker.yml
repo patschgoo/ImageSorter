@@ -28,7 +28,7 @@ jobs:
       - name: Make test photos and a video (with the image's own Pillow and FFmpeg)
         run: |
           mkdir -p smoke/photos/trip smoke/data
-          docker run --rm -v "$PWD/smoke/photos:/out" imagesorter:ci sh -c '
+          docker run --rm -e PUID=0 -v "$PWD/smoke/photos:/out" imagesorter:ci sh -c '
             python -c "from PIL import Image; [Image.new(\"RGB\", (640, 480), c).save(f\"/out/trip/IMG_{i:04d}.jpg\") for i, c in enumerate([(200, 60, 40), (40, 120, 200), (60, 180, 90)], 1)]" &&
             ffmpeg -loglevel error -f lavfi -i testsrc=size=320x240:rate=10 -t 2 -pix_fmt yuv420p /out/trip/clip.mp4'
       - name: Start it as on a NAS (photos read-only)
@@ -42,6 +42,9 @@ jobs:
           docker run -d --name fresh -e IMAGESORTER_PORT=8643 -p 8643:8643 imagesorter:ci
           for i in $(seq 1 30); do docker logs fresh 2>&1 | grep -q "set-up code" && exit 0; sleep 1; done
           docker logs fresh; exit 1
+      - name: It runs as the owner of the photos, not as root
+        run: |
+          test "$(docker exec imagesorter sh -c 'cat /proc/1/status' | awk '/^Uid:/{print $2}')" = "$(id -u)"
       - name: Container log
         if: always()
         run: docker logs imagesorter || true

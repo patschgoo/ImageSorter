@@ -383,11 +383,9 @@ def test_setup_asset_and_download(tmp_path):
     assert updates.setup_asset(release, "0.8.0") is None
 
     inst = updates.Installer(tmp_path, opener=lambda req, timeout: _Body(payload))
-    path = inst.download(setup)
-    assert path.read_bytes() == payload and not list(tmp_path.glob("updates/*.part"))
-    bad = updates.Installer(tmp_path, opener=lambda req, timeout: _Body(b"MZ something else!"))
-    with pytest.raises(updates.UpdateError):
-        bad.download({**setup, "size": 0})
+    with pytest.raises(updates.UpdateError, match="not signed"):     # no signed list of sums (test_updates.py)
+        inst.download(setup)
+    assert not list(tmp_path.glob("updates/*"))
     with pytest.raises(updates.UpdateError):
         inst.download({**setup, "url": "https://evil.example/ImageSorter-0.7.0-setup.exe"})
     assert updates.due(None) and not updates.due(str(time.time() - 3600))

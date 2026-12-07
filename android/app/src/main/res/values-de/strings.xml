@@ -192,4 +192,6 @@
     <string name="upd_note_permission">ImageSorter %1$s ist da. Tippe, um App-Updates zu erlauben.</string>
     <string name="upd_offline">GitHub war nicht erreichbar. Versuch es wieder, wenn das Handy online ist.</string>
     <string name="yesterday">Gestern</string>
+    <string name="free_up_no_pc">Der PC war nicht erreichbar, deshalb wurde nichts entfernt. Verbinde dich mit dem PC (Tailscale an) und versuche es noch einmal.</string>
+    <string name="free_up_kept">%d wurden behalten: Der PC hat sie gerade nicht.</string>
 </resources>

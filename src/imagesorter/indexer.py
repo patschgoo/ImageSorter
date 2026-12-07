@@ -201,3 +201,17 @@ class Indexer:
         finally:
             conn.close()
             self._set(summary=summary, problems=problems)
+            _free_indexing_models()
+
+
+def _free_indexing_models() -> None:
+    """After a run, give back the memory of the models only indexing needs: the description model
+    (1.5 to 1.8 GB, on the graphics card when there is one) and Whisper. They load again when the
+    next run (or Ask) needs them. The smart-search and sound models stay: searches use them."""
+    try:
+        from imagesorter.stages import speech, understand
+
+        understand.release()
+        speech.release()
+    except Exception:  # noqa: BLE001 - freeing memory must never stop the app
+        log.debug("could not release the models", exc_info=True)

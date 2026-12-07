@@ -22,6 +22,15 @@ class Sent(context: Context) : SQLiteOpenHelper(context.applicationContext, "sen
         return out
     }
 
+    /** item key → content id, for the items whose content id is known. */
+    fun contentIds(): Map<String, String> {
+        val out = HashMap<String, String>()
+        readableDatabase.rawQuery("SELECT item, content_id FROM sent WHERE content_id IS NOT NULL", null).use { c ->
+            while (c.moveToNext()) out[c.getString(0)] = c.getString(1)
+        }
+        return out
+    }
+
     fun mark(item: String, size: Long, contentId: String?) {
         writableDatabase.insertWithOnConflict("sent", null, ContentValues().apply {
             put("item", item); put("size", size); put("content_id", contentId); put("at", System.currentTimeMillis())

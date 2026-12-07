@@ -192,4 +192,6 @@
     <string name="upd_note_permission">Ya salió ImageSorter %1$s. Toca para permitir las actualizaciones.</string>
     <string name="upd_offline">No se pudo llegar a GitHub. Inténtalo cuando el móvil tenga conexión.</string>
     <string name="yesterday">Ayer</string>
+    <string name="free_up_no_pc">No se pudo consultar al PC, así que no se ha quitado nada. Conéctate al PC (Tailscale activado) y vuelve a intentarlo.</string>
+    <string name="free_up_kept">Se han conservado %d: el PC no las tiene ahora.</string>
 </resources>
