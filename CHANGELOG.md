@@ -4,13 +4,19 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.12.0
+
+Travel on the phone, and names you give stay as you wrote them.
 
 - **Travel on the phone page:** a fifth tab at the bottom, between Places and Albums. Your trips
   by year with their photos, a chip for day trips, and **Home: …** to pick your home town (when
   the phone may change things). Tap a trip to see its photos day by day, with the towns of each
   day; a photo opens in the viewer and swipes through the trip. **Places to visit** lists the pins
-  from the globe, with your photos from nearby, whether you have been, and **Show on the globe**
+  from the globe, with your photos from nearby, whether you have been, and **Show on the globe**. In the Android app too, which shows the phone page
+- **Names stay as you wrote them:** an album, person, pin, place, trip, folder or drive you named
+  "Travel" (or any other word the app also uses) no longer shows as "Reisen" or another
+  translation in German, French, Spanish, Italian or Dutch. The app's own labels are still
+  translated, on the PC and on the phone
 
 ## 0.11.1
 
