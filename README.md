@@ -12,7 +12,7 @@ WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
 - Try it: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md); on a NAS: [docs/NAS.md](docs/NAS.md)
 - Research, component choices and build plan: [docs/RESEARCH.md](docs/RESEARCH.md)
 - Feature map (what is built, what comes next): https://claude.ai/artifact/W6PYxkQqXWZkRTiV7pyeJo
-- Clickable mockups (private design canvas): https://claude.ai/artifact/Q8M95T2gH6GMjm1GJGBoXa
+- Screen by screen (screenshots of the app in use): https://claude.ai/artifact/Ex9hTPaVeS2A9EG7jVYL31
 
 ## Status
 
