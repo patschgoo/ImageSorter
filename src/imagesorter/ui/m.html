@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E1013">
+<meta name="referrer" content="no-referrer">
+<title>ImageSorter</title>
+<link rel="manifest" href="/ui/m.webmanifest">
+<link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/ui/icon-192.png">
+<link rel="stylesheet" href="/ui/m.css">
+</head>
+<body>
+<div id="pair" class="pair" hidden>
+  <img src="/ui/icon.svg" alt="" width="56" height="56">
+  <h1>ImageSorter</h1>
+  <p>To use this phone, pair it once with ImageSorter on your PC: open <strong>Settings → Phone</strong> there, then scan the QR code with this phone’s camera.</p>
+  <p class="sub">Or type the code shown under the QR code:</p>
+  <form id="pair-form" autocomplete="off">
+    <input id="pair-code" inputmode="text" autocapitalize="characters" maxlength="9" placeholder="ABCD-EFGH" aria-label="Pairing code" spellcheck="false">
+    <button type="submit" class="btn primary">Pair</button>
+  </form>
+  <p class="warn" id="pair-error" role="alert"></p>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <form class="search" id="search-form" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" enterkeyhint="search" placeholder="Search photos and videos" aria-label="Search" autocomplete="off">
+      <button type="button" class="ask-btn" id="ask-btn" hidden aria-label="Ask this as a question">Ask</button>
+    </form>
+    <div class="filters">
+      <div class="segmented" role="group" aria-label="Type" id="kind">
+        <button type="button" data-kind="" aria-pressed="true">All</button>
+        <button type="button" data-kind="photo" aria-pressed="false">Photos</button>
+        <button type="button" data-kind="video" aria-pressed="false">Videos</button>
+      </div>
+      <div id="scope" class="scope"></div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="view-library" class="view">
+      <section class="answer" id="answer" aria-live="polite" hidden></section>
+      <p class="count" id="count" aria-live="polite"></p>
+      <div id="grid" class="grid"></div>
+      <div id="more" class="more"></div>
+    </section>
+    <section id="view-people" class="view" hidden></section>
+    <section id="view-places" class="view" hidden></section>
+  </main>
+
+  <nav class="tabs" aria-label="Main">
+    <button type="button" data-view="library" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>Library</span>
+    </button>
+    <button type="button" data-view="people">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c2.6-.4 4.6 1.2 5 4.3"/></svg>
+      <span>People</span>
+    </button>
+    <button type="button" data-view="places">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.9 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.4"/></svg>
+      <span>Places</span>
+    </button>
+  </nav>
+</div>
+
+<div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Photo or video">
+  <div class="viewer-bar">
+    <button type="button" class="icon-btn" id="v-close" aria-label="Back">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <span id="v-title"></span>
+  </div>
+  <div class="stage" id="v-stage"></div>
+  <div class="info" id="v-info"></div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="/ui/m.js"></script>
+</body>
+</html>

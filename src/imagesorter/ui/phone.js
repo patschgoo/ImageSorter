@@ -1,0 +1,142 @@
+"use strict";
+// Settings → Phone: the phone page over Tailscale, pairing phones, and Syncthing folders.
+// Uses the helpers in app.js (h, api, toast, dialog, plural) only when called.
+
+let phoneTimer = null;
+
+function renderPhoneSettings() {
+  const card = h("div", { class: "card", id: "phone-card" }, h("h2", {}, "Phone"));
+  fillPhoneCard(card);
+  return card;
+}
+
+function phoneSteps(...steps) {
+  return h("ol", { class: "steps" }, steps.map((s) => h("li", {}, ...[].concat(s))));
+}
+
+async function fillPhoneCard(card) {
+  clearTimeout(phoneTimer);
+  let p;
+  try { p = await api("GET", "/phone"); } catch (e) { card.append(h("p", { class: "warn" }, e.message)); return; }
+  card.innerHTML = "";
+  card.append(h("h2", {}, "Phone"));
+  card.append(h("p", {}, "Search and look through your library on your phone, at home and away. ",
+    "The phone talks to this PC through Tailscale, a private network only your own devices are in; ",
+    "nothing goes through ImageSorter’s or anyone else’s server, and your photos stay on this PC. ",
+    "From the phone you can only look: nothing can be changed or deleted."));
+
+  const save = async (changes) => {
+    try { await api("POST", "/phone/settings", changes); } catch (e) { toast(e.message, 6000); }
+    fillPhoneCard(card);
+  };
+  const ts = p.tailscale;
+  const sw = h("input", { type: "checkbox", role: "switch", "aria-label": "Phone page", ...(p.enabled ? { checked: true } : {}) });
+  sw.addEventListener("change", () => save({ enabled: sw.checked }));
+  card.append(h("div", { class: "setting" },
+    h("div", { class: "txt" }, h("strong", {}, "Phone page"),
+      h("span", { class: p.enabled && p.error ? "warn" : "" }, !p.enabled ? "Off: nothing can reach ImageSorter from outside this PC."
+        : p.error ? p.error
+        : `On at ${p.url}${p.name_url ? ` (also ${p.name_url})` : ""}: only devices in your Tailscale network can open it.`)),
+    h("label", { class: "switch" }, sw, h("span", { class: "track" }))));
+
+  if (!p.enabled || p.error) {
+    card.append(h("details", { class: "phone-help", ...(p.enabled && !ts.running ? { open: true } : {}) },
+      h("summary", {}, "How to set up Tailscale (once, about 5 minutes)"),
+      phoneSteps(
+        ["On this PC, install Tailscale from ", h("strong", {}, "tailscale.com/download"), " and sign in (a Google, Microsoft or Apple account works)."],
+        ["On the phone, install ", h("strong", {}, "Tailscale"), " from the Play Store and sign in with the same account."],
+        "Turn on “Phone page” above. If Windows asks whether ImageSorter may use the network, allow it.",
+        "Tap “Pair a phone” and scan the QR code with the phone’s camera.",
+      ),
+      h("p", { class: "sub" }, "Tailscale is free for personal use. It only connects your own devices, encrypted, and works on Wi-Fi and mobile data.")));
+  }
+
+  if (p.url) {
+    // Pairing
+    const pairBox = h("div", { class: "phone-pair" });
+    const showCode = (r) => {
+      pairBox.innerHTML = "";
+      const left = h("span", { class: "sub" });
+      const tick = () => {
+        const s = Math.max(0, Math.round(r.expires - Date.now() / 1000));
+        left.textContent = s ? `The code works once, for ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} more.` : "The code has expired.";
+        if (s && card.isConnected) phoneTimer = setTimeout(tick, 1000);
+        else if (card.isConnected) fillPhoneCard(card);
+      };
+      const qr = h("div", { class: "qr", role: "img", "aria-label": "QR code to pair a phone" });
+      qr.innerHTML = r.qr;
+      pairBox.append(qr, h("div", { class: "txt" },
+        h("strong", {}, "Scan this with the phone’s camera"),
+        h("span", {}, "Tailscale must be on, on the phone. The page opens in the phone’s browser; then use the browser menu, “Add to Home screen”, to keep it like an app."),
+        h("span", {}, "Or open ", h("code", {}, p.url), " on the phone and type ", h("code", { class: "code" }, `${r.code.slice(0, 4)}-${r.code.slice(4)}`)),
+        left,
+        h("div", {}, h("button", { type: "button", class: "btn small", onclick: async () => {
+          await api("POST", "/phone/pair/cancel", {}).catch(() => {});
+          fillPhoneCard(card);
+        } }, "Done"))));
+      tick();
+      // When the phone has paired, show it in the list.
+      const before = p.devices.length;
+      const watch = async () => {
+        if (!card.isConnected || !pairBox.isConnected) return;
+        try {
+          const now = await api("GET", "/phone");
+          if (now.devices.length > before) { toast(`Paired: ${now.devices[now.devices.length - 1].name}`); fillPhoneCard(card); return; }
+          if (!now.pairing) return;
+        } catch { return; }
+        setTimeout(watch, 2000);
+      };
+      setTimeout(watch, 2000);
+    };
+    const pairBtn = h("button", { type: "button", class: "btn small primary", onclick: async () => {
+      try { showCode(await api("POST", "/phone/pair", {})); } catch (e) { toast(e.message, 6000); }
+    } }, p.devices.length ? "Pair another phone" : "Pair a phone");
+    card.append(h("div", { class: "setting" },
+      h("div", { class: "txt" }, h("strong", {}, "Paired phones"),
+        h("span", {}, p.devices.length ? "These can open the phone page. Remove a phone you no longer use."
+          : "None yet. Each phone is paired once, with a QR code.")),
+      pairBtn));
+    if (p.devices.length) {
+      card.append(h("div", { class: "phone-devices" }, p.devices.map((d) => h("div", { class: "row" },
+        h("div", { class: "txt" }, h("strong", {}, d.name),
+          h("span", { class: "sub" }, `Paired ${fmtDay(d.added)}${d.last_seen ? `, last used ${fmtAgo(d.last_seen)}` : ", not used yet"}`)),
+        h("button", { type: "button", class: "btn small", onclick: async () => {
+          const ok = await dialog({ title: `Remove ${d.name}?`, message: "This phone can no longer open the phone page until it is paired again.", okLabel: "Remove" });
+          if (!ok) return;
+          try { await api("DELETE", `/phone/devices/${d.id}`); toast("Removed."); } catch (e) { toast(e.message); }
+          fillPhoneCard(card);
+        } }, "Remove")))));
+    }
+    card.append(pairBox);
+  }
+
+  // Syncthing
+  card.append(h("h3", {}, "New phone photos, without cables"));
+  if (p.synced.length) {
+    card.append(h("p", {}, `Syncthing keeps ${p.synced.length === 1 ? "this folder" : "these folders"} in step with a phone. `,
+      "ImageSorter looks for new files there every 2 minutes, so new photos show up by themselves (also on the phone page)."));
+    card.append(h("ul", { class: "phone-synced" }, p.synced.map((s) => h("li", {}, h("code", {}, s.path)))));
+  } else {
+    card.append(h("p", {}, "With Syncthing, the photos and videos you take on the phone are copied to this PC by themselves, over Wi-Fi, and ImageSorter adds them to the library."));
+  }
+  card.append(h("details", { class: "phone-help", ...(p.synced.length ? {} : { open: false }) },
+    h("summary", {}, "How to set up Syncthing"),
+    phoneSteps(
+      ["On this PC, install Syncthing (", h("strong", {}, "syncthing.net"), ", e.g. “Syncthing Windows Setup”) and start it."],
+      ["On the phone, install ", h("strong", {}, "Syncthing-Fork"), " (Play Store or F-Droid) and pair it with the PC (scan the PC’s device ID)."],
+      ["On the phone, share the camera folder (", h("code", {}, "DCIM/Camera"), ") with the PC. Choose “Send only”, so nothing on the phone is ever changed from the PC."],
+      ["On the PC, accept it into a folder, for example ", h("code", {}, "Pictures\\Phone"), ", and add that folder in ImageSorter under Folders."],
+    ),
+    h("p", { class: "sub" }, "ImageSorter recognises a Syncthing folder by its .stfolder and checks it every 2 minutes. Files Syncthing is still copying are left until they are complete. Over Tailscale, Syncthing also works away from home.")));
+}
+
+function fmtDay(ts) {
+  return new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+function fmtAgo(ts) {
+  const s = Date.now() / 1000 - ts;
+  if (s < 120) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} minutes ago`;
+  if (s < 86400 * 2) return `${Math.round(s / 3600)} hours ago`;
+  return fmtDay(ts);
+}

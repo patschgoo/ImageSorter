@@ -59,11 +59,53 @@ PHOTO_PROMPT = (
     '{"summary": "one sentence: what the photo shows", '
     '"tags": ["up to 8 short lowercase tags: objects, animals, food, activities, place, event"]}'
 )
+LANGUAGES = {"en": "English", "de": "Deutsch"}
+
+SAID_PROMPT = (
+    "\nWords heard during these frames (an automatic transcript, may be wrong): {said}\n"
+    "Describe what the frames show, as always. Only if the words clearly fit the frames, add in a few words what "
+    "the occasion or topic is. Do not quote the words, take no names from them, and give tags only for what "
+    "the frames show."
+)
+SAID_MAX_CHARS = 500        # of speech per part in the prompt
+SAID_MIN_WORDS = 4          # less is not worth describing a video again for
+SAID_MARK = "+said"         # on descriptions.model: made with what is said
+
 WHOLE_PROMPT = (
     "These are descriptions of the parts of one video, in order:\n{parts}\n"
     "Write one or two sentences about the whole video. Reply with JSON only: "
     '{{"summary": "..."}}'
 )
+
+# German: the whole request in German. Asking for German in an English request was not enough:
+# Qwen3.5 then wrote video summaries in German but each part, the tags and photos in English.
+# The JSON keys stay English.
+PROMPTS = {
+    "en": {"system": SYSTEM, "video": VIDEO_PROMPT, "photo": PHOTO_PROMPT, "said": SAID_PROMPT, "whole": WHOLE_PROMPT,
+           "one": "a video", "part": "part {k} of {n} of a video"},
+    "de": {
+        "system": ("Du schreibst kurze, sachliche Beschreibungen privater Fotos und Videos für einen privaten "
+                   "Suchindex. Beschreibe nur, was zu sehen ist. Rate nie die Namen von Personen. Schreibe immer "
+                   "auf Deutsch."),
+        "video": ("Die Bilder oben sind {n} Einzelbilder aus {what}, der Reihe nach, mit ihren Zeiten. "
+                  "Antworte nur mit JSON:\n"
+                  '{{"summary": "ein oder zwei Sätze auf Deutsch: was passiert", '
+                  '"tags": ["bis zu 8 kurze deutsche Schlagwörter in Kleinbuchstaben: Dinge, Tiere, Essen, '
+                  'Tätigkeiten, Ort, Anlass"]}}'),
+        "photo": ("Antworte nur mit JSON:\n"
+                  '{"summary": "ein Satz auf Deutsch: was das Foto zeigt", '
+                  '"tags": ["bis zu 8 kurze deutsche Schlagwörter in Kleinbuchstaben: Dinge, Tiere, Essen, '
+                  'Tätigkeiten, Ort, Anlass"]}'),
+        "said": ("\nWährend dieser Bilder zu hören (automatische Mitschrift, kann falsch sein): {said}\n"
+                 "Beschreibe wie immer, was die Bilder zeigen. Nur wenn die Worte klar zu den Bildern passen, ergänze "
+                 "in wenigen Worten den Anlass oder das Thema. Zitiere die Worte nicht, übernimm keine Namen daraus "
+                 "und gib Schlagwörter nur für das, was die Bilder zeigen."),
+        "whole": ("Das sind Beschreibungen der Teile eines Videos, der Reihe nach:\n{parts}\n"
+                  "Schreibe ein oder zwei Sätze auf Deutsch über das ganze Video. Antworte nur mit JSON: "
+                  '{{"summary": "..."}}'),
+        "one": "einem Video", "part": "Teil {k} von {n} eines Videos",
+    },
+}
 
 
 class UnderstandOff(StepOff):
@@ -72,6 +114,20 @@ class UnderstandOff(StepOff):
 
 def enabled(conn: sqlite3.Connection) -> bool:
     return setting_bool(conn, "understand", False)
+
+
+def language(conn: sqlite3.Connection) -> str:
+    lang = get_setting(conn, "understand_lang") or "en"
+    return lang if lang in LANGUAGES else "en"
+
+
+def system_prompt(lang: str) -> str:
+    return PROMPTS.get(lang, PROMPTS["en"])["system"]
+
+
+def _prompts(system: str) -> dict:
+    """The requests that go with a system prompt (it says which language)."""
+    return next((p for p in PROMPTS.values() if p["system"] == system), PROMPTS["en"])
 
 
 def photos_too(conn: sqlite3.Connection) -> bool:
@@ -208,8 +264,21 @@ class Described:
     t1: float | None = None
 
 
-def describe_video(m: ai_vlm.Vlm, ffmpeg: str, path: str, parts: list[Part]) -> list[Described]:
-    """One description per part, plus one for the whole video if there are several parts."""
+def said_in(lines: list[dict], part: Part) -> str:
+    """What is said during a part, as one text (cut at SAID_MAX_CHARS)."""
+    text = " ".join(ln["text"].strip() for ln in lines if ln["t0"] < part.t1 and ln["t1"] > part.t0).strip()
+    if len(text) > SAID_MAX_CHARS:
+        text = text[:SAID_MAX_CHARS].rsplit(" ", 1)[0] + " …"
+    return text
+
+
+def describe_video(m: ai_vlm.Vlm, ffmpeg: str, path: str, parts: list[Part],
+                   said: list[dict] | None = None, system: str = SYSTEM) -> list[Described]:
+    """One description per part, plus one for the whole video if there are several parts.
+
+    `said`: the video's transcript lines (t0, t1, text), if it was written down; each
+    part's prompt gets what is said during it.
+    """
     out: list[Described] = []
     for k, part in enumerate(parts):
         check_stop()
@@ -221,8 +290,13 @@ def describe_video(m: ai_vlm.Vlm, ffmpeg: str, path: str, parts: list[Part]) -> 
                 log.debug("no frame at %.1f in %s", t, path, exc_info=True)
         if not pics:
             continue
-        what = "a video" if len(parts) == 1 else f"part {k + 1} of {len(parts)} of a video"
-        res = m.generate(pics, VIDEO_PROMPT.format(n=len(pics), what=what), system=SYSTEM,
+        ask = _prompts(system)
+        what = ask["one"] if len(parts) == 1 else ask["part"].format(k=k + 1, n=len(parts))
+        prompt = ask["video"].format(n=len(pics), what=what)
+        spoken = said_in(said or [], part)
+        if spoken:
+            prompt += ask["said"].format(said=f'"{spoken}"')
+        res = m.generate(pics, prompt, system=system,
                          max_pixels=VIDEO_PIXELS, max_new=180, should_stop=check_stop)
         js = ai_vlm.parse_json(res.text) or {}
         text = ai_vlm.clean_summary(js.get("summary"))
@@ -234,7 +308,8 @@ def describe_video(m: ai_vlm.Vlm, ffmpeg: str, path: str, parts: list[Part]) -> 
         d = out[0]
         return [Described(d.text, d.tags)]
     listing = "\n".join(f"{clock(d.t0 or 0)}: {d.text}" for d in out)
-    res = m.generate([], WHOLE_PROMPT.format(parts=listing), system=SYSTEM, max_new=120, should_stop=check_stop)
+    res = m.generate([], _prompts(system)["whole"].format(parts=listing), system=system, max_new=120,
+                     should_stop=check_stop)
     whole = ai_vlm.clean_summary((ai_vlm.parse_json(res.text) or {}).get("summary")) or out[0].text
     return [Described(whole, top_tags([d.tags for d in out])), *out]
 
@@ -249,8 +324,8 @@ def top_tags(lists: list[list[str]], limit: int = 12) -> list[str]:
     return [t for t, _ in sorted(seen.items(), key=lambda kv: (-kv[1][0], kv[1][1]))][:limit]
 
 
-def describe_photo(m: ai_vlm.Vlm, img: Image.Image) -> Described:
-    res = m.generate([ai_vlm.Picture(img)], PHOTO_PROMPT, system=SYSTEM, max_pixels=PHOTO_PIXELS,
+def describe_photo(m: ai_vlm.Vlm, img: Image.Image, system: str = SYSTEM) -> Described:
+    res = m.generate([ai_vlm.Picture(img)], _prompts(system)["photo"], system=system, max_pixels=PHOTO_PIXELS,
                      max_new=120, should_stop=check_stop)
     js = ai_vlm.parse_json(res.text) or {}
     text = ai_vlm.clean_summary(js.get("summary"))
@@ -287,24 +362,51 @@ def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None
     m = get_model(ai_models.model_dir(data_dir, spec), spec, gpu=setting_bool(conn, "search_gpu", True))
     ffmpeg = tools.find_ffmpeg(get_setting(conn, "ffmpeg"))
     exiftool = tools.find_exiftool(get_setting(conn, "exiftool"))
+    system = system_prompt(language(conn))
     for item in todo:
         check_stop()
+        said: list[dict] = []
         try:
             if item.kind == "video":
                 if not ffmpeg:
                     raise RuntimeError("FFmpeg not found")
                 row = conn.execute("SELECT duration_s FROM media WHERE content_id=?", (item.content_id,)).fetchone()
                 parts = video_parts(conn, item.content_id, float(row[0] or 0) if row else 0.0)
-                described = describe_video(m, ffmpeg, item.path, parts)
+                said = _worth_saying(speech_lines(conn, item.content_id))
+                described = describe_video(m, ffmpeg, item.path, parts, said, system)
             else:
-                described = [describe_photo(m, open_photo(item.path, 900, exiftool))]
+                described = [describe_photo(m, open_photo(item.path, 900, exiftool), system)]
         except Exception as e:  # noqa: BLE001 - recorded per file
             results[item.content_id] = f"{type(e).__name__}: {e}"
             continue
-        save(conn, item.content_id, described, spec.id)
+        save(conn, item.content_id, described, spec.id + (SAID_MARK if item.kind == "video" and said else ""))
         results[item.content_id] = None
         log.info("understand: %s: %s", item.path, described[0].text)
     return results
+
+
+def speech_lines(conn: sqlite3.Connection, cid: str) -> list[dict]:
+    from imagesorter.stages.speech import lines_of
+
+    return lines_of(conn, cid)
+
+
+def _worth_saying(lines: list[dict]) -> list[dict]:
+    return lines if sum(len(ln["text"].split()) for ln in lines) >= SAID_MIN_WORDS else []
+
+
+def redo_with_speech(conn: sqlite3.Connection, cid: str) -> bool:
+    """A video was described before what is said in it was known: describe it again.
+
+    Called by the speech step (inside its transaction) after it wrote a video down.
+    """
+    if not _worth_saying(speech_lines(conn, cid)):
+        return False
+    return conn.execute(
+        "UPDATE stage_state SET status='pending', attempts=0, error=NULL, lease_until=NULL"
+        " WHERE stage='understand' AND content_id=? AND status='done'"
+        " AND EXISTS (SELECT 1 FROM descriptions d WHERE d.content_id=? AND d.model NOT LIKE ?)",
+        (cid, cid, "%" + SAID_MARK)).rowcount > 0
 
 
 def save(conn: sqlite3.Connection, cid: str, described: list[Described], model_id: str) -> None:

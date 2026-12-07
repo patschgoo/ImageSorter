@@ -321,3 +321,36 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .claude-log td.what { text-align: right; }
 .claude-log .sub { color: var(--muted); overflow-wrap: anywhere; }
 .claude-log tr.refused td.what { color: var(--warn, #E0A458); }
+.setting > select { min-height: 30px; padding: 0 8px; border-radius: 9px; background: var(--field); border: 1px solid var(--line-strong); font-size: 13px; }
+
+/* Settings → Phone */
+.phone-help { margin: 8px 0 4px; }
+.phone-help summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.phone-help .steps { margin: 8px 0; padding-left: 22px; display: grid; gap: 6px; }
+.phone-help .sub, #phone-card p.sub { color: var(--muted); font-size: 13px; }
+#phone-card code { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 12.5px; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; user-select: text; }
+#phone-card code.code { font-size: 15px; letter-spacing: .08em; color: var(--text-strong); }
+.phone-pair:not(:empty) { display: flex; gap: 18px; align-items: flex-start; padding: 14px; margin: 6px 0 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raised); }
+.phone-pair .qr { flex: none; background: #fff; border-radius: 10px; padding: 6px; line-height: 0; }
+.phone-pair .qr svg { width: 190px; height: 190px; stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; fill: none; }
+.phone-pair .txt { display: flex; flex-direction: column; gap: 8px; }
+.phone-pair .txt > span { color: var(--muted); font-size: 13px; }
+.phone-devices { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+.phone-devices .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.phone-devices .row:first-child { border-top: 0; }
+.phone-devices .txt { display: flex; flex-direction: column; }
+.phone-devices .sub { color: var(--muted); font-size: 12.5px; }
+.phone-synced { margin: 4px 0 8px; padding-left: 18px; }
+
+/* Ask on this PC */
+.search .ask-btn { display: inline-flex; align-items: center; gap: 5px; margin-right: -8px; }
+.search .ask-btn svg { width: 15px; height: 15px; }
+.answer { margin: 2px 0 10px; padding: 12px 14px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line-strong); }
+.answer .answer-head { display: flex; align-items: center; gap: 8px; color: var(--text-strong); }
+.answer .answer-head svg { color: var(--accent); }
+.answer .answer-head .x { margin-left: auto; border: 0; background: none; color: var(--muted); padding: 4px; }
+.answer .answer-text { margin: 8px 0 4px; font-size: 15px; line-height: 1.55; color: var(--text-strong); user-select: text; }
+.answer .sub { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+.answer .warn { color: var(--bad); margin: 8px 0 0; }
+.answer .ref { border: 0; padding: 0 5px; margin: 0 1px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; vertical-align: 1px; }
+.tile .ref-num { position: absolute; left: 6px; top: 6px; min-width: 20px; padding: 0 5px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; text-align: center; }

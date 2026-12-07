@@ -224,6 +224,15 @@ CREATE TABLE IF NOT EXISTS media_audio (
     speech_model  TEXT                   -- the model that wrote the lines down
 );
 
+-- Phones paired with the phone page (phone.py); only a hash of each phone's key is kept.
+CREATE TABLE IF NOT EXISTS phone_devices (
+    device_id   INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    key_hash    TEXT NOT NULL UNIQUE,
+    created_at  REAL NOT NULL,
+    last_seen   REAL
+);
+
 -- What Claude asked through the MCP bridge and what was sent to it (shown in Settings).
 CREATE TABLE IF NOT EXISTS claude_log (
     log_id      INTEGER PRIMARY KEY,

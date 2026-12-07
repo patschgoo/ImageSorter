@@ -333,7 +333,8 @@ local search service.
 - A per-chat log of everything sent.
 
 **Local "Ask" mode:** the same tools driven by Qwen3.5-9B through llama.cpp. It is slower and a bit
-less sharp, but nothing leaves the PC.
+less sharp, but nothing leaves the PC. *(Built in 0.6.0 differently: with the 2B description model
+already on the PC, in two fixed steps instead of a tool loop; see 10.6.)*
 
 ---
 
@@ -345,7 +346,7 @@ less sharp, but nothing leaves the PC.
    the big camera.
 3. **Search:** the app's UI as a PWA, served by the PC's search service. Away from home it goes
    through **Tailscale**, never port forwarding. It works while the PC is on; Wake-on-LAN can wake
-   the PC from the home network.
+   the PC from the home network. (Built in 0.6.0 without the GPS log and Wake-on-LAN: 10.6.)
 
 ---
 
@@ -384,8 +385,8 @@ sqlite-vec tables: frame_vectors(frame_id, siglip float[1152]),
 | 3. Audio (**built**) | Whisper large-v3-turbo with Silero VAD (transcripts with times, FTS5), CLAP every 10 s for sounds, both on ONNX Runtime (10.3). PANNs/BEATs tags not needed: CLAP covers them | "My boot is full of water" finds the clip |
 | 4. Understanding (**built**) | A 2B vision-language model on ONNX Runtime (Qwen3-VL with a graphics card, Qwen3.5 on the processor) describes every part of a video and gives tags; parts cut where the smart-search vectors change; models unloaded to make room on the card (10.4). RAM++ and a 9B model dropped | Long, specific queries work; VRAM never overflows |
 | 5. People + places (**built**) | Faces (YuNet + SFace, ONNX Runtime on the CPU) grouped into people with corrections that stick; offline town names (GeoNames); camera files borrow the phone's place; offline world map (10.2). Clock-offset fix and full-res re-read later | People and Places screens |
-| 6. MCP (**built**) + Ask | MCP server for Claude Desktop with privacy switches and a sharing log (10.5). The local "Ask" mode with a model on the PC is not built yet | The boot example works from Claude Desktop |
-| 7. Phone | Syncthing folder, GPS log import, PWA over Tailscale | Search from the phone away from home |
+| 6. MCP + Ask (**built**) | MCP server for Claude Desktop with privacy switches and a sharing log (10.5); local "Ask" with the description model (10.6) | The boot example works from Claude Desktop |
+| 7. Phone (**built**, without the GPS log) | Phone page over Tailscale, paired with a QR code; Syncthing folders checked every 2 minutes (10.6). GPS log import not built yet | Search from the phone away from home |
 | Later | NAS: move drives, index folder and search service | PC can sleep; search works 24/7 |
 
 **Stack:**
@@ -567,10 +568,9 @@ marching), 6 frames per clip at 448×256, about 800 prompt tokens.
   finds "a bowl" (ranked below the real match).
 - **Room on the graphics card:** before loading, the step unloads the speech, sound and smart-search
   models, which load again when needed; the model is unloaded after each round of indexing.
-- **Not yet:** speed on a graphics card; German descriptions (the models write English; search in
-  German still finds pictures through smart search); naming people in descriptions (the prompt
-  forbids guessing names; well-known characters like "Minnie Mouse" are still named); using what
-  is said (the transcript) in the description.
+- **Not yet:** speed on a graphics card; naming people in descriptions (the prompt forbids
+  guessing names; well-known characters like "Minnie Mouse" are still named). German descriptions
+  and using what is said came in 0.6.0 (10.6).
 
 ### 10.5 Milestone 6 as built, and where it differs from the plan
 
@@ -595,8 +595,8 @@ marching), 6 frames per clip at 448×256, about 800 prompt tokens.
   to 1024 pixels, 512 by default) and **Folders** (off: file names only). Checked on every call,
   so a change applies at once. Hidden people are never named and unnamed faces only counted.
   Every call is logged (time, tool, arguments, items, pictures, bytes; the newest 500 are kept)
-  and Settings lists it. Not built: blurring faces, private albums (there are no albums yet),
-  and a log per chat (MCP does not tell the server which chat a call comes from).
+  and Settings lists it. Not built: private albums (there are no albums yet) and a log per chat
+  (MCP does not tell the server which chat a call comes from). Blurring faces came in 0.6.0 (10.6).
 - **Pictures** come from the file itself (a video frame through FFmpeg at the requested second, by
   default the middle), or from the 400-pixel preview when the drive is not connected. There is
   no frame cache on the SSD yet.
@@ -605,8 +605,77 @@ marching), 6 frames per clip at 448×256, about 800 prompt tokens.
   `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude`, after a backup; a broken file
   is not touched. The uninstaller removes the entry again. The same entry is shown for other MCP
   apps.
-- **Not yet:** the local "Ask" mode (a model on the PC answering with the same tools), and timing
-  with a large library: `search` returns at most 50 items, `get_item` at most 120 transcript lines.
+- **Not yet:** timing with a large library: `search` returns at most 50 items, `get_item` at most
+  120 transcript lines. The local "Ask" mode came in 0.6.0 (10.6).
+
+### 10.6 Milestone 7 and the rest of milestone 6 (0.6.0), and where they differ from the plan
+
+- **The phone page is a second listener, not the app's own server opened up.** The app window's
+  server stays on 127.0.0.1 with its session token. When the phone page is on, a second small
+  server listens only on the PC's Tailscale address (100.64.0.0/10, found with `tailscale status
+  --json`, or the route Windows picks to Tailscale's resolver 100.100.100.100), port 47380. It
+  serves a page made for phones (`ui/m.html`, plain JS like the rest) and a whitelist of
+  read-only API routes: search and the timeline, one item, previews, files with Range requests
+  for video, faces, people, places, Ask. Everything else answers 404. It moves when the Tailscale
+  address changes and stops when Tailscale stops (checked every 30 s). No port is opened on the
+  router and nothing goes through a server of ours; the PC must be on and ImageSorter open.
+  Plain HTTP inside Tailscale (which is WireGuard-encrypted), so the page is no "secure context":
+  no service worker, so no offline cache, but "Add to Home screen" works. HTTPS through `tailscale
+  cert` would allow a full PWA later.
+- **Pairing, not a password:** Settings shows a QR code with the page's address and a one-time
+  code (8 characters from 32, valid 10 minutes, dead after 20 wrong tries). The page trades it
+  for a random key of its own (kept in the phone browser's storage, sent as a header, or in the
+  URL of pictures and videos); the PC keeps only its SHA-256 and when it was last used. Removing a
+  phone in Settings ends its access at once. The QR code is drawn by segno (BSD).
+- **Syncthing without its API:** a library folder with a `.stfolder` in it is a Syncthing folder.
+  Every 2 minutes ImageSorter takes a fingerprint of each such folder (files, bytes, newest change;
+  Syncthing's `.syncthing.*.tmp` files and `.stversions` left out) and, if it changed, scans only
+  that folder (the indexer can now scan some folders instead of all) and runs the steps after it.
+  No API key is needed; new files show up within about 2 minutes of arriving.
+- **Not built from the plan:** the GPS log import (GPX for the camera); Wake-on-LAN; starting
+  ImageSorter with Windows. Nothing on the phone writes to the library.
+- **Ask on this PC** uses the description model (Qwen3.5 or Qwen3-VL 2B) as a text model in two
+  calls instead of a free tool loop, which a 2B model does poorly: first it turns the question
+  into one JSON search (words, one of the named people, one of the places in the library, dates,
+  photos or videos, order) or a list of places with dates; ImageSorter runs it with the same
+  code as Claude's `search` tool (but nothing is logged or shared, and it works with Claude's
+  access off); then the model answers from the first 8 results in at most three sentences with
+  [1]-style references, which the app turns into links. A name the library does not know is
+  dropped from the search and the model is told. The items found are shown under the answer.
+  The 2B planner alone was unreliable (it chose the places list for every question, and filled in
+  a person or dates from the lists in the prompt), so its plan is checked against the question:
+  three examples in the prompt; a person or place the question does not name is dropped; the
+  people, places (under any of their names) and years the question does name are added with the
+  app's own name recognition; dates are kept only if the question speaks of time. Measured on a
+  4-core CPU with five test questions (English and German): 26–42 s each, all five searches
+  right afterwards (two of five before). The answers are plain and sometimes vague ("Jonas was
+  with someone"), and the model can only say what descriptions, names and places hold.
+- **German descriptions:** a setting (English or Deutsch). With German, the system prompt and every
+  request are written in German (the JSON keys stay English). An English request that asked for
+  German, in the system prompt and again at its end, was not enough: Qwen3.5 then wrote the
+  whole video's summary in German but each part, the tags and photos in English. The German is
+  good but not flawless for a 2B model (now and then a wrong article or case). Search keeps
+  working in both languages; German stopwords and generic words are filtered, but the Porter
+  stemmer is English and compound words are not split. A small model repeating itself in tags
+  ("grün-grün", then "grün-gr" cut off) is filtered out.
+- **What is said, in descriptions:** each part's request gets the transcript lines that overlap
+  it (at most 500 characters, and only if the video has at least 4 words), marked as machine-made
+  and possibly wrong. In a first test the 2B model then described mostly the (misheard) speech
+  and put words from it into the tags, losing what was seen; the request now asks it to describe
+  what is seen, add the occasion only where the words clearly fit, and take no names or quotes
+  from them. (A first wording, "a machine wrote it down", was itself described as "a machine
+  writes down their words".) Now the NASA radio-call video keeps its picture descriptions and
+  gains "amateur radio" and "students" from what is said; the model still now and then takes a
+  name from misheard speech. Videos described before their speech was written down are described again (marked
+  `+said` in the index).
+- **Blurring faces for Claude:** with *Pictures* on, every face in the picture that is not one of
+  the named, not hidden people of that item is pixelated and blurred before it is sent. Faces are
+  found again in the picture (YuNet at 1024 pixels or more, score 0.6) and compared with the
+  stored SFace vectors of the named people in that item (kept at cosine 0.45 or more). Without
+  the face models nothing is sent. In a test with six astronauts and one named, the five others
+  dropped to under a third of their sharpness and the named one kept over 80 %.
+- **Not built, on purpose:** a store of video frames so Claude can look at a video while its USB
+  drive is unplugged (until then, a still from the preview is used).
 
 ---
 

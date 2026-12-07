@@ -3,7 +3,7 @@
 A semantic photo and video indexer for personal libraries on Windows: describe a moment in plain
 words and jump to the exact second. All analysis runs locally (first target: an RTX 3060 Ti with
 8 GB; other GPUs and CPU-only PCs get smaller models). Originals stay on local and USB drives. An
-Android phone backs up, logs GPS and searches. A NAS can be added later.
+Android phone backs up (Syncthing) and searches (over Tailscale). A NAS can be added later.
 
 It is meant to work for anyone's library, including the photos and videos that arrive through
 WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
@@ -101,7 +101,27 @@ Under it, **milestone 1 (skeleton)**:
   can use the same entry, shown in Settings
 - Whatever Claude gets goes to Anthropic with the chat; ImageSorter itself still uploads nothing
 
-Next: milestone 7, the phone; or the local "Ask" mode with a model on this PC (see
+**Milestone 7 (the phone)** and the rest of milestone 6:
+
+- **Phone page** (Settings → Phone; off until you turn it on): search and browse the library in
+  the phone's browser, at home and away, through **Tailscale**. ImageSorter listens for it only
+  on the PC's Tailscale address, never on the home network or the internet. A phone is paired
+  once with a QR code (a one-time code, valid for 10 minutes); it then keeps a key of its own,
+  of which the PC stores only a hash. The phone can search, scroll the timeline, open photos,
+  play videos, see what happens and what is said, and browse people and places; it cannot
+  change anything. "Add to Home screen" keeps it like an app
+- **Syncthing folders**: a folder that Syncthing keeps in step with the phone's camera (it has a
+  `.stfolder`) is checked for new files every 2 minutes, so new phone photos arrive in the
+  library without cables
+- **Ask on this PC**: an **Ask** button in the search box. The description model turns the
+  question into one search (words, a person, a place, dates), ImageSorter runs it, and the model
+  writes a short answer with numbered references to what it found. Nothing leaves the PC; it is
+  slower and less sharp than Claude. Also on the phone
+- **Descriptions in German** (Settings → What happens in videos → Language), and descriptions
+  that **use what is said** in a video where it fits what is seen
+- **Blur faces of people without a name** in pictures sent to Claude (on with *Pictures*)
+
+Next: a GPS log for cameras without GPS, and measuring all of this on a graphics card (see
 [docs/RESEARCH.md](docs/RESEARCH.md), section 10).
 
 Development:
@@ -118,7 +138,7 @@ Every push builds `ImageSorter.exe` on Windows in GitHub Actions, runs its self-
 (`ImageSorter.exe --check --smart`: indexes a sample photo, video and screenshot, reads the text in
 the screenshot, looks up a town, runs smart search, face finding, speech and sound search and
 describes the sample videos with the real models, answers Claude's tools through
-`ImageSorter-mcp.exe` and opens the window), then installs the setup, starts the installed app, installs
+`ImageSorter-mcp.exe`, pairs a phone with the phone page and opens the window), then installs the setup, starts the installed app, installs
 again over it (an update) and uninstalls it, and offers the app and the setup as downloads.
 
 **Releasing a version:** set the version in `pyproject.toml` and `src/imagesorter/__init__.py`

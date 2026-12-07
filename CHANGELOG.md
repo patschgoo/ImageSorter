@@ -4,6 +4,36 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## 0.6.0
+
+Milestone 7: your library on your phone. And asking questions without the internet.
+
+**Phone** (Settings → Phone; off until you turn it on)
+
+- Search and look through your library in your phone's browser, at home and away, through
+  Tailscale (free; it connects only your own devices). ImageSorter answers only there, never on
+  the internet
+- Pair a phone once by scanning a QR code. The phone can search, scroll the timeline, open
+  photos, play videos, and browse people and places; nothing can be changed from it. Settings
+  lists the paired phones and removes one
+- **New phone photos without cables:** a folder Syncthing fills from the phone's camera is
+  checked every 2 minutes, and new photos appear by themselves. Settings → Phone explains how to
+  set up Tailscale and Syncthing
+
+**Ask on this PC**
+
+- An **Ask** button in the search box, once the description model is downloaded: type a question
+  like "When was Mia at the beach?" and get a short answer with the photos and videos it is based
+  on. Answered by the model on your PC, so nothing leaves it; slower and less sharp than Claude.
+  Works on the phone too
+
+**Smaller improvements**
+
+- Descriptions and tags in German: Settings → What happens in videos → Language
+- Descriptions use what is said in a video (once speech is written down), where it fits what is
+  seen; videos described before are described again
+- Pictures sent to Claude blur the faces of everyone you did not name (on at first; needs People)
+
 ## 0.5.0
 
 Milestone 6: ask Claude about your photos and videos.

@@ -338,9 +338,13 @@ def scan_all(
     options: ScanOptions | None = None,
     hasher: Callable[[str], str] = default_hasher,
     progress: Callable[[ScanStats, str], None] | None = None,
+    root_ids: list[int] | None = None,
 ) -> ScanStats:
+    """Scan every folder of the library (or only `root_ids`)."""
     total = ScanStats()
     for row in conn.execute("SELECT root_id FROM roots ORDER BY root_id").fetchall():
+        if root_ids is not None and row["root_id"] not in root_ids:
+            continue
         total.merge(scan_root(conn, resolver, row["root_id"], options=options, hasher=hasher, progress=progress))
     with transaction(conn):
         prune_orphans(conn)

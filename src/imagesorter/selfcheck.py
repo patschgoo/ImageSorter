@@ -220,6 +220,7 @@ def run(server, data_dir: Path, timeout: float = 180, smart: bool = False) -> Re
         _check_text(rep, server, client, snap, frozen)
         _check_places(rep, client)
         _check_claude(rep, client, data_dir)
+        _check_phone(rep, server, client)
         if smart:
             _check_smart(rep, server, client, data_dir, timeout, photo["id"] if photo else None)
             _check_faces(rep, server, client, data_dir, timeout)
@@ -395,6 +396,55 @@ def _check_claude(rep: Report, client: _Client, data_dir: Path) -> None:
         rep.add("claude desktop server", False, f"{entry} | {e!r} | {locals().get('r') and r.stderr[-500:]}")
 
 
+def _check_phone(rep: Report, server, client: _Client) -> None:
+    """The phone page: its listener (here on 127.0.0.1, not on Tailscale), pairing with a QR code,
+    and that a phone can search but not reach the rest of the API."""
+    import socket
+
+    from imagesorter import tailscale
+
+    ts = tailscale.status(timeout=5)
+    rep.add("tailscale", None if not ts.running else True,
+            f"installed: {ts.installed}, running: {ts.running}, address: {ts.ip}" + (f" ({ts.error})" if ts.error else ""))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    before = server.phone_host
+    server.phone_host = "127.0.0.1"
+    try:
+        status, st = client.post("/api/phone/settings", {"enabled": True, "port": port})
+        if not rep.add("phone page", status == 200 and st.get("url") == f"http://127.0.0.1:{port}/", json.dumps(st)[:300]):
+            return
+        _, pair = client.post("/api/phone/pair", {})
+        base = st["url"].rstrip("/")
+
+        def phone(method: str, path: str, body: dict | None = None, key: str | None = None):
+            req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode() if body else None,
+                                         headers={"Content-Type": "application/json", **({"X-Token": key} if key else {})})
+            try:
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    return r.status, r.read()
+            except urllib.error.HTTPError as e:
+                return e.code, e.read()
+
+        page = phone("GET", "/")
+        status, got = phone("POST", "/api/phone/pair", {"code": pair.get("code"), "name": "Self-check"})
+        key = json.loads(got).get("key") if status == 200 else None
+        media = phone("GET", "/api/media?limit=5", key=key)
+        blocked = phone("GET", "/api/state", key=key)
+        rep.add("phone pairing", str(pair.get("qr", "")).startswith("<svg") and page[0] == 200 and b"m.js" in page[1]
+                and key is not None and media[0] == 200 and json.loads(media[1]).get("total", 0) >= 1 and blocked[0] == 404,
+                f"page {page[0]}, pair {status}, search {media[0]}, rest of the API {blocked[0]}")
+        devices = client.get("/api/phone")["devices"]
+        for d in devices:
+            if d["name"] == "Self-check":
+                urllib.request.urlopen(urllib.request.Request(f"{client.base}/api/phone/devices/{d['id']}", method="DELETE",
+                                                              headers={"X-Token": client.token}), timeout=10).read()
+    finally:
+        client.post("/api/phone/settings", {"enabled": False})
+        server.phone_host = before
+
+
 def _check_places(rep: Report, client: _Client) -> None:
     """Place names: the bundled town list loads and finds a town; the world map is there."""
     from imagesorter import places
@@ -537,3 +587,22 @@ def _check_understand(rep: Report, server, client: _Client, data_dir: Path, time
     found = client.get(f"/api/media?q={urllib.parse.quote(' '.join(words))}").get("items", [])
     hit = next((i for i in found if i["id"] == item["id"]), {})
     rep.add("search what is seen", "seen" in hit.get("why", []), f"{' '.join(words)!r}: {hit.get('why')} {hit.get('seen')!r}")
+    _check_ask(rep, client, item, u)
+
+
+def _check_ask(rep: Report, client: _Client, item: dict, u: dict) -> None:
+    """Ask on this PC with the real model: a question about a sample video finds it and gets an answer."""
+    what = u["tags"][0] if u["tags"] else u["summary"].split(".")[0][:40]
+    question = f"Which video shows {what}?"
+    req = urllib.request.Request(client.base + "/api/ask", method="POST", data=json.dumps({"question": question}).encode(),
+                                 headers={"X-Token": client.token, "Content-Type": "application/json"})
+    started = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            res = json.loads(r.read())
+    except Exception as e:  # noqa: BLE001
+        rep.add("ask on this PC", False, f"{question!r}: {e!r}")
+        return
+    rep.add("ask on this PC", bool(res.get("answer")) and any(i["id"] == item["id"] for i in res.get("items", [])),
+            f"{question!r} -> {res.get('plan')} -> {res.get('answer', '')[:200]!r} "
+            f"({len(res.get('items', []))} items, {time.time() - started:.0f} s)")

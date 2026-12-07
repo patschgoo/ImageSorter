@@ -6,7 +6,8 @@ search on, you can also describe what you are looking for ("dog in the snow", "r
 bakery") and it finds it, even the right moment in a video.
 
 Your files are never changed, moved or uploaded. Everything stays on your PC, unless you let
-Claude search your library (off until you turn it on; see *Ask Claude* below).
+Claude search your library (off until you turn it on; see *Ask Claude* below). With the phone
+page (also off until you turn it on), your own phone can search the library through Tailscale.
 
 ## 1. Get the app
 
@@ -122,14 +123,26 @@ summary. Nothing leaves your PC. Then:
 - In the viewer, *What happens* shows the summary and the parts; click a part to play the video
   from there. Click a tag to see everything with that tag. Your most used tags are also shown
   above the library.
-- Descriptions and tags are in English, come only from the pictures (not the sound) and can be
-  wrong; they never name people (use **People** for that).
+- Descriptions and tags are in English, or in German if you choose **Deutsch** under *Language*
+  (changing it describes everything again). Searching works in both languages either way, but a
+  German compound word does not find its parts (`Geburtstagskuchen` is not found by `Kuchen`).
+- They come from the pictures and, once *What is said* has written a video's speech down, from
+  what is said too: a video described before that is described again. They can be wrong and they
+  never name people (use **People** for that).
 - **Describe photos too** adds photos. It is on at first only with a graphics card, because on the
   processor alone it takes several seconds per photo.
 - On the processor (4 cores), a part of a video takes about 25 seconds; a graphics card should
   be much faster.
 - **Settings → What happens in videos** turns it off, switches to the other model, forgets
   every description and tag, or removes the model.
+
+**Ask on this PC.** Once the description model is downloaded (see above), an **Ask** button
+appears in the search box. Type a question, like `When was Mia at the beach?` or `Where were we in
+summer 2023?`, and press **Ask** (or Ctrl+Enter). The description model turns the question into a
+search, ImageSorter runs it, and the model writes a short answer from what was found; numbers like
+[1] open that photo or video, and everything found is shown below. Nothing leaves your PC. It
+takes about half a minute on the processor and is less sharp than Claude: check the photos it
+shows. While the model is describing videos, a question waits for the current video part.
 
 **Ask Claude.** If you use [Claude Desktop](https://claude.ai/download), it can search your
 library for you and answer questions like "find the video where Mia blows out the candles", "what
@@ -150,12 +163,48 @@ so you choose what it may see:
 - **Pictures** (off at first): Claude may look at a photo, or a moment of a video, that it found. A
   small copy is sent (512 pixels on the longest side unless you choose another size), never the file.
 - **Folders** (off at first): the full path of each file instead of only its name.
+- **Blur faces of people without a name** (on at first, with *Pictures*): in pictures sent to
+  Claude, every face that is not one of the people you named is blurred. It uses the face models
+  of **People**, so turn People on first; until then no pictures are sent.
 - Never: your files themselves, people you hid, and faces you did not name. Claude can only read;
   it cannot change, move or delete anything.
 
 Under **Shared with Claude** every request is listed with what it sent. To stop, turn off **Let
 Claude search my library** (Claude then gets no answers) or click **Remove**. Other apps that
 support MCP can use ImageSorter too: **Set it up by hand** shows the entry to add.
+
+**On your phone.** In **Settings → Phone** you can turn on the *phone page*: your library in the
+phone's browser, at home and away, through [Tailscale](https://tailscale.com) (free for personal
+use). Tailscale puts your PC and your phone in a private network of their own, encrypted, on Wi-Fi
+and on mobile data; nothing is opened to the internet, and ImageSorter answers only there.
+
+1. Install Tailscale on the PC and sign in. Install Tailscale on the phone (Play Store) and sign
+   in with the same account.
+2. In ImageSorter, turn on **Phone page**. If Windows asks whether ImageSorter may use the
+   network, allow it.
+3. Click **Pair a phone** and scan the QR code with the phone's camera. The page opens in the
+   phone's browser; in the browser menu, **Add to Home screen** keeps it like an app.
+
+On the phone you can search (the same search as on the PC), scroll the timeline, open photos and
+play videos (from the PC, so a long video uses mobile data), see what happens and what is said,
+and browse **People** and **Places**. You can also **Ask** a question if the description model is
+downloaded. Nothing can be changed or deleted from the phone. The PC must be on and ImageSorter
+open. Each phone is paired once; **Settings → Phone** lists the paired phones and removes one you
+no longer use. If the phone cannot open the page, check that Tailscale is on, on both, and that
+Windows allows ImageSorter on the network (Windows Security → Firewall → Allow an app).
+
+**New phone photos without cables.** With [Syncthing](https://syncthing.net), the photos and
+videos you take on the phone are copied to the PC by themselves:
+
+1. Install Syncthing on the PC (for example *Syncthing Windows Setup*) and **Syncthing-Fork** on
+   the phone, and connect the two (scan the PC's device ID with the phone).
+2. On the phone, share the camera folder (`DCIM/Camera`) with the PC as **Send only**, so nothing
+   on the phone is ever changed from the PC. On the PC, accept it into a folder like
+   `Pictures\Phone`.
+3. Add that folder to ImageSorter (**Folders**). ImageSorter sees that Syncthing keeps it in step
+   (the `.stfolder` inside it) and looks for new files every 2 minutes, so new photos appear in the
+   library, and on the phone page, by themselves. Files Syncthing is still copying wait until they
+   are complete. With Tailscale on, this also works away from home.
 
 **Places.** Photos with GPS (most phone photos) get the name of their town and country, from a
 list of towns built into the app, so nothing is looked up online. Photos from a camera without GPS

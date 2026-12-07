@@ -67,6 +67,7 @@ class Indexer:
         self._stop = threading.Event()
         self._again = threading.Event()
         self._thread: threading.Thread | None = None
+        self._roots: set[int] | None = None     # the next run scans only these folders (None: all)
         self._state = {
             "running": False, "phase": "idle", "label": PHASE_LABELS["idle"],
             "done": 0, "total": 0, "found": 0, "failed": 0,
@@ -79,12 +80,19 @@ class Indexer:
         with self._lock:
             return dict(self._state, problems=list(self._state["problems"]))
 
-    def start(self) -> bool:
-        """Start a run. If one is running, another run follows it (new folder added)."""
+    def start(self, root_ids: list[int] | None = None) -> bool:
+        """Start a run. If one is running, another run follows it (new folder added).
+        With `root_ids`, only those folders are scanned (the AI steps run as always)."""
         with self._lock:
+            want = set(root_ids) if root_ids is not None else None
             if self._thread and self._thread.is_alive():
+                if self._again.is_set():
+                    self._roots = None if want is None or self._roots is None else self._roots | want
+                else:
+                    self._roots = want
                 self._again.set()
                 return False
+            self._roots = want
             self._stop.clear()
             self._again.clear()
             self._thread = threading.Thread(target=self._loop, name="indexer", daemon=True)
@@ -133,7 +141,10 @@ class Indexer:
                 if self._stop.is_set():
                     raise Stopped
 
-            stats = scan_all(conn, resolver, options=scan_options(conn, self.db_path.parent), progress=scan_progress)
+            with self._lock:
+                roots, self._roots = self._roots, None
+            stats = scan_all(conn, resolver, options=scan_options(conn, self.db_path.parent), progress=scan_progress,
+                             root_ids=sorted(roots) if roots is not None else None)
             problems += stats.errors[:50] + stats.notes
             summary.update(found=stats.seen, added=stats.added, missing=stats.missing, offline=stats.roots_offline)
 

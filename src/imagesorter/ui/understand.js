@@ -68,6 +68,23 @@ function renderUnderstandSettings(st) {
         : `On the processor alone this takes several seconds per photo${u.photos ? "." : ", so it is off at first."}`)),
     h("label", { class: "switch" }, photos, h("span", { class: "track" }))));
 
+  const lang = h("select", { "aria-label": "Language of descriptions and tags", class: "small" },
+    Object.entries(u.languages).map(([k, v]) => h("option", { value: k, ...(k === u.language ? { selected: true } : {}) }, v)));
+  lang.addEventListener("change", async () => {
+    if (u.described) {
+      const ok = await dialog({ title: `Descriptions in ${u.languages[lang.value]}?`,
+        message: "Every video (and photo, if on) is described again. Until then, the descriptions you have stay searchable.",
+        okLabel: "Describe again" });
+      if (!ok) { lang.value = u.language; return; }
+    }
+    try { await api("POST", "/understand/language", { language: lang.value }); toast("Saved."); pollSoon(); } catch (e) { toast(e.message); }
+    setTimeout(renderSettings, 300);
+  });
+  card.append(h("div", { class: "setting" },
+    h("div", { class: "txt" }, h("strong", {}, "Language"),
+      h("span", {}, "Of the descriptions and tags. Search them in the same language; smart search finds pictures in any language.")),
+    lang));
+
   if (u.models.length > 1) {
     card.append(h("h3", {}, "Model"));
     for (const m of u.models) {
@@ -96,7 +113,7 @@ function renderUnderstandSettings(st) {
       if (!ok) return;
       try { await api("POST", "/understand/remove"); toast("Model removed."); pollSoon(); setTimeout(renderSettings, 300); } catch (e) { toast(e.message); }
     } }, "Remove")));
-  card.append(h("p", { class: "sub" }, "Descriptions and tags are in English and can be wrong. They only look at the pictures, not the sound. ",
+  card.append(h("p", { class: "sub" }, "Descriptions and tags can be wrong. They come from the pictures and, once speech is written down, from what is said. ",
     "Models: Qwen3-VL 2B and Qwen3.5 2B (Alibaba Qwen, Apache 2.0)."));
   return card;
 }

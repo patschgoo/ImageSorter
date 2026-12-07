@@ -324,6 +324,7 @@ def parse_json(text: str) -> dict | None:
 
 # Words that describe nearly every picture, or that are about how it was filmed: no use as tags.
 GENERIC_TAGS = frozenset("""
+speech audio transcript transcription talking speaking
 person people man men woman women boy girl human individual someone adult adults
 indoor indoors outdoor outdoors inside outside scene view video image picture photo photograph footage clip
 close-up closeup shot camera background foreground daytime day light dark color colour colorful
@@ -332,6 +333,12 @@ standing sitting looking holding wearing smiling speaking talking showing shown
 shirt pants jeans jacket clothing clothes outfit dress hair uniform t-shirt top
 text overlay screen frame slow motion action activity moment event
 place location setting objects object activities events tag tags
+person personen mensch menschen mann männer frau frauen junge mädchen leute erwachsene jemand
+drinnen draußen innen außen szene ansicht bild foto aufnahme kamera hintergrund vordergrund nahaufnahme
+licht dunkel farbe farben bunt rot gelb grün blau lila rosa braun schwarz weiß grau silber
+stehen stehend sitzen sitzend schauen halten tragen lächeln lächelnd sprechen reden zeigen
+männlich weiblich hemd hose jacke kleidung kleid haare uniform bildschirm moment ereignis aktivität aktivitäten veranstaltung
+ort orte umgebung objekt objekte schlagwort schlagwörter
 """.split())
 
 _SINGULAR = {"children": "child", "kids": "child", "kid": "child", "babies": "baby", "dogs": "dog", "cats": "cat",
@@ -339,10 +346,19 @@ _SINGULAR = {"children": "child", "kids": "child", "kid": "child", "babies": "ba
              "mountains": "mountains", "candles": "candles", "fireworks": "fireworks", "vegetables": "vegetables"}
 
 
+# The kinds of tags the request names. One alone can be a real tag ("food"); several in one
+# answer are the request copied back.
+PROMPT_ECHO = frozenset("objects animals food activities place event dinge tiere essen tätigkeiten ort anlass".split())
+
+
 def clean_tags(tags, limit: int = 10) -> list[str]:
     """Lower case, singular where it is simple, no generic words, no duplicates."""
     out: list[str] = []
-    for t in tags if isinstance(tags, list) else []:
+    seen: list[str] = []
+    tags = tags if isinstance(tags, list) else []
+    if sum(1 for t in tags if isinstance(t, str) and t.strip().lower() in PROMPT_ECHO) >= 2:
+        tags = [t for t in tags if not (isinstance(t, str) and t.strip().lower() in PROMPT_ECHO)]
+    for t in tags:
         if not isinstance(t, str):
             continue
         t = re.sub(r"[^\w\s'&-]", "", t.lower()).strip()
@@ -352,6 +368,13 @@ def clean_tags(tags, limit: int = 10) -> list[str]:
         t = _SINGULAR.get(t, t)
         if t in GENERIC_TAGS or all(w in GENERIC_TAGS for w in t.split()):
             continue
+        cut = any(o != t and o.startswith(t) and o[len(t)].isalpha() for o in seen)
+        seen.append(t)
+        if cut:
+            continue        # "grün-gr" after "grün-grün": the end of an answer cut short
+        words = re.split(r"[\s-]+", t)
+        if len(set(words)) < len(words):
+            continue        # "grün-grün": a small model repeating itself
         if t not in out:
             out.append(t)
         if len(out) >= limit:

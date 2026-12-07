@@ -59,7 +59,12 @@ FILTER_KEYS = ("kind", "source", "year", "person", "place", "country", "bbox", "
 # Words that say nothing about what is in a picture: not looked for in descriptions.
 DESCRIPTION_STOP = {"a", "an", "the", "is", "are", "was", "of", "in", "on", "at", "with", "and", "or", "to", "for",
                     "from", "by", "my", "our", "his", "her", "their", "some", "photo", "photos", "picture",
-                    "pictures", "video", "videos", "clip", "where", "when", "who", "what", "that", "this"}
+                    "pictures", "video", "videos", "clip", "where", "when", "who", "what", "that", "this",
+                    # German, for descriptions written in German
+                    "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "und",
+                    "oder", "mit", "im", "am", "auf", "bei", "von", "vom", "zu", "zum", "zur", "ist", "sind",
+                    "war", "foto", "fotos", "bild", "bilder", "wo", "wann", "wer", "was", "mein", "meine",
+                    "unser", "unsere", "sein", "seine", "ihr", "ihre", "dem", "beim", "aus"}
 # Left over when names are taken out ("Anna in Lisbon"): not worth a picture search on their own.
 FILLER = {"in", "at", "on", "the", "a", "an", "and", "with", "of", "from", "to", "near", "by", "&",
           "im", "am", "auf", "bei", "beim", "mit", "und", "der", "die", "das", "den", "dem", "von", "vom",

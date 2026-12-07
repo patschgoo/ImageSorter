@@ -1,0 +1,471 @@
+"use strict";
+// The phone page: search and browse the library from a phone, over Tailscale (see phone.py).
+// It can only look: nothing in the library can be changed from here.
+
+const KEY = "imagesorter.phone.key";
+const PAGE = 90;
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  key: localStorage.getItem(KEY),
+  view: "library",
+  q: "", kind: "", person: null, place: null, country: null,
+  items: [], total: 0, offset: 0, mode: "timeline", loading: false, done: false, lastMonth: null, gen: 0,
+  me: null,
+};
+
+// -- small helpers -----------------------------------------------------------------------
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
+  return el;
+}
+function withKey(path) { return `${path}${path.includes("?") ? "&" : "?"}t=${encodeURIComponent(state.key)}`; }
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    method: opts.method || "GET",
+    headers: { "Content-Type": "application/json", ...(state.key ? { "X-Token": state.key } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    cache: "no-store",
+  });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && !opts.pairing) { forget(); throw new Error(data.error || "Not paired"); }
+  if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, ms = 3500) {
+  const t = $("toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+function parseLocal(iso) {
+  const m = iso && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(iso);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
+}
+function fmtDuration(s) {
+  s = Math.round(s || 0);
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  return hh ? `${hh}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${mm}:${String(ss).padStart(2, "0")}`;
+}
+function monthOf(it) { return it.taken ? it.taken.slice(0, 7) : "none"; }
+function monthLabel(key) {
+  if (key === "none") return "Date unknown";
+  const [y, m] = key.split("-");
+  return new Date(+y, +m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+}
+function plural(n, word) { return `${n.toLocaleString("en-GB")} ${word}${n === 1 ? "" : "s"}`; }
+
+// -- pairing ---------------------------------------------------------------------------------
+function phoneName() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua)) return "iPad";
+  const m = /Android [\d.]+; ([^;)]+)\)/.exec(ua);
+  if (m && m[1] !== "K") return m[1].trim();
+  if (/Android/.test(ua)) return "Android phone";
+  return "Browser";
+}
+
+async function pairWith(code) {
+  $("pair-error").textContent = "";
+  try {
+    const r = await api("/api/phone/pair", { method: "POST", body: { code, name: phoneName() }, pairing: true });
+    state.key = r.key;
+    localStorage.setItem(KEY, r.key);
+    history.replaceState(null, "", "/");
+    start();
+  } catch (e) {
+    history.replaceState(null, "", "/");
+    showPair(e.message);
+  }
+}
+
+function forget() {
+  state.key = null;
+  localStorage.removeItem(KEY);
+  showPair("This phone is no longer paired. Pair it again in ImageSorter on your PC: Settings → Phone.");
+}
+
+function showPair(error = "") {
+  closeViewer(true);
+  $("app").hidden = true;
+  $("pair").hidden = false;
+  $("pair-error").textContent = error;
+}
+
+$("pair-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const code = $("pair-code").value.trim();
+  if (code) pairWith(code);
+});
+
+// -- library ------------------------------------------------------------------------------------
+function query(offset) {
+  const p = new URLSearchParams({ limit: PAGE, offset });
+  if (state.q) p.set("q", state.q);
+  if (state.kind) p.set("kind", state.kind);
+  if (state.person) p.set("person", state.person.id);
+  if (state.place) p.set("place", state.place.id);
+  if (state.country) p.set("country", state.country.cc);
+  return `/api/media?${p}`;
+}
+
+function reload() {
+  state.gen++;
+  clearAnswer();
+  Object.assign(state, { items: [], total: 0, offset: 0, done: false, loading: false, lastMonth: null });
+  $("grid").innerHTML = "";
+  $("count").textContent = "";
+  $("more").textContent = "";
+  renderScope();
+  loadMore();
+}
+
+async function loadMore() {
+  if (state.loading || state.done) return;
+  state.loading = true;
+  const gen = state.gen;
+  $("more").textContent = "Loading…";
+  let r;
+  try {
+    r = await api(query(state.offset));
+  } catch (e) {
+    if (gen === state.gen) { $("more").textContent = e.message; state.loading = false; }
+    return;
+  }
+  if (gen !== state.gen) return;
+  state.loading = false;
+  state.mode = r.mode;
+  state.total = r.total;
+  const start = state.items.length;
+  state.items.push(...r.items);
+  state.offset += r.items.length;
+  state.done = r.items.length < PAGE || state.offset >= r.total;
+  renderCount(r);
+  renderTiles(r.items, start);
+  $("more").textContent = state.done ? (state.items.length > 12 ? "That is all." : "") : "";
+  if (!state.items.length) renderEmpty();
+  else if (!state.done && $("more").getBoundingClientRect().top < innerHeight + 600) loadMore();
+}
+
+function renderCount(r) {
+  const what = state.kind === "photo" ? "photo" : state.kind === "video" ? "video" : "item";
+  const c = $("count");
+  c.innerHTML = "";
+  if (r.mode === "ranked") c.append(h("strong", {}, plural(r.total, "match")), r.weak ? " · nothing very close, these come nearest" : " · best first");
+  else c.append(h("strong", {}, plural(r.total, what)), state.q || state.person || state.place || state.country ? "" : " · newest first");
+}
+
+function renderEmpty() {
+  const g = $("grid");
+  if (state.q || state.person || state.place || state.country || state.kind) {
+    g.append(h("div", { class: "empty" }, h("strong", {}, "Nothing found"), "Try other words, or fewer filters."));
+  } else {
+    g.append(h("div", { class: "empty" }, h("strong", {}, "The library is empty"), "Add folders in ImageSorter on your PC."));
+  }
+}
+
+function renderTiles(items, start) {
+  const g = $("grid");
+  items.forEach((it, i) => {
+    if (state.mode === "timeline") {
+      const m = monthOf(it);
+      if (m !== state.lastMonth) { g.append(h("div", { class: "month" }, monthLabel(m))); state.lastMonth = m; }
+    }
+    const d = parseLocal(it.taken);
+    const label = [it.kind === "video" ? "Video" : "Photo",
+      d ? d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : null,
+      it.said ? `says “${it.said}”` : null].filter(Boolean).join(", ");
+    g.append(h("button", { type: "button", class: `tile${it.online ? "" : " off"}`, "aria-label": label,
+      onclick: () => openViewer(start + i) },
+      it.thumb ? h("img", { src: withKey(`/thumb/${it.id}`), alt: "", loading: "lazy", decoding: "async" }) : null,
+      it.kind === "video" ? h("span", { class: "badge" }, "▶ " + fmtDuration(it.duration)) : null,
+      it.kind === "video" && it.at > 1 ? h("span", { class: "badge at" }, "at " + fmtDuration(it.at)) : null));
+  });
+}
+
+function renderScope() {
+  const s = $("scope");
+  s.innerHTML = "";
+  const chip = (text, clear) => h("span", { class: "chip" }, text,
+    h("button", { type: "button", "aria-label": `Remove ${text}`, onclick: () => { clear(); reload(); } }, "×"));
+  if (state.person) s.append(chip(state.person.name, () => { state.person = null; }));
+  if (state.place) s.append(chip(state.place.name, () => { state.place = null; }));
+  if (state.country) s.append(chip(state.country.name, () => { state.country = null; }));
+}
+
+addEventListener("scroll", () => {
+  if (state.view === "library" && $("more").getBoundingClientRect().top < innerHeight + 800) loadMore();
+}, { passive: true });
+
+$("search-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  state.q = $("q").value.trim();
+  $("q").blur();
+  show("library");
+  reload();
+});
+$("q").addEventListener("search", () => {      // the clear (×) button of the search field
+  if (!$("q").value && state.q) { state.q = ""; reload(); }
+});
+for (const b of document.querySelectorAll("#kind button")) {
+  b.addEventListener("click", () => {
+    state.kind = b.dataset.kind;
+    for (const o of document.querySelectorAll("#kind button")) o.setAttribute("aria-pressed", String(o === b));
+    show("library");
+    reload();
+  });
+}
+
+// -- asking a question (answered by the model on the PC) ---------------------------------------------
+function clearAnswer() {
+  $("answer").hidden = true;
+  $("answer").innerHTML = "";
+}
+
+async function askQuestion() {
+  const question = $("q").value.trim();
+  if (!question) { toast("Type a question first, then tap Ask."); return; }
+  $("q").blur();
+  show("library");
+  state.gen++;
+  const gen = state.gen;
+  Object.assign(state, { q: "", items: [], total: 0, offset: 0, done: true, loading: false, lastMonth: null });
+  $("grid").innerHTML = "";
+  $("count").textContent = "";
+  $("more").textContent = "";
+  const box = $("answer");
+  box.hidden = false;
+  box.innerHTML = "";
+  const wait = h("p", { class: "sub" }, "Thinking on your PC…");
+  box.append(h("strong", {}, question), wait);
+  const started = Date.now();
+  const tick = setInterval(() => { wait.textContent = `Thinking on your PC… ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+  let r;
+  try {
+    r = await api("/api/ask", { method: "POST", body: { question } });
+  } catch (e) {
+    clearInterval(tick);
+    if (gen === state.gen) wait.replaceWith(h("p", { class: "warn" }, e.message));
+    return;
+  } finally {
+    clearInterval(tick);
+  }
+  if (gen !== state.gen) return;
+  const text = h("p", { class: "answer-text" });
+  for (const part of r.answer.split(/(\[\d+\])/)) {
+    const m = /^\[(\d+)\]$/.exec(part);
+    if (m && +m[1] <= r.items.length) text.append(h("button", { type: "button", class: "ref", onclick: () => openViewer(+m[1] - 1) }, m[1]));
+    else text.append(part);
+  }
+  box.innerHTML = "";
+  box.append(h("strong", {}, question), text,
+    h("p", { class: "sub" }, `Answered on your PC in ${Math.round(r.took_s)} s. It can be wrong: check the photos and videos below.`));
+  state.mode = "ranked";
+  state.items = r.items;
+  state.total = r.items.length;
+  renderTiles(r.items, 0);
+  document.querySelectorAll("#grid .tile").forEach((t, i) => { if (i < 9) t.append(h("span", { class: "badge num" }, String(i + 1))); });
+}
+$("ask-btn").addEventListener("click", askQuestion);
+
+// -- people and places ----------------------------------------------------------------------------
+async function renderPeople() {
+  const v = $("view-people");
+  v.innerHTML = "";
+  let r;
+  try { r = await api("/api/people"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
+  const named = r.people.filter((p) => p.name);
+  if (!r.people.length) {
+    v.append(h("div", { class: "empty" }, h("strong", {}, "No people yet"),
+      "Turn on People in ImageSorter on your PC; faces are found while it indexes."));
+    return;
+  }
+  const grid = (list) => h("div", { class: "people" }, list.map((p) => h("button", { type: "button", class: "person",
+    onclick: () => { state.person = { id: p.id, name: p.name || "Someone" }; state.place = state.country = null; show("library"); reload(); } },
+    p.cover ? h("img", { src: withKey(`/face/${p.cover}`), alt: "", loading: "lazy" }) : h("span", { class: "noface" }),
+    h("span", {}, p.name || "Not named"), h("small", {}, plural(p.items, "item")))));
+  if (named.length) { v.append(h("h2", {}, "People"), grid(named)); }
+  const others = r.people.filter((p) => !p.name);
+  if (others.length) {
+    v.append(h("h2", {}, "Not named yet"), grid(others.slice(0, 60)));
+    v.append(h("p", { class: "sub", style: "margin: 4px 16px" }, "Names are given in ImageSorter on your PC."));
+  }
+}
+
+async function renderPlaces() {
+  const v = $("view-places");
+  v.innerHTML = "";
+  let r;
+  try { r = await api("/api/places"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
+  if (!r.countries.length) {
+    v.append(h("div", { class: "empty" }, h("strong", {}, "No places yet"),
+      "Places come from the location your phone or camera saved in each photo."));
+    return;
+  }
+  v.append(h("h2", {}, plural(r.with_gps, "item") + " with a place"));
+  const list = h("div", { class: "list" });
+  for (const c of r.countries) {
+    list.append(h("button", { type: "button", class: "row country",
+      onclick: () => { state.country = { cc: c.cc, name: c.name }; state.place = state.person = null; show("library"); reload(); } },
+      h("span", { class: "grow" }, c.name), h("span", { class: "n" }, c.count.toLocaleString("en-GB"))));
+    for (const t of c.towns.slice(0, 12)) {
+      list.append(h("button", { type: "button", class: "row town",
+        onclick: () => { state.place = { id: t.id, name: t.name }; state.country = state.person = null; show("library"); reload(); } },
+        h("span", { class: "grow" }, t.name, t.region ? h("small", {}, " · " + t.region) : null),
+        h("span", { class: "n" }, t.count.toLocaleString("en-GB"))));
+    }
+  }
+  v.append(list);
+}
+
+function show(view) {
+  state.view = view;
+  for (const b of document.querySelectorAll(".tabs button")) {
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+  for (const name of ["library", "people", "places"]) $(`view-${name}`).hidden = name !== view;
+  if (view === "people") renderPeople();
+  if (view === "places") renderPlaces();
+  scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => show(b.dataset.view));
+
+// -- viewer ------------------------------------------------------------------------------------------
+let viewing = -1;
+let viewerGen = 0;
+
+function openViewer(i) {
+  if (viewing < 0) history.pushState({ viewer: true }, "");
+  viewing = i;
+  $("viewer").hidden = false;
+  document.body.style.overflow = "hidden";
+  fillViewer();
+  if (i >= state.items.length - 6) loadMore();
+}
+
+function closeViewer(fromCode = false) {
+  if (viewing < 0) return;
+  viewing = -1;
+  const v = $("viewer");
+  v.hidden = true;
+  $("v-stage").innerHTML = "";
+  document.body.style.overflow = "";
+  if (!fromCode && history.state && history.state.viewer) history.back();
+}
+$("v-close").addEventListener("click", () => closeViewer());
+addEventListener("popstate", () => { if (viewing >= 0) closeViewer(true); });
+
+async function fillViewer() {
+  const it = state.items[viewing];
+  const gen = ++viewerGen;
+  const stage = $("v-stage"), info = $("v-info");
+  stage.innerHTML = "";
+  info.innerHTML = "";
+  $("v-title").textContent = "";
+  $("viewer").scrollTop = 0;
+  if (it.thumb) stage.append(h("img", { src: withKey(`/thumb/${it.id}`), alt: "" }));
+  let d;
+  try { d = await api(`/api/media/${it.id}`); } catch (e) { info.append(h("p", { class: "warn" }, e.message)); return; }
+  if (gen !== viewerGen) return;
+
+  const date = parseLocal(d.taken_local);
+  const path = d.files && d.files[0] ? d.files[0].path : "";
+  $("v-title").textContent = path.split(/[\\/]/).pop();
+  stage.innerHTML = "";
+  let video = null;
+  if (d.preview.type === "offline") {
+    if (it.thumb) stage.append(h("img", { src: withKey(`/thumb/${it.id}`), alt: "" }));
+    stage.append(h("div", { class: "offline" }, "The drive this is on is not connected to the PC."));
+  } else if (d.kind === "video") {
+    video = h("video", { src: withKey(`/file/${it.id}`), poster: it.thumb ? withKey(`/thumb/${it.id}`) : null,
+      controls: true, playsinline: true, preload: "metadata" });
+    if (it.at > 1) video.addEventListener("loadedmetadata", () => { video.currentTime = it.at; }, { once: true });
+    video.addEventListener("error", () => toast("This phone cannot play this video format."));
+    stage.append(video);
+  } else {
+    stage.append(h("img", { src: withKey(`/preview/${it.id}`), alt: d.understood ? d.understood.summary : "" }));
+  }
+
+  info.append(h("div", { class: "when" }, date
+    ? date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
+      ", " + date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+    : "Date unknown"));
+  if (d.place) {
+    info.append(h("div", { class: "where" }, [d.place.city, d.place.region, d.place.country].filter(Boolean).join(", ")));
+  }
+  const people = d.faces.filter((f) => f.person && f.name && !f.hidden);
+  if (people.length) {
+    info.append(h("div", { class: "faces" }, people.map((f) => h("button", { type: "button", class: "chip",
+      onclick: () => { closeViewer(); state.person = { id: f.person, name: f.name }; state.place = state.country = null; show("library"); reload(); } },
+      h("img", { src: withKey(`/face/${f.face}`), alt: "" }), f.name))));
+  }
+  if (d.understood && d.understood.summary) info.append(h("p", {}, d.understood.summary));
+  if (d.understood && d.understood.tags.length) {
+    info.append(h("div", { class: "tags" }, d.understood.tags.slice(0, 12).map((t) => h("button", { type: "button", class: "chip",
+      onclick: () => { closeViewer(); state.q = t; $("q").value = t; show("library"); reload(); } }, t))));
+  }
+  if (d.speech && d.speech.length) {
+    info.append(h("h3", {}, "What is said"));
+    info.append(h("ul", { class: "said" }, d.speech.map((l) => h("li", {}, h("button", { type: "button",
+      onclick: () => { if (video) { video.currentTime = l.t0; video.play().catch(() => {}); $("viewer").scrollTop = 0; } } },
+      h("time", {}, fmtDuration(l.t0)), h("span", {}, l.text))))));
+  }
+  if (d.text) info.append(h("h3", {}, "Text in the picture"), h("p", { class: "sub" }, d.text.slice(0, 400)));
+  if (path) info.append(h("div", { class: "file" }, path));
+}
+
+// swipe left / right for the next and previous one
+let touch = null;
+$("v-stage").addEventListener("touchstart", (e) => {
+  if (e.touches.length === 1) touch = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+}, { passive: true });
+$("v-stage").addEventListener("touchend", (e) => {
+  if (!touch || e.target.tagName === "VIDEO") { touch = null; return; }
+  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
+  const quick = Date.now() - touch.t < 600;
+  touch = null;
+  if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  const next = viewing + (dx < 0 ? 1 : -1);
+  if (next >= 0 && next < state.items.length) {
+    viewing = next;
+    fillViewer();
+    if (next >= state.items.length - 6) loadMore();
+  }
+}, { passive: true });
+
+// -- start -----------------------------------------------------------------------------------------
+async function start() {
+  $("pair").hidden = true;
+  $("app").hidden = false;
+  try {
+    state.me = await api("/api/phone/me");
+  } catch (e) {
+    if (state.key) toast(e.message);
+    return;
+  }
+  $("q").placeholder = state.me.smart ? "Search: “birthday cake”, a name, a place…" : "Search file names, dates, places…";
+  $("ask-btn").hidden = !state.me.ask;
+  reload();
+}
+
+function pairFromLink() {
+  const m = /#pair=([A-Za-z0-9-]+)/.exec(location.hash);
+  if (m) pairWith(m[1]);
+  return !!m;
+}
+addEventListener("hashchange", pairFromLink);     // a QR code scanned while the page was open
+if (!pairFromLink()) {
+  if (state.key) start(); else showPair();
+}

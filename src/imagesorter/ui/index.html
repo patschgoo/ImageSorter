@@ -45,6 +45,8 @@
         <div class="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input id="q" type="search" placeholder="Search file names, cameras, apps, dates…" aria-label="Search" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn small ask-btn" id="ask-btn" hidden title="Ask this as a question, answered on this PC (Ctrl+Enter)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Ask</button>
         </div>
         <div class="segmented" role="group" aria-label="Type" id="kind-filter">
           <button type="button" data-kind="">All</button>
@@ -59,6 +61,7 @@
       <div class="scope" id="scope" hidden></div>
       <div class="chips" id="sources" role="group" aria-label="Where it came from"></div>
       <div class="chips" id="tags" role="group" aria-label="Tags"></div>
+      <section class="answer" id="answer" aria-live="polite" hidden></section>
       <div class="result-line" id="result-line"></div>
       <div id="library-empty"></div>
       <div id="grid" class="timeline"></div>
@@ -77,7 +80,9 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="/ui/understand.js"></script>
 <script src="/ui/claude.js"></script>
+<script src="/ui/phone.js"></script>
 <script src="/ui/app.js"></script>
+<script src="/ui/ask.js"></script>
 <script src="/ui/people.js"></script>
 <script src="/ui/audio.js"></script>
 </body>

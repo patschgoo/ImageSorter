@@ -134,6 +134,10 @@ def _save(conn, cid: str, has_audio: bool, lines: list, speech_s: float, lang: s
             " lang=excluded.lang, speech_model=excluded.speech_model",
             (cid, int(has_audio), round(speech_s, 1), lang, model),
         )
+        if lines:
+            from imagesorter.stages.understand import redo_with_speech
+
+            redo_with_speech(conn, cid)
 
 
 def requeue(conn: sqlite3.Connection) -> int:

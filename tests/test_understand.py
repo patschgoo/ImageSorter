@@ -133,9 +133,11 @@ def test_picture_patches_match_the_qwen_processor():
 class FakeVlm:
     def __init__(self) -> None:
         self.calls: list[tuple[int, str]] = []
+        self.systems: list[str] = []
 
     def generate(self, pictures, prompt, system=None, max_pixels=0, max_new=0, should_stop=None):
         self.calls.append((len(pictures), prompt))
+        self.systems.append(system or "")
         if not pictures:
             js = {"summary": "A day at the lake: a boat trip, then a picnic."}
         elif "part 1" in prompt:
@@ -322,6 +324,13 @@ def test_api_understand_settings(server, monkeypatch):
     st = call(server, "GET", "/api/state")[1]["understand"]
     assert st["enabled"] and not st["photos"] and st["model"] == ai_vlm.QWEN3_VL_2B.id
 
+    # Another language: everything is described again.
+    assert call(server, "POST", "/api/understand/language", {"language": "fr"})[0] == 400
+    assert call(server, "POST", "/api/understand/language", {"language": "de"})[1]["status"] == "downloading"
+    st = call(server, "GET", "/api/state")[1]["understand"]
+    assert st["language"] == "de" and st["languages"]["de"] == "Deutsch" and st["done"] == 0
+    assert call(server, "POST", "/api/understand/language", {"language": "de"})[1]["status"] == "same"
+
     call(server, "POST", "/api/understand/cancel", {})
     assert not call(server, "GET", "/api/state")[1]["understand"]["enabled"]
     call(server, "POST", "/api/understand/forget", {})
@@ -352,3 +361,73 @@ def test_real_model_describes_a_picture(tmp_path, spec):
         d = us.describe_photo(m, img.convert("RGB"))
     words = (d.text + " " + " ".join(d.tags)).lower()
     assert any(w in words for w in ("bar", "stripe", "color", "colour", "test pattern")), d
+
+
+# --- what is said ---------------------------------------------------------------------------
+
+def test_what_is_said_goes_into_the_description(conn, library):
+    lake = library.cid["lake.mp4"]
+    with transaction(conn):
+        conn.executemany("INSERT INTO speech(content_id, t0, t1, text, lang) VALUES (?,?,?,?,'en')", [
+            (lake, 3, 5, "Look, a duck on the water!"),
+            (lake, 25, 28, "Who wants a sandwich?"),
+            (lake, 30, 31, "Me!"),
+        ])
+    set_setting(conn, "understand_photos", "no")
+    jobs.run_stage(conn, library.stage)
+    prompts = {p.split("part ")[1][:1]: p for n, p in library.calls if "part " in p}
+    assert '"Look, a duck on the water!"' in prompts["1"] and "sandwich" not in prompts["1"]
+    assert '"Who wants a sandwich? Me!"' in prompts["2"]
+    dog = next(p for n, p in library.calls if "a video" in p and "part" not in p)
+    assert "said" not in dog                                  # no speech, no mention
+    models = dict(conn.execute("SELECT content_id, MIN(model) FROM descriptions GROUP BY content_id").fetchall())
+    assert models[lake].endswith(us.SAID_MARK) and not models[library.cid["dog.mp4"]].endswith(us.SAID_MARK)
+
+
+def test_said_is_cut_to_the_part_and_its_length():
+    lines = [{"t0": 0, "t1": 2, "text": "before"}, {"t0": 9, "t1": 11, "text": "edge"},
+             {"t0": 12, "t1": 14, "text": "word " * 200}]
+    assert us.said_in(lines, us.Part(10, 20)).startswith("edge word word")
+    assert len(us.said_in(lines, us.Part(10, 20))) <= us.SAID_MAX_CHARS + 2
+    assert us.said_in(lines, us.Part(20, 30)) == ""
+
+
+def test_a_video_is_described_again_once_its_speech_is_known(conn, library):
+    from imagesorter.stages import speech
+
+    set_setting(conn, "understand_photos", "no")
+    jobs.run_stage(conn, library.stage)
+    lake, dog = library.cid["lake.mp4"], library.cid["dog.mp4"]
+    state = lambda cid: conn.execute(  # noqa: E731
+        "SELECT status FROM stage_state WHERE stage='understand' AND content_id=?", (cid,)).fetchone()[0]
+    assert state(lake) == "done"
+    lines = [type("L", (), {"start": 1.0, "end": 3.0, "text": "Happy birthday to you, Anna!"})()]
+    speech._save(conn, lake, True, lines, 2.0, "en", "whisper")
+    speech._save(conn, dog, True, [type("L", (), {"start": 1.0, "end": 2.0, "text": "Hm."})()], 1.0, "en", "whisper")
+    assert state(lake) == "pending" and state(dog) == "done"     # one word is not worth it
+    jobs.run_stage(conn, library.stage)
+    assert state(lake) == "done"
+    # Described with it now: not again.
+    speech._save(conn, lake, True, lines, 2.0, "en", "whisper")
+    assert state(lake) == "done"
+
+
+def test_descriptions_in_german(conn, library):
+    set_setting(conn, "understand_photos", "no")
+    set_setting(conn, "understand_lang", "de")
+    jobs.run_stage(conn, library.stage)
+    assert library.systems and all("Deutsch" in s for s in library.systems)
+    assert all("Antworte nur mit JSON" in p for _, p in library.calls)
+    assert us.language(conn) == "de"
+    set_setting(conn, "understand_lang", "xx")
+    assert us.language(conn) == "en" and us.system_prompt("en") == us.SYSTEM
+
+
+def test_german_tags_and_summaries_are_cleaned():
+    assert ai_vlm.clean_tags(["Strand", "Personen", "Draußen", "Geburtstag", "blau"]) == ["strand", "geburtstag"]
+    assert ai_vlm.clean_tags(["tätigkeiten", "essen", "tiere", "iss"]) == ["iss"]
+    assert ai_vlm.clean_tags(["Essen", "Teller"]) == ["essen", "teller"]
+    assert ai_vlm.clean_tags(["Skateboard", "Holzbrett", "grün-grün", "grün-gr", "cake stand", "cake"]) == \
+        ["skateboard", "holzbrett", "cake stand", "cake"]
+    # German keeps "Das Video zeigt …": without it the case of the rest would be wrong.
+    assert ai_vlm.clean_summary("Das Video zeigt einen Hund im Schnee.") == "Das Video zeigt einen Hund im Schnee."

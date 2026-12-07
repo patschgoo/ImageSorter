@@ -20,8 +20,17 @@ Ask Claude: in Settings > Ask Claude you can let Claude Desktop search your
 library ("Add to Claude Desktop"). It is off until you turn it on; Settings
 lists everything that was shared.
 
+Ask on this PC: once the description model is downloaded, the "Ask" button
+in the search box answers a question with the model on this PC.
+
+Phone: Settings > Phone shows your library in your phone's browser, at home
+and away, through Tailscale (tailscale.com; install it on the PC and the
+phone). Pair the phone by scanning the QR code. If Windows asks whether
+ImageSorter may use the network, allow it. New phone photos arrive by
+themselves through a Syncthing folder (Settings > Phone explains how).
+
 Your files are never changed, moved or uploaded. Everything stays on this PC
-(unless you turn on Ask Claude).
+(unless you turn on Ask Claude; the phone page only reaches your own phone).
 The index and previews are kept in %LOCALAPPDATA%\ImageSorter
 (delete that folder to start over; uninstalling asks whether to delete it).
 

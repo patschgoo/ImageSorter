@@ -3,6 +3,10 @@
 Listens on 127.0.0.1 only, on a random port, and every API call must carry
 the session token the window was opened with. Nothing is reachable from the
 network.
+
+The phone page (phone.py) is a second, separate listener, only when turned on and
+only on this PC's Tailscale address. It serves ui/m.html and a read-only part of
+the API, each call carrying the key of a paired phone.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from imagesorter import __version__, claude, library, people, places, tools, updates
+from imagesorter import __version__, ask, claude, library, people, phone, places, tailscale, tools, updates
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
@@ -48,6 +52,7 @@ from imagesorter.stages.thumbs import thumb_path
 from imagesorter.volumes import default_resolver, describe, refresh_volumes
 
 log = logging.getLogger(__name__)
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 UI_DIR = Path(__file__).parent / "ui"
 PREVIEW_PX = 1600
@@ -63,7 +68,8 @@ class ApiError(Exception):
 
 
 class AppServer:
-    def __init__(self, data_dir: Path, resolver_factory=default_resolver, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, data_dir: Path, resolver_factory=default_resolver, host: str = "127.0.0.1", port: int = 0,
+                 phone_host: str | None = None):
         self.data_dir = Path(data_dir)
         self.db_path = self.data_dir / "index.sqlite"
         connect(self.db_path).close()  # create / upgrade once
@@ -84,6 +90,17 @@ class AppServer:
         self._pool: queue.LifoQueue = queue.LifoQueue()
         self._volumes_checked = 0.0
         self._volumes_lock = threading.Lock()
+        # The phone page: its own listener on the Tailscale address (phone_host: another one, for tests).
+        self.phone_host = phone_host
+        self.phone_pairing = phone.Pairing()
+        self.phone_httpd: ThreadingHTTPServer | None = None
+        self.phone_error: str | None = None
+        self._phone_lock = threading.Lock()
+        self._phone_wake = threading.Event()
+        self._closing = threading.Event()
+        self._tailscale: tuple[float, tailscale.Status] | None = None
+        self._sync_marks: dict[int, tuple] = {}
+        self._sync_checked = 0.0
         self.httpd = ThreadingHTTPServer((host, port), _Handler)
         self.httpd.daemon_threads = True
         self.httpd.app = self  # type: ignore[attr-defined]
@@ -101,8 +118,13 @@ class AppServer:
         self._thread = threading.Thread(target=self.httpd.serve_forever, name="http", daemon=True)
         self._thread.start()
         threading.Thread(target=self._check_hardware, name="hardware", daemon=True).start()
+        threading.Thread(target=self._phone_loop, name="phone", daemon=True).start()
 
     def stop(self) -> None:
+        self._closing.set()
+        self._phone_wake.set()
+        with self._phone_lock:
+            self._close_phone()
         self.downloader.cancel(wait=5)
         self.face_downloader.cancel(wait=5)
         self.audio_downloader.cancel(wait=5)
@@ -123,6 +145,88 @@ class AppServer:
             yield conn
         finally:
             self._pool.put(conn)
+
+    # -- the phone page and Syncthing folders ------------------------------------
+    def tailscale_status(self, max_age: float = 20) -> tailscale.Status:
+        now = time.time()
+        if self._tailscale is None or now - self._tailscale[0] > max_age:
+            self._tailscale = (now, tailscale.status())
+        return self._tailscale[1]
+
+    @property
+    def phone_address(self) -> tuple[str, int] | None:
+        return self.phone_httpd.server_address[:2] if self.phone_httpd else None  # type: ignore[return-value]
+
+    def phone_url(self) -> str | None:
+        addr = self.phone_address
+        return f"http://{addr[0]}:{addr[1]}/" if addr else None
+
+    def _close_phone(self) -> None:
+        if self.phone_httpd is not None:
+            httpd, self.phone_httpd = self.phone_httpd, None
+            httpd.shutdown()
+            httpd.server_close()
+            log.info("phone page stopped")
+
+    def phone_refresh(self, max_age: float = 20) -> None:
+        """Start, move or stop the phone listener to match the setting and the Tailscale address."""
+        with self.db() as conn:
+            on, port = phone.enabled(conn), phone.port(conn)
+        with self._phone_lock:
+            if self._closing.is_set():
+                return
+            host, error = None, None
+            if on:
+                if self.phone_host:
+                    host = self.phone_host
+                else:
+                    ts = self.tailscale_status(max_age)
+                    host = ts.ip if ts.running else None
+                    if not host:
+                        error = ts.error or ("Tailscale is not running on this PC." if ts.installed
+                                             else "Tailscale is not installed on this PC.")
+            if self.phone_httpd is not None and (not on or self.phone_address != (host, port)):
+                self._close_phone()
+                self.phone_pairing.cancel()
+            if on and host and self.phone_httpd is None:
+                try:
+                    httpd = ThreadingHTTPServer((host, port), _PhoneHandler)
+                except OSError as e:
+                    error = f"Could not open the phone page on {host}:{port}: {e.strerror or e}"
+                else:
+                    httpd.daemon_threads = True
+                    httpd.app = self  # type: ignore[attr-defined]
+                    threading.Thread(target=httpd.serve_forever, name="phone-http", daemon=True).start()
+                    self.phone_httpd = httpd
+                    log.info("phone page on http://%s:%s/", host, port)
+            self.phone_error = error
+
+    def check_synced_folders(self) -> list[int]:
+        """Scan the Syncthing folders that changed since the last look (the first look only notes them)."""
+        with self.db() as conn:
+            roots = phone.synced_roots(conn)
+        changed = []
+        for r in roots:
+            mark = phone.folder_mark(r["path"])
+            if self._sync_marks.get(r["id"], mark) != mark:
+                changed.append(r["id"])
+            self._sync_marks[r["id"]] = mark
+        self._sync_checked = time.time()
+        if changed:
+            log.info("new files in synced folders %s", changed)
+            self.indexer.start(changed)
+        return changed
+
+    def _phone_loop(self) -> None:
+        while not self._closing.is_set():
+            try:
+                self.phone_refresh()
+                if time.time() - self._sync_checked >= phone.SYNC_CHECK_S:
+                    self.check_synced_folders()
+            except Exception:  # noqa: BLE001 - try again next time
+                log.exception("phone check failed")
+            self._phone_wake.wait(30)
+            self._phone_wake.clear()
 
     # -- helpers -------------------------------------------------------------
     def refresh_volumes_soon(self, force: bool = False) -> None:
@@ -229,6 +333,17 @@ class _Handler(BaseHTTPRequestHandler):
         self._dispatch("DELETE")
 
     # -- plumbing ----------------------------------------------------------------
+    _body_read = False
+
+    def handle_one_request(self) -> None:
+        self._body_read = False
+        super().handle_one_request()
+        # A body nobody read would be taken for the next request on this connection.
+        n = int(self.headers.get("Content-Length") or 0) if getattr(self, "headers", None) else 0
+        if n and not self._body_read and not self.close_connection:
+            self.rfile.read(n)
+            self._body_read = True
+
     def _dispatch(self, method: str) -> None:
         url = urlparse(self.path)
         self.query = {k: v[-1] for k, v in parse_qs(url.query).items()}
@@ -258,8 +373,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
-        if not n:
+        if not n or self._body_read:
             return {}
+        self._body_read = True
         try:
             data = json.loads(self.rfile.read(n).decode("utf-8"))
         except (ValueError, UnicodeDecodeError) as e:
@@ -342,6 +458,41 @@ class _Handler(BaseHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
                 left -= len(chunk)
+
+
+class _PhoneHandler(_Handler):
+    """The phone page: any host name (Tailscale's IP or MagicDNS name), a paired phone's key
+    instead of the window's token, and only the read-only routes in PHONE_ROUTES."""
+
+    device: dict | None = None
+
+    def _dispatch(self, method: str) -> None:
+        url = urlparse(self.path)
+        self.query = {k: v[-1] for k, v in parse_qs(url.query).items()}
+        try:
+            path = url.path
+            if path == "/" or path.startswith("/ui/"):
+                return self._static("/ui/m.html" if path == "/" else path, method)
+            if method == "POST" and path == "/api/phone/pair":
+                return phone_pair(self)
+            key = self.headers.get("X-Token") or self.query.get("t")
+            with self.app.db() as conn:
+                self.device = phone.device_for(conn, key)
+            if self.device is None:
+                raise ApiError(401, "This phone is not paired with ImageSorter (or was removed).")
+            for m, pattern, fn in PHONE_ROUTES:
+                if m == method or (m == "GET" and method == "HEAD"):
+                    match = re.fullmatch(pattern, path)
+                    if match:
+                        return fn(self, *match.groups())
+            raise ApiError(404, "not found")
+        except ApiError as e:
+            self._json({"error": str(e)}, e.status)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            log.exception("phone request failed: %s %s", method, url.path)
+            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
 
 # -- API endpoints ------------------------------------------------------------
@@ -887,6 +1038,8 @@ def _understand_state(app: AppServer, conn) -> dict:
         "enabled": understand_stage.enabled(conn),
         "ready": ready,
         "photos": understand_stage.photos_too(conn),
+        "language": understand_stage.language(conn),
+        "languages": understand_stage.LANGUAGES,
         "model": spec.id,
         "models": [{"id": m.id, "title": m.title, "blurb": m.blurb, "bytes": m.download_bytes,
                     "ready": ai_models.is_ready(app.data_dir, m)} for m in ai_vlm.MODELS.values()],
@@ -943,6 +1096,21 @@ def api_understand_model(h: _Handler) -> None:
         understand_stage.release()
         understand_stage.requeue(conn)
         status = _start_understand(app, conn) if understand_stage.enabled(conn) else "off"
+    h._json({"status": status})
+
+
+def api_understand_language(h: _Handler) -> None:
+    """Write descriptions and tags in another language: everything is described again."""
+    lang = str(h.body().get("language") or "")
+    if lang not in understand_stage.LANGUAGES:
+        raise ApiError(400, "Unknown language.")
+    with h.app.db() as conn:
+        if lang == understand_stage.language(conn):
+            return h._json({"status": "same"})
+        with transaction(conn):
+            set_setting(conn, "understand_lang", lang)
+        understand_stage.requeue(conn)
+        status = _start_understand(h.app, conn) if understand_stage.enabled(conn) else "off"
     h._json({"status": status})
 
 
@@ -1111,6 +1279,106 @@ def api_claude_log_clear(h: _Handler) -> None:
     h._json({"ok": True})
 
 
+# ---------------------------------------------------------------------------
+# Ask on this PC (ask.py): questions answered by the description model, offline
+# ---------------------------------------------------------------------------
+def api_ask_state(h: _Handler) -> None:
+    with h.app.db() as conn:
+        spec, ready = ask.spec_and_ready(h.app, conn)
+    h._json({"ready": ready, "model": spec.title})
+
+
+def api_ask(h: _Handler) -> None:
+    question = str(h.body().get("question") or "")
+    try:
+        h._json(ask.ask(h.app, question))
+    except ask.AskError as e:
+        raise ApiError(409, str(e)) from None
+
+
+# ---------------------------------------------------------------------------
+# The phone page (phone.py): set up on the PC, used from the phone
+# ---------------------------------------------------------------------------
+def api_phone(h: _Handler) -> None:
+    app = h.app
+    app.phone_refresh(max_age=5)
+    with app.db() as conn:
+        on, port = phone.enabled(conn), phone.port(conn)
+        devices = phone.devices(conn)
+        synced = phone.synced_roots(conn)
+    ts = app.tailscale_status(max_age=5) if not app.phone_host else None
+    pairing = app.phone_pairing
+    h._json({
+        "enabled": on, "port": port, "url": app.phone_url(), "error": app.phone_error,
+        "name_url": f"http://{ts.name}:{port}/" if ts and ts.name and app.phone_httpd else None,
+        "tailscale": ts.as_dict() if ts else {"installed": True, "running": True, "ip": app.phone_host},
+        "devices": devices,
+        "synced": synced,
+        "pairing": {"code": pairing.code, "expires": pairing.expires} if pairing.code and pairing.expires > time.time()
+        else None,
+    })
+
+
+def api_phone_settings(h: _Handler) -> None:
+    b = h.body()
+    with h.app.db() as conn:
+        if "enabled" in b:
+            phone.set_enabled(conn, bool(b["enabled"]))
+        if "port" in b:
+            port = b["port"]
+            if not isinstance(port, int) or not 1024 <= port <= 65535:
+                raise ApiError(400, "The port must be a number from 1024 to 65535.")
+            with transaction(conn):
+                set_setting(conn, "phone_port", str(port))
+    h.app.phone_refresh(max_age=0)
+    api_phone(h)
+
+
+def api_phone_pair_start(h: _Handler) -> None:
+    url = h.app.phone_url()
+    if not url:
+        raise ApiError(409, h.app.phone_error or "Turn on the phone page first.")
+    code, expires = h.app.phone_pairing.new()
+    link = f"{url}#pair={code}"
+    h._json({"code": code, "expires": expires, "url": link, "qr": phone.qr_svg(link)})
+
+
+def api_phone_pair_cancel(h: _Handler) -> None:
+    h.app.phone_pairing.cancel()
+    h._json({"ok": True})
+
+
+def api_phone_device_remove(h: _Handler, device_id: str) -> None:
+    with h.app.db() as conn:
+        if not phone.remove_device(conn, int(device_id)):
+            raise ApiError(404, "No such phone.")
+    h._json({"ok": True})
+
+
+def phone_pair(h: _Handler) -> None:
+    """From the phone: trade the one-time code for a key of its own."""
+    b = h.body()
+    if not h.app.phone_pairing.use(str(b.get("code") or "")):
+        raise ApiError(403, "This code is wrong or has expired. Show a new one on your PC: ImageSorter, Settings, Phone.")
+    with h.app.db() as conn:
+        key = phone.add_device(conn, str(b.get("name") or ""))
+        device = phone.device_for(conn, key)
+    log.info("phone paired: %s", device["name"] if device else "?")
+    h._json({"key": key, "name": device["name"] if device else ""})
+
+
+def phone_me(h: _Handler) -> None:
+    with h.app.db() as conn:
+        total = conn.execute(f"SELECT COUNT(*) FROM media m WHERE {library.PRESENT}").fetchone()[0]
+        named = conn.execute("SELECT COUNT(*) FROM persons WHERE name IS NOT NULL AND name <> '' AND hidden=0").fetchone()[0]
+        with_gps = conn.execute(
+            f"SELECT COUNT(*) FROM media m WHERE {library.PRESENT} AND m.gps_lat IS NOT NULL").fetchone()[0]
+        smart = h.app.search.ready(conn)
+        _, can_ask = ask.spec_and_ready(h.app, conn)
+    h._json({"device": h.device, "version": __version__, "total": total, "people": named, "with_gps": with_gps,
+             "smart": smart, "ask": can_ask})
+
+
 ROUTES = [
     ("GET", r"/api/state", api_state),
     ("GET", r"/api/roots", api_roots),
@@ -1152,6 +1420,7 @@ ROUTES = [
     ("POST", r"/api/understand/enable", api_understand_enable),
     ("POST", r"/api/understand/photos", api_understand_photos),
     ("POST", r"/api/understand/model", api_understand_model),
+    ("POST", r"/api/understand/language", api_understand_language),
     ("POST", r"/api/understand/cancel", api_understand_cancel),
     ("POST", r"/api/understand/forget", api_understand_forget),
     ("POST", r"/api/understand/remove", api_understand_remove),
@@ -1160,4 +1429,29 @@ ROUTES = [
     ("POST", r"/api/claude/desktop", api_claude_desktop),
     ("POST", r"/api/claude/try", api_claude_try),
     ("POST", r"/api/claude/log/clear", api_claude_log_clear),
+    ("GET", r"/api/ask", api_ask_state),
+    ("POST", r"/api/ask", api_ask),
+    ("GET", r"/api/phone", api_phone),
+    ("POST", r"/api/phone/settings", api_phone_settings),
+    ("POST", r"/api/phone/pair", api_phone_pair_start),
+    ("POST", r"/api/phone/pair/cancel", api_phone_pair_cancel),
+    ("DELETE", r"/api/phone/devices/(\d+)", api_phone_device_remove),
+]
+
+# What a paired phone may do: look, never change.
+PHONE_ROUTES = [
+    ("GET", r"/api/phone/me", phone_me),
+    ("GET", r"/api/media", api_media),
+    ("GET", r"/api/facets", api_facets),
+    ("GET", rf"/api/media/{HEX}", api_media_detail),
+    ("GET", rf"/thumb/{HEX}", serve_thumb),
+    ("GET", rf"/file/{HEX}", serve_file),
+    ("GET", rf"/preview/{HEX}", serve_preview),
+    ("GET", rf"/frame/{HEX}", serve_frame),
+    ("GET", r"/api/people", api_people),
+    ("GET", r"/api/people/(\d+)", api_person),
+    ("GET", r"/face/(\d+)", serve_face),
+    ("GET", r"/api/places", api_places),
+    ("GET", r"/api/ask", api_ask_state),
+    ("POST", r"/api/ask", api_ask),        # only reads the library, like the rest
 ]

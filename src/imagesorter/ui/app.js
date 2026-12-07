@@ -804,6 +804,7 @@ async function renderSettings() {
   view.append(renderAudioSettings(st));
   view.append(renderUnderstandSettings(st));
   view.append(renderClaudeSettings());
+  view.append(renderPhoneSettings());
   view.append(h("div", { class: "card" }, h("h2", {}, "Helper programs"),
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "ExifTool"),
       h("span", {}, "Reads dates, places and cameras from your files."),
@@ -1016,6 +1017,7 @@ function onState(st) {
   $("#sources").hidden = !st.library.roots;
   renderIndexCard(st);
   renderBanner(st);
+  if (typeof askAvailable === "function") askAvailable();
   const smart = !!st.search?.ready;
   $("#q").placeholder = smart
     ? "Describe what you’re looking for: dog in the snow, receipt, sunset at the beach…"

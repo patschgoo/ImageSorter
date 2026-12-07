@@ -31,6 +31,7 @@ ONNX Runtime (onnxruntime-directml)              MIT License, Copyright Microsof
 DirectML (DirectML.dll)                          Microsoft license that permits redistribution with applications
 tokenizers (Hugging Face)                        Apache-2.0
 pywinrt (winrt-runtime, winrt-Windows.*)         MIT License
+segno (QR codes for pairing a phone)             BSD-3-Clause, Copyright Lars Heuer
 
 Smart search model (not included; downloaded on first use from huggingface.co)
   SigLIP 2 by Google, Apache-2.0. https://huggingface.co/google/siglip2-base-patch16-256
