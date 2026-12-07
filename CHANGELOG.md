@@ -4,7 +4,9 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.10.0
+
+A globe of your photos with pins for places you want to go, and the calendar in fullscreen.
 
 - **Calendar in fullscreen:** the new button at the top right of the calendar (or F while it is
   open) puts the month on the whole screen, with up to 12 pictures on each day: **Pictures per day**
