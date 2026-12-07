@@ -105,7 +105,7 @@ async function renderCalendar() {
     $("#date-pick").append(pop);
   }
   const tabs = h("div", { class: "segmented cal-tabs", role: "tablist" },
-    [["days", "Days"], ["year", "Year"], ["years", "All years"]].map(([key, label]) =>
+    [["days", "Month"], ["year", "Year"], ["years", "All years"]].map(([key, label]) =>
       h("button", { type: "button", role: "tab", "aria-selected": String(CAL.tab === key), "aria-pressed": String(CAL.tab === key), onclick: () => { CAL.tab = key; renderCalendar(); } }, label)));
   const body = h("div", { class: "cal-body" }, h("p", { class: "sub" }, "Loading…"));
   const today = new Date();

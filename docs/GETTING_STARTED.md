@@ -57,7 +57,7 @@ pictures.
 
 **Dates.** The date button at the top (**All dates**) opens a calendar with three views:
 
-- **Days:** one month, each day with a picture from it and how many there are. Click a day to see
+- **Month:** the whole month, each day with a picture from it and how many there are. Click a day to see
   it; click a second day for everything in between; click the month's name for the whole month.
 - **Year:** the whole year as twelve small months, darker to brighter by how many pictures each
   day has, so trips and holidays stand out. Drag across days for a range; click a month's name
