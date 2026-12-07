@@ -284,7 +284,7 @@ Under it, **milestone 1 (skeleton)**:
 - **Videos**: a trimmed copy is stacked with the full video; the same video re-encoded (sent on,
   made smaller) is in **Look the same**. Both need smart search
 
-**Coming next** (not released yet):
+**Phone upload, languages and Travel** (0.9.0):
 
 - **Upload from any phone** on the phone page (see above)
 - **Français, Español, Italiano and Nederlands** besides English and Deutsch (Settings →

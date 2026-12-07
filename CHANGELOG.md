@@ -4,7 +4,9 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.9.0
+
+Upload from any phone, four more languages, a Travel page and originals next to their edits.
 
 - **Upload from your phone:** iPhones and Android phones can send photos and videos to the PC from
   the phone page (the upload button at the top). They arrive in full quality, as they are (HEIC,
