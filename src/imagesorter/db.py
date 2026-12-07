@@ -233,6 +233,15 @@ CREATE TABLE IF NOT EXISTS phone_devices (
     last_seen   REAL
 );
 
+-- Browsers logged in to ImageSorter on a NAS (server mode, see nas.py).
+CREATE TABLE IF NOT EXISTS web_logins (
+    login_id    INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,           -- "Firefox on Windows"
+    key_hash    TEXT NOT NULL UNIQUE,    -- sha256 of the cookie
+    created_at  REAL NOT NULL,
+    last_seen   REAL
+);
+
 -- Dates worked out from the files taken just before and after (see dates.py).
 CREATE TABLE IF NOT EXISTS date_guess (
     content_id  TEXT PRIMARY KEY,

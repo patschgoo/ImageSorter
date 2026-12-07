@@ -192,6 +192,13 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .dialog { width: min(460px, calc(100vw - 40px)); padding: 22px; border-radius: 16px; background: var(--raised); border: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
 .dialog h2 { margin: 0; font-size: 17px; }
 .dialog p { margin: 0; color: var(--muted); }
+.dialog.wide { width: min(620px, calc(100vw - 40px)); }
+.folder-browser { display: flex; flex-direction: column; max-height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+.folder-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; }
+.folder-row:hover, .folder-row:focus-visible { background: #20242C; }
+.folder-row svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.folder-row.up { color: var(--muted); }
+.folder-browser > p { padding: 12px; }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 70; padding: 10px 16px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); max-width: min(640px, calc(100vw - 40px)); }

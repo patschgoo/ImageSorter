@@ -9,6 +9,8 @@ Your files are never changed, moved or uploaded. Everything stays on your PC, un
 Claude search your library (off until you turn it on; see *Ask Claude* below). With the phone
 page (also off until you turn it on), your own phone can search the library through Tailscale.
 
+To run ImageSorter on a NAS instead, and use it from any browser at home, see [NAS.md](NAS.md).
+
 ## 1. Get the app
 
 1. Open the [releases page](https://github.com/patschgoo/ImageSorter/releases/latest) and click

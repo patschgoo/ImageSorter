@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>ImageSorter – log in</title>
+<link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css">
+<style>
+  body { display: grid; place-items: center; min-height: 100vh; padding: 24px; box-sizing: border-box; }
+  .login { width: min(400px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 28px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+  .login h1 { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 10px; color: var(--text-strong); }
+  .login p { margin: 0; color: var(--muted); }
+  .login label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; color: var(--text); }
+  .login input { height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text-strong); font: inherit; font-weight: 400; }
+  .login input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .login .btn { height: 44px; justify-content: center; }
+  .login .warn { color: var(--bad); min-height: 1.4em; }
+</style>
+</head>
+<body>
+<form class="login" id="form" autocomplete="on">
+  <h1><img src="/ui/icon.svg" alt="" width="30" height="30"> ImageSorter</h1>
+  <p id="intro">Log in to see your photos and videos.</p>
+  <label id="code-row" hidden>Set-up code
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EF12-3456">
+  </label>
+  <label>Password
+    <input id="password" type="password" autocomplete="current-password" required>
+  </label>
+  <label id="again-row" hidden>The password again
+    <input id="again" type="password" autocomplete="new-password">
+  </label>
+  <button type="submit" class="btn primary" id="go">Log in</button>
+  <p class="warn" id="error" role="alert"></p>
+</form>
+<script src="/ui/login.js"></script>
+</body>
+</html>

@@ -27,9 +27,9 @@ import webbrowser
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
-from imagesorter import __version__, ask, claude, dates, library, people, phone, places, tailscale, tools, updates
+from imagesorter import __version__, ask, claude, dates, library, nas, people, phone, places, tailscale, tools, updates
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime as ai_runtime
@@ -70,8 +70,9 @@ class ApiError(Exception):
 
 class AppServer:
     def __init__(self, data_dir: Path, resolver_factory=default_resolver, host: str = "127.0.0.1", port: int = 0,
-                 phone_host: str | None = None):
+                 phone_host: str | None = None, server: nas.ServerMode | None = None):
         self.data_dir = Path(data_dir)
+        self.server = server            # on a NAS: any address, a password, folders under server.folders
         self.db_path = self.data_dir / "index.sqlite"
         connect(self.db_path).close()  # create / upgrade once
         self.resolver_factory = resolver_factory
@@ -172,7 +173,7 @@ class AppServer:
     def phone_refresh(self, max_age: float = 20) -> None:
         """Start, move or stop the phone listener to match the setting and the Tailscale address."""
         with self.db() as conn:
-            on, port = phone.enabled(conn), phone.port(conn)
+            on, port = phone.enabled(conn) and not self.server, phone.port(conn)  # on a NAS the phone page is /m
         with self._phone_lock:
             if self._closing.is_set():
                 return
@@ -349,16 +350,20 @@ class _Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         self.query = {k: v[-1] for k, v in parse_qs(url.query).items()}
         try:
-            host = (self.headers.get("Host") or "").lower()
-            if host not in (f"127.0.0.1:{self.app.port}", f"localhost:{self.app.port}"):
-                raise ApiError(403, "forbidden host")
             path = url.path
-            if path == "/" or path.startswith("/ui/"):
-                return self._static(path, method)
-            token = self.headers.get("X-Token") or self.query.get("t")
-            if not token or not secrets.compare_digest(token, self.app.token):
-                raise ApiError(403, "missing or wrong token")
-            for m, pattern, fn in ROUTES:
+            if self.app.server is not None:
+                if not self._server_gate(method, path):
+                    return
+            else:
+                host = (self.headers.get("Host") or "").lower()
+                if host not in (f"127.0.0.1:{self.app.port}", f"localhost:{self.app.port}"):
+                    raise ApiError(403, "forbidden host")
+                if path == "/" or path.startswith("/ui/"):
+                    return self._static(path, method)
+                token = self.headers.get("X-Token") or self.query.get("t")
+                if not token or not secrets.compare_digest(token, self.app.token):
+                    raise ApiError(403, "missing or wrong token")
+            for m, pattern, fn in ROUTES + (PHONE_ROUTES if self.app.server else []):
                 if m == method or (m == "GET" and method == "HEAD"):
                     match = re.fullmatch(pattern, path)
                     if match:
@@ -371,6 +376,38 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             log.exception("request failed: %s %s", method, self.path)
             self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+
+    login: dict | None = None
+
+    def _server_gate(self, method: str, path: str) -> bool:
+        """Server mode (a NAS): pages and the login are open; everything else needs a logged-in browser.
+        Returns False when the request was answered here."""
+        if path.startswith("/ui/") and path != "/ui/index.html":
+            self._static(path, method)
+            return False
+        if path == "/login":
+            self._static("/ui/login.html", method)
+            return False
+        if path == "/api/server" and method == "GET":
+            server_info(self)
+            return False
+        if path == "/api/login" and method == "POST":
+            server_login(self)
+            return False
+        with self.app.db() as conn:
+            self.login = nas.login_for(conn, nas.cookie_key(self.headers.get("Cookie")))
+        if path in ("/", "/m", "/m/"):
+            if self.login is None:
+                self.send_response(303)
+                self.send_header("Location", "/login" + ("?next=/m" if path != "/" else ""))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                self._static("/ui/m.html" if path != "/" else "/", method)
+            return False
+        if self.login is None:
+            raise ApiError(401, "Please log in.")
+        return True
 
     def body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
@@ -416,8 +453,8 @@ class _Handler(BaseHTTPRequestHandler):
             ctype += "; charset=utf-8"
         self._bytes(target.read_bytes(), ctype)
 
-    def _file(self, path: str, ctype: str, cache: str = "private, max-age=3600") -> None:
-        """Send a file, honouring Range requests so videos can seek."""
+    def _file(self, path: str, ctype: str, cache: str = "private, max-age=3600", download: str | None = None) -> None:
+        """Send a file, honouring Range requests so videos can seek. download: save it under this name."""
         try:
             f = open(long_path(path), "rb")
         except OSError as e:
@@ -446,6 +483,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(length))
             self.send_header("Cache-Control", cache)
+            if download:
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(download))
             if status == 206:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.end_headers()
@@ -528,6 +567,8 @@ def api_state(h: _Handler) -> None:
             "windows": IS_WINDOWS,
         },
         "library": {"media": lib["n"] or 0, "photos": lib["photos"] or 0, "videos": lib["videos"] or 0, "roots": roots},
+        "server": {"folders": [str(f) for f in app.server.folders], "login": h.login,
+                   "password_from_env": bool(app.server.password)} if app.server else None,
     })
 
 
@@ -583,6 +624,9 @@ def api_add_root(h: _Handler) -> None:
         raise ApiError(400, "No folder given.")
     if not os.path.isdir(long_path(path)):
         raise ApiError(400, f"This folder does not exist: {path}")
+    if h.app.server is not None and not h.app.server.allowed(path):
+        raise ApiError(403, "Only folders shared with ImageSorter can be added: "
+                       + ", ".join(str(f) for f in h.app.server.folders))
     with h.app.db() as conn:
         root_id, created = add_root(conn, h.app.resolver_factory(), path)
     h.app.indexer.start()
@@ -739,8 +783,12 @@ def api_media_action(h: _Handler, hexid: str, action: str) -> None:
         if m["gps_lat"] is None:
             raise ApiError(400, "No location for this file.")
         lat, lon = m["gps_lat"], m["gps_lon"]
-        webbrowser.open(f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=15/{lat}/{lon}")
-        return h._json({"ok": True})
+        url = f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=15/{lat}/{lon}"
+        if h.app.server is None:
+            webbrowser.open(url)
+        return h._json({"ok": True, "url": url})       # on a NAS the browser opens it
+    if h.app.server is not None:
+        raise ApiError(400, "Files on the NAS cannot be opened from here: download them instead.")
     if primary is None:
         raise ApiError(409, "The drive with this file is not connected.")
     if action == "open":
@@ -767,7 +815,7 @@ def serve_file(h: _Handler, hexid: str) -> None:
         raise ApiError(409, "drive not connected")
     ext = os.path.splitext(primary)[1].lower()
     ctype = VIDEO_MIME.get(ext) or m["mime"] or mimetypes.guess_type(primary)[0] or "application/octet-stream"
-    h._file(primary, ctype)
+    h._file(primary, ctype, download=os.path.basename(primary) if h.query.get("download") else None)
 
 
 def serve_preview(h: _Handler, hexid: str) -> None:
@@ -1391,11 +1439,113 @@ def phone_me(h: _Handler) -> None:
             f"SELECT COUNT(*) FROM media m WHERE {library.PRESENT} AND m.gps_lat IS NOT NULL").fetchone()[0]
         smart = h.app.search.ready(conn)
         _, can_ask = ask.spec_and_ready(h.app, conn)
-    h._json({"device": h.device, "version": __version__, "total": total, "people": named, "with_gps": with_gps,
+    h._json({"device": getattr(h, "device", None) or h.login, "version": __version__, "total": total, "people": named, "with_gps": with_gps,
              "smart": smart, "ask": can_ask})
 
 
+# -- server mode (a NAS) ---------------------------------------------------------------
+def server_info(h: _Handler) -> None:
+    with h.app.db() as conn:
+        h._json({"setup": h.app.server.needs_setup(conn), "version": __version__})
+
+
+def server_login(h: _Handler) -> None:
+    mode: nas.ServerMode = h.app.server
+    who = h.client_address[0]
+    if mode.too_many_fails(who):
+        raise ApiError(429, "Too many wrong tries. Wait 10 minutes and try again.")
+    b = h.body()
+    password = str(b.get("password") or "")
+    with h.app.db() as conn:
+        if mode.needs_setup(conn):
+            if not secrets.compare_digest(str(b.get("code") or "").strip().upper(), mode.setup_code):
+                mode.failed(who)
+                time.sleep(1)
+                raise ApiError(403, "That is not the set-up code from the server's log.")
+            try:
+                mode.set_password(conn, password)
+            except ValueError as e:
+                raise ApiError(400, str(e)) from e
+        elif not mode.check_password(conn, password):
+            mode.failed(who)
+            time.sleep(1)
+            raise ApiError(403, "Wrong password.")
+        key = nas.new_login(conn, nas.browser_name(h.headers.get("User-Agent") or ""))
+    raw = json.dumps({"ok": True}).encode()
+    h.send_response(200)
+    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Set-Cookie", nas.set_cookie(key, secure=(h.headers.get("X-Forwarded-Proto") == "https")))
+    h.send_header("Content-Length", str(len(raw)))
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+    h.wfile.write(raw)
+
+
+def _need_server(h: _Handler) -> nas.ServerMode:
+    if h.app.server is None:
+        raise ApiError(404, "not found")
+    return h.app.server
+
+
+def api_logout(h: _Handler) -> None:
+    _need_server(h)
+    if h.login:
+        with h.app.db() as conn:
+            nas.remove_login(conn, h.login["id"])
+    raw = b'{"ok": true}'
+    h.send_response(200)
+    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Set-Cookie", nas.clear_cookie())
+    h.send_header("Content-Length", str(len(raw)))
+    h.end_headers()
+    h.wfile.write(raw)
+
+
+def api_logins(h: _Handler) -> None:
+    _need_server(h)
+    with h.app.db() as conn:
+        h._json({"logins": nas.logins(conn), "me": h.login["id"] if h.login else None})
+
+
+def api_remove_login(h: _Handler, login_id: str) -> None:
+    _need_server(h)
+    with h.app.db() as conn:
+        if not nas.remove_login(conn, int(login_id)):
+            raise ApiError(404, "No such login.")
+    h._json({"ok": True})
+
+
+def api_server_password(h: _Handler) -> None:
+    mode = _need_server(h)
+    b = h.body()
+    with h.app.db() as conn:
+        if not mode.check_password(conn, str(b.get("old") or "")):
+            time.sleep(1)
+            raise ApiError(403, "The current password is wrong.")
+        try:
+            mode.set_password(conn, str(b.get("new") or ""))
+        except ValueError as e:
+            raise ApiError(400, str(e)) from e
+        if b.get("logout_others"):
+            with transaction(conn):
+                conn.execute("DELETE FROM web_logins WHERE login_id<>?", (h.login["id"] if h.login else -1,))
+    h._json({"ok": True})
+
+
+def api_browse(h: _Handler) -> None:
+    mode = _need_server(h)
+    try:
+        h._json(mode.browse(h.query.get("path")))
+    except PermissionError as e:
+        raise ApiError(403, str(e)) from e
+
+
 ROUTES = [
+    ("GET", r"/api/server/logins", api_logins),
+    ("DELETE", r"/api/server/logins/(\d+)", api_remove_login),
+    ("POST", r"/api/server/logout", api_logout),
+    ("POST", r"/api/server/password", api_server_password),
+    ("GET", r"/api/server/browse", api_browse),
     ("GET", r"/api/state", api_state),
     ("GET", r"/api/roots", api_roots),
     ("POST", r"/api/roots", api_add_root),

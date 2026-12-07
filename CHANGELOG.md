@@ -20,6 +20,17 @@ Milestone 7: your library on your phone. And asking questions without the intern
   checked every 2 minutes, and new photos appear by themselves. Settings → Phone explains how to
   set up Tailscale and Syncthing
 
+**On a NAS** (new: [docs/NAS.md](docs/NAS.md))
+
+- ImageSorter can run on a NAS in Docker (`docker-compose.yml`), with the index, previews and AI
+  on the NAS, and be used from any browser at home; the phone page is `/m` of the same address
+- Protected by a password, chosen in the browser the first time with a set-up code from the
+  container's log (or set in `docker-compose.yml`). Each browser stays logged in; Settings → This
+  NAS lists them, logs one out and changes the password
+- Folders are added by clicking through the photo folders mounted into the container (read-only);
+  nothing else can be added. Files are downloaded instead of opened
+- For NAS models with Intel or AMD processors and 64-bit ARM ones
+
 **Ask on this PC**
 
 - An **Ask** button in the search box, once the description model is downloaded: type a question

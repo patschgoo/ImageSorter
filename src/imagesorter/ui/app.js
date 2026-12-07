@@ -66,6 +66,7 @@ async function api(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !TOKEN) { location.replace("/login"); throw new Error("Please log in."); }   // on a NAS
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
@@ -156,7 +157,7 @@ function toast(msg, ms = 3500) {
 function dialog({ title, message, okLabel = "OK", cancelLabel = "Cancel", danger = false, input = null }) {
   return new Promise((resolve) => {
     const back = $("#dialog");
-    const field = input ? h("input", { type: "text", placeholder: input.placeholder || "", value: input.value || "", "aria-label": title, class: "mono" }) : null;
+    const field = input ? h("input", { type: input.type || "text", placeholder: input.placeholder || "", value: input.value || "", "aria-label": title, class: "mono" }) : null;
     const done = (value) => { back.hidden = true; back.innerHTML = ""; document.removeEventListener("keydown", onKey, true); resolve(value); };
     const ok = () => done(input ? field.value.trim() || null : true);
     const onKey = (e) => {
@@ -577,7 +578,7 @@ function renderStage(stage, it, d) {
       stage.append(h("div", { class: "note" },
         d.thumb ? h("img", { src: thumbUrl(it.id), alt: "" }) : icon("video"),
         h("p", {}, "This video format can’t play inside ImageSorter."),
-        h("button", { type: "button", class: "btn primary", onclick: () => mediaAction(it.id, "open") }, icon("open"), "Open in your video player")));
+        h("button", { type: "button", class: "btn primary", onclick: () => mediaAction(it.id, "open") }, icon("open"), isServer() ? "Download it" : "Open in your video player")));
       addNavButtons(stage, S.viewer);
     });
     stage.append(v);
@@ -588,7 +589,7 @@ function renderStage(stage, it, d) {
       stage.append(h("div", { class: "note" },
         d.thumb ? h("img", { src: thumbUrl(it.id), alt: "" }) : icon("photo"),
         h("p", {}, "This photo can’t be shown here."),
-        h("button", { type: "button", class: "btn primary", onclick: () => mediaAction(it.id, "open") }, icon("open"), "Open with Windows")));
+        h("button", { type: "button", class: "btn primary", onclick: () => mediaAction(it.id, "open") }, icon("open"), isServer() ? "Download it" : "Open with Windows")));
       addNavButtons(stage, S.viewer);
     });
     stage.append(img);
@@ -669,13 +670,26 @@ function renderPanel(panel, it, d) {
       d.files.map((f) => h("div", { class: "file" },
         h("span", { class: "mono" }, f.path),
         h("span", { class: "sub" }, f.status === "missing" ? "Deleted or moved" : f.online ? f.drive : `${f.drive} · not connected`)))),
+    online && isServer() ? h("div", { class: "row", style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" },
+      h("button", { type: "button", class: "btn", onclick: () => download(it.id) }, icon("open"), "Download")) :
     online ? h("div", { class: "row", style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" },
       h("button", { type: "button", class: "btn", onclick: () => mediaAction(it.id, "open") }, icon("open"), "Open"),
       h("button", { type: "button", class: "btn", onclick: () => mediaAction(it.id, "reveal") }, icon("folder"), isWin ? "Show in Explorer" : "Show in folder")) : null));
 }
 
 async function mediaAction(id, action) {
-  try { await api("POST", `/media/${id}/${action}`); } catch (e) { toast(e.message); }
+  if (isServer() && action !== "map") { download(id); return; }   // on a NAS: to this computer
+  try {
+    const r = await api("POST", `/media/${id}/${action}`);
+    if (isServer() && r.url) window.open(r.url, "_blank", "noopener");
+  } catch (e) { toast(e.message); }
+}
+
+function download(id) {
+  const a = h("a", { href: withToken(`/file/${id}?download=1`), download: "" });
+  document.body.append(a);
+  a.click();
+  a.remove();
 }
 
 function closeViewer() {
@@ -708,6 +722,8 @@ async function addFolder() {
   let path = null;
   if (hasNative()) {
     path = await window.pywebview.api.pick_folder();
+  } else if (isServer()) {
+    path = await pickServerFolder();
   } else {
     path = await dialog({ title: "Add a folder", message: "Type or paste the folder path, for example D:\\Photos.", okLabel: "Add", input: { placeholder: "D:\\Photos" } });
   }
@@ -811,8 +827,12 @@ async function renderSettings() {
   view.append(renderPeopleSettings(st));
   view.append(renderAudioSettings(st));
   view.append(renderUnderstandSettings(st));
-  view.append(renderClaudeSettings());
-  view.append(renderPhoneSettings());
+  if (st.server) {
+    view.append(renderServerCard(st));      // on a NAS: the phone page is /m, and Claude Desktop runs on a PC
+  } else {
+    view.append(renderClaudeSettings());
+    view.append(renderPhoneSettings());
+  }
   view.append(h("div", { class: "card" }, h("h2", {}, "Helper programs"),
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "ExifTool"),
       h("span", {}, "Reads dates, places and cameras from your files."),

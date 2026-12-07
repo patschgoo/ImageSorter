@@ -26,7 +26,9 @@ function h(tag, attrs = {}, ...kids) {
   for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
   return el;
 }
-function withKey(path) { return `${path}${path.includes("?") ? "&" : "?"}t=${encodeURIComponent(state.key)}`; }
+// On a NAS this page is /m of ImageSorter itself and the browser's login (a cookie) stands in for pairing.
+const ON_NAS = location.pathname.replace(/\/$/, "") === "/m";
+function withKey(path) { return state.key ? `${path}${path.includes("?") ? "&" : "?"}t=${encodeURIComponent(state.key)}` : path; }
 
 async function api(path, opts = {}) {
   const r = await fetch(path, {
@@ -36,6 +38,7 @@ async function api(path, opts = {}) {
     cache: "no-store",
   });
   const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && ON_NAS) { location.replace("/login?next=/m"); throw new Error("Please log in."); }
   if (r.status === 401 && !opts.pairing) { forget(); throw new Error(data.error || "Not paired"); }
   if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
   return data;
@@ -502,6 +505,7 @@ function pairFromLink() {
   return !!m;
 }
 addEventListener("hashchange", pairFromLink);     // a QR code scanned while the page was open
-if (!pairFromLink()) {
+if (ON_NAS) start();
+else if (!pairFromLink()) {
   if (state.key) start(); else showPair();
 }

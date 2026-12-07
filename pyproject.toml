@@ -29,6 +29,7 @@ dependencies = [
 [project.scripts]
 imagesorter = "imagesorter.cli:main"
 imagesorter-mcp = "imagesorter.mcp:main"
+imagesorter-server = "imagesorter.nas:main"
 
 [project.gui-scripts]
 imagesorter-app = "imagesorter.app:main"

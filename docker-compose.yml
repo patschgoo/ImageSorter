@@ -1,0 +1,19 @@
+# ImageSorter on a NAS. Change the two paths on the left, then: docker compose up -d
+# Open http://<your NAS>:8642/ and choose a password with the set-up code from the log
+# (docker compose logs imagesorter). More in docs/NAS.md.
+services:
+  imagesorter:
+    build: .
+    image: imagesorter:latest
+    container_name: imagesorter
+    restart: unless-stopped
+    ports:
+      - "8642:8642"
+    volumes:
+      - ./imagesorter-data:/data           # the index, previews and AI models (keep it on a fast disk)
+      - /volume1/photo:/photos/photo:ro     # your photos and videos, read-only; add more lines for more shares
+    environment:
+      TZ: Europe/Berlin                     # dates of videos are in UTC; this is used to show local times
+      # IMAGESORTER_PASSWORD: "…"           # optional: set the password here instead of in the browser
+    security_opt:
+      - no-new-privileges:true

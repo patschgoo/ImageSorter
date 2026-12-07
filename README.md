@@ -3,12 +3,13 @@
 A semantic photo and video indexer for personal libraries on Windows: describe a moment in plain
 words and jump to the exact second. All analysis runs locally (first target: an RTX 3060 Ti with
 8 GB; other GPUs and CPU-only PCs get smaller models). Originals stay on local and USB drives. An
-Android phone backs up (Syncthing) and searches (over Tailscale). A NAS can be added later.
+Android phone backs up (Syncthing) and searches (over Tailscale). It can also run on a NAS, in
+Docker, and be used from any browser: [docs/NAS.md](docs/NAS.md).
 
 It is meant to work for anyone's library, including the photos and videos that arrive through
 WhatsApp, Telegram and other messaging apps, which have no EXIF dates.
 
-- Try it: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)
+- Try it: [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md); on a NAS: [docs/NAS.md](docs/NAS.md)
 - Research, component choices and build plan: [docs/RESEARCH.md](docs/RESEARCH.md)
 - Feature map (what is built, what comes next): https://claude.ai/artifact/W6PYxkQqXWZkRTiV7pyeJo
 - Clickable mockups (private design canvas): https://claude.ai/artifact/Q8M95T2gH6GMjm1GJGBoXa
