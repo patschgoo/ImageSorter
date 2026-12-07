@@ -65,20 +65,20 @@ async function renderScope() {
   const name = h("input", { class: "name", value: p.name || "", placeholder: "Add a name", "aria-label": "Name", maxlength: 80 });
   const save = async () => {
     if (name.value.trim() === (p.name || "")) return;
-    try { p = await api("POST", `/people/${p.id}`, { name: name.value }); toast(p.name ? `Saved: ${p.name}` : "Name removed."); } catch (e) { toast(e.message); }
+    try { p = await api("POST", `/people/${p.id}`, { name: name.value }); toast(p.name ? `Saved: ${nm(p.name)}` : "Name removed."); } catch (e) { toast(e.message); }
   };
   name.addEventListener("change", save);
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
   const others = everyone.filter((o) => o.id !== p.id);
   const merge = h("select", { "aria-label": "Same person as" },
     h("option", { value: "" }, "Same person as…"),
-    others.map((o) => h("option", { value: o.id }, `${o.name || "Unnamed person"} (${plural(o.items, "photo")})`)));
+    others.map((o) => h("option", { value: o.id }, `${nm(o.name) || "Unnamed person"} (${plural(o.items, "photo")})`)));
   merge.addEventListener("change", async () => {
     const other = others.find((o) => String(o.id) === merge.value);
     if (!other) return;
     const ok = await dialog({
-      title: `Merge into ${other.name || "this person"}?`,
-      message: `All ${plural(p.items, "photo")} of ${p.name || "this person"} are added to ${other.name || "the other person"}. You can still remove single photos later.`,
+      title: `Merge into ${nm(other.name) || "this person"}?`,
+      message: `All ${plural(p.items, "photo")} of ${nm(p.name) || "this person"} are added to ${nm(other.name) || "the other person"}. You can still remove single photos later.`,
       okLabel: "Merge",
     });
     merge.value = "";
@@ -138,7 +138,7 @@ function peopleOffer(ps) {
 function personCard(p) {
   return h("button", { type: "button", class: "person", onclick: () => openPerson(p) },
     p.cover ? h("img", { class: "face", src: faceUrl(p.cover), alt: "", loading: "lazy" }) : h("span", { class: "face" }),
-    h("strong", { class: p.name ? "" : "unnamed" }, p.name || "Add a name"),
+    h("strong", { class: p.name ? "" : "unnamed" }, nm(p.name) || "Add a name"),
     h("span", {}, plural(p.items, "photo")));
 }
 
@@ -185,15 +185,15 @@ const shortWhen = (iso) => {
 function placeHow(p) {
   const x = p.detail || {};
   if (p.manual) return "Set by you.";
-  if (p.how === "log") return `From your GPS log “${x.name || "GPS log"}”: you were here ${Math.round(p.gap_min) ? `${Math.round(p.gap_min)} min from when it was taken` : "when it was taken"}.`;
-  if (p.how === "nearby") return `Probably: a photo with a place was taken ${Math.round(p.gap_min)} min from this one${x.from && x.from.name ? ` (${x.from.name})` : ""}.`;
+  if (p.how === "log") return `From your GPS log “${nm(x.name) || "GPS log"}”: you were here ${Math.round(p.gap_min) ? `${Math.round(p.gap_min)} min from when it was taken` : "when it was taken"}.`;
+  if (p.how === "nearby") return `Probably: a photo with a place was taken ${Math.round(p.gap_min)} min from this one${x.from && x.from.name ? ` (${nm(x.from.name)})` : ""}.`;
   if (p.how === "stay" || (p.how === "folder" && x.before)) {
     const b = x.before, a = x.after;
-    const stay = `the photos with a place before it (${b.name || "a photo"}, ${shortWhen(b.when)}, ${b.place}) and after it (${a.name || "a photo"}, ${shortWhen(a.when)}, ${a.place})`;
-    return p.how === "folder" ? `Probably: ${stay}, and the folder “${x.folder}”.` : `Probably: ${stay}.`;
+    const stay = `the photos with a place before it (${nm(b.name) || "a photo"}, ${shortWhen(b.when)}, ${nm(b.place)}) and after it (${nm(a.name) || "a photo"}, ${shortWhen(a.when)}, ${nm(a.place)})`;
+    return p.how === "folder" ? `Probably: ${stay}, and the folder “${nm(x.folder)}”.` : `Probably: ${stay}.`;
   }
-  if (p.how === "folder") return `Probably: from the folder's name, “${x.folder}”.`;
-  if (p.how === "mates") return `Probably: ${x.n} photos with a place in its folder “${x.folder}” were taken there.`;
+  if (p.how === "folder") return `Probably: from the folder's name, “${nm(x.folder)}”.`;
+  if (p.how === "mates") return `Probably: ${x.n} photos with a place in its folder “${nm(x.folder)}” were taken there.`;
   return null;
 }
 
@@ -205,15 +205,15 @@ function placeText(d, it, panel) {
       : MESSAGING.has(d.source) ? `None saved. ${sourceLabel(d.source)} removes the location from photos.` : "None saved in the file";
     return h("span", {}, none, " · ", setLink);
   }
-  const sub = [p.region, p.country].filter(Boolean).join(", ");
+  const sub = [p.region, p.country].filter(Boolean).map(nm).join(", ");
   let main;
-  if (p.city) main = h("button", { type: "button", class: "link", onclick: () => openPlace("place", p.id, p.city, sub) }, [p.city, p.country].filter(Boolean).join(", "));
-  else if (p.area) main = h("button", { type: "button", class: "link", onclick: () => openPlace("island", p.area, p.area, p.country) }, `${p.area}, ${p.country}`);
-  else main = h("button", { type: "button", class: "link", onclick: () => openPlace("country", p.cc, p.country) }, p.region ? `Somewhere in ${p.region}, ${p.country}` : `Somewhere in ${p.country}`);
+  if (p.city) main = h("button", { type: "button", class: "link", onclick: () => openPlace("place", p.id, nm(p.city), sub) }, [p.city, p.country].filter(Boolean).map(nm).join(", "));
+  else if (p.area) main = h("button", { type: "button", class: "link", onclick: () => openPlace("island", p.area, nm(p.area), nm(p.country)) }, `${nm(p.area)}, ${nm(p.country)}`);
+  else main = h("button", { type: "button", class: "link", onclick: () => openPlace("country", p.cc, nm(p.country)) }, p.region ? `Somewhere in ${nm(p.region)}, ${nm(p.country)}` : `Somewhere in ${nm(p.country)}`);
   const how = p.how === "gps" ? null : placeHow(p);
   return h("span", {},
     main,
-    p.city && p.area ? ` · ${p.area}` : p.city && p.region && p.region !== p.city ? ` · ${p.region}` : "",
+    p.city && p.area ? ` · ${nm(p.area)}` : p.city && p.region && p.region !== p.city ? ` · ${nm(p.region)}` : "",
     // Only the file's own GPS goes to the online map; a borrowed place is a guess.
     d.gps && p.how === "gps" ? [" · ", h("button", { type: "button", class: "link", onclick: () => mediaAction(it.id, "map") }, "Show on map")] : "",
     " · ", setLink,
@@ -262,7 +262,7 @@ async function setPlace(d, it, panel) {
     results.innerHTML = "";
     for (const p of r.places) {
       const btn = h("button", { type: "button", class: "folder-row", role: "option", onclick: () => pick(p, btn), ondblclick: () => done(p) },
-        icon("pin"), h("span", {}, p.name, h("span", { class: "sub" }, p.sub)));
+        icon("pin"), h("span", {}, nm(p.name), h("span", { class: "sub" }, nm(p.sub))));
       results.append(btn);
     }
     if (!r.places.length) results.append(h("p", { class: "sub" }, "No place of that name."));
@@ -294,17 +294,17 @@ function peopleInPanel(d, it, panel) {
     } catch { /* closed */ }
   };
   const chip = (f) => {
-    const name = f.name || (f.person ? "Unnamed person" : "Who is this?");
+    const name = nm(f.name) || (f.person ? "Unnamed person" : "Who is this?");
     const main = h("button", { type: "button", class: `who ${f.name ? "" : "unnamed"}`, title: f.person ? "Show all photos of this person" : "Name this person",
       onclick: async () => {
         if (f.person) { openPerson({ id: f.person, name: f.name }); return; }
         const typed = await dialog({ title: "Who is this?", message: "Type a name. A name you used before puts this face with that person.", okLabel: "Save", input: { placeholder: "Name", value: "" } });
         if (!typed || typeof typed !== "string" || !typed.trim()) return;
-        try { await api("POST", `/faces/${f.face}`, { name: typed }); toast(`Saved: ${typed.trim()}`); refresh(); } catch (e) { toast(e.message); }
+        try { await api("POST", `/faces/${f.face}`, { name: typed }); toast(`Saved: ${nm(typed.trim())}`); refresh(); } catch (e) { toast(e.message); }
       } }, name);
     const x = f.person ? h("button", { type: "button", class: "x", "aria-label": `Not ${name}`, title: `Not ${name}`,
       onclick: async () => {
-        const ok = await dialog({ title: `Not ${f.name || "this person"}?`, message: "This face is taken out of this person, and stays out when faces are grouped again.", okLabel: "Remove", danger: true });
+        const ok = await dialog({ title: `Not ${nm(f.name) || "this person"}?`, message: "This face is taken out of this person, and stays out when faces are grouped again.", okLabel: "Remove", danger: true });
         if (!ok) return;
         try { await api("POST", `/faces/${f.face}`, { not: true }); refresh(); } catch (e) { toast(e.message); }
       } }, icon("close")) : null;
@@ -436,19 +436,19 @@ function stopMap() {
 function placeRows(r) {
   const rows = [];
   for (const c of r.countries) {
-    rows.push(h("button", { type: "button", class: "country", onclick: () => openPlace("country", c.cc, c.name, plural(c.count, "photo")) },
-      c.name, h("span", { class: "n" }, fmtNum(c.count))));
+    rows.push(h("button", { type: "button", class: "country", onclick: () => openPlace("country", c.cc, nm(c.name), plural(c.count, "photo")) },
+      nm(c.name), h("span", { class: "n" }, fmtNum(c.count))));
     for (const a of c.areas.slice(0, 6)) {
-      rows.push(h("button", { type: "button", class: "town area", onclick: () => openPlace("island", a.name, a.name, c.name) },
-        a.name, h("span", { class: "n" }, fmtNum(a.count))));
+      rows.push(h("button", { type: "button", class: "town area", onclick: () => openPlace("island", a.name, nm(a.name), nm(c.name)) },
+        nm(a.name), h("span", { class: "n" }, fmtNum(a.count))));
     }
     for (const t of c.towns.slice(0, 12)) {
-      rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("place", t.id, t.name, [t.region, c.name].filter(Boolean).join(", ")) },
-        t.name, h("span", { class: "n" }, fmtNum(t.count))));
+      rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("place", t.id, nm(t.name), [t.region, c.name].filter(Boolean).map(nm).join(", ")) },
+        nm(t.name), h("span", { class: "n" }, fmtNum(t.count))));
     }
-    if (c.towns.length > 12) rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("country", c.cc, c.name) }, `${c.towns.length - 12} more places…`));
+    if (c.towns.length > 12) rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("country", c.cc, nm(c.name)) }, `${c.towns.length - 12} more places…`));
     if (c.vague) rows.push(h("div", { class: "town vague", title: "Worked out from the photos before and after them, or from a folder's name; the town is not known" },
-      `Somewhere in ${c.name}`, h("span", { class: "n" }, fmtNum(c.vague))));
+      `Somewhere in ${nm(c.name)}`, h("span", { class: "n" }, fmtNum(c.vague))));
   }
   return rows;
 }
@@ -557,10 +557,10 @@ function gpsLogsBox() {
         h("button", { type: "button", class: "btn", onclick: () => file.click() }, icon("map"), "Add a GPS log…")),
       file,
       logs.length ? h("div", { class: "gps-list", role: "list" }, logs.map((l) => h("div", { class: "row", role: "listitem" },
-        h("div", { class: "txt" }, h("strong", {}, l.name),
+        h("div", { class: "txt" }, h("strong", {}, nm(l.name)),
           h("span", { class: "sub" }, `${l.first.slice(0, 10)} to ${l.last.slice(0, 10)} · ${plural(l.points, "point")} · ${l.placed ? `${plural(l.placed, "photo")} placed from it` : "no photo placed from it yet"}`)),
         h("button", { type: "button", class: "btn small", onclick: async () => {
-          const ok = await dialog({ title: `Remove ${l.name}?`, message: "Its points are taken out of the index, and the places that came from them. The file itself stays where it is.", okLabel: "Remove" });
+          const ok = await dialog({ title: `Remove ${nm(l.name)}?`, message: "Its points are taken out of the index, and the places that came from them. The file itself stays where it is.", okLabel: "Remove" });
           if (!ok) return;
           try { fill((await api("DELETE", `/gps-logs/${l.id}`)).logs); toast("GPS log removed."); renderPlaces(true); } catch (e) { toast(e.message); }
         } }, "Remove")))) : null);
@@ -569,7 +569,7 @@ function gpsLogsBox() {
     const f = file.files[0];
     file.value = "";
     if (!f) return;
-    toast(`Reading ${f.name}…`, 60000);
+    toast(`Reading ${nm(f.name)}…`, 60000);
     try {
       const res = await fetch(`/api/gps-logs?name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "X-Token": TOKEN }, body: f });
       const r = await res.json().catch(() => ({}));
@@ -661,7 +661,7 @@ function clickMap(e) {
     const d = (t.lat - mid[0]) ** 2 + ((t.lon - mid[1]) * Math.cos(mid[0] * Math.PI / 180)) ** 2;
     if (d < bd) { bd = d; best = t; }
   }
-  openPlace("area", box, best ? `Around ${best.name}` : "This area", `${plural(c.count, "photo")} on the map${best ? " · " + best.country : ""}`);
+  openPlace("area", box, best ? `Around ${nm(best.name)}` : "This area", `${plural(c.count, "photo")} on the map${best ? " · " + nm(best.country) : ""}`);
 }
 
 function drawMap() {

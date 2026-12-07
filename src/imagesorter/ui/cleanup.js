@@ -61,14 +61,14 @@ function copyDrives(r) {
       onclick: () => { cleanupDrive = ""; renderCleanup(); } }, "All drives"),
     r.drives.map((d) => h("button", { type: "button", class: `chip ${String(d.volume_id) === cleanupDrive ? "on" : ""}`,
       "aria-pressed": String(String(d.volume_id) === cleanupDrive), onclick: () => { cleanupDrive = String(d.volume_id); renderCleanup(); } },
-      h("span", { class: `dot ${d.online ? "ok" : ""}` }), d.drive, h("span", { class: "n" }, fmtNum(d.count)))));
+      h("span", { class: `dot ${d.online ? "ok" : ""}` }), nm(d.drive), h("span", { class: "n" }, fmtNum(d.count)))));
   box.append(chips);
   const d = r.drives.find((x) => String(x.volume_id) === cleanupDrive);
   if (d && !d.online) {
-    box.append(h("p", { class: "sub" }, `${d.drive} is not connected. Connect it to put its copies away; until then they are listed here.`));
+    box.append(h("p", { class: "sub" }, `${nm(d.drive)} is not connected. Connect it to put its copies away; until then they are listed here.`));
   } else if (d && S.state?.can_trash) {
     box.append(h("div", { class: "row" }, h("button", { type: "button", class: "btn small", onclick: async () => {
-      const ok = await dialog({ title: `Put away the copies on ${d.drive}?`,
+      const ok = await dialog({ title: `Put away the copies on ${nm(d.drive)}?`,
         message: "Every copy on this drive that is also on another connected drive goes to the Recycle Bin (on a USB stick or memory card: to its bin folder). One copy of each photo always stays.",
         okLabel: "Put them away", danger: true });
       if (!ok) return;
@@ -147,11 +147,11 @@ async function renderDriveBin(view) {
     const items = r.items.filter((x) => x.volume_id === d.volume_id);
     view.append(h("div", { class: "card cleanup-group drive-bin" },
       h("div", { class: "group-head" },
-        h("div", { class: "txt" }, h("strong", {}, `${d.drive}: ${plural(d.count, "file")}`),
+        h("div", { class: "txt" }, h("strong", {}, `${nm(d.drive)}: ${plural(d.count, "file")}`),
           h("span", { class: "sub" }, d.online ? `${fmtBytes(d.bytes)} in its bin folder` : `${fmtBytes(d.bytes)} · not connected: connect it to put back or delete`)),
         h("span", { class: "grow" }),
         d.online ? h("button", { type: "button", class: "btn small", onclick: () => act("restore", items.map((x) => x.id), "put back") }, icon("undo"), "Put all back") : null,
-        d.online ? h("button", { type: "button", class: "btn small danger", onclick: () => forGood(items.map((x) => x.id), `all ${plural(items.length, "file")} on ${d.drive}`, d.bytes) }, icon("bin"), "Delete all for good…") : null),
+        d.online ? h("button", { type: "button", class: "btn small danger", onclick: () => forGood(items.map((x) => x.id), `all ${plural(items.length, "file")} on ${nm(d.drive)}`, d.bytes) }, icon("bin"), "Delete all for good…") : null),
       h("div", { class: "files" }, items.map((it) => h("div", { class: "file" },
         it.tile?.thumb ? h("img", { class: "copy-thumb", src: thumbUrl(it.tile.id), alt: "" }) : h("span", { class: "copy-thumb ph" }, icon("photo")),
         h("div", { class: "txt" }, h("span", { class: "mono" }, it.was),
@@ -258,8 +258,8 @@ function copiesCard(g) {
       h("div", { class: "txt" }, h("strong", {}, `In ${fmtNum(g.files.length)} places`),
         h("span", { class: "sub" }, `${fmtBytes(g.spare_bytes)} could be freed by keeping one`))),
     h("div", { class: "files" }, g.files.map((f) => h("div", { class: "file" },
-      h("span", { class: "mono" }, f.path),
-      h("span", { class: "sub" }, f.online ? f.drive : `${f.drive} · not connected`),
+      h("span", { class: "mono" }, nm(f.path)),
+      h("span", { class: "sub" }, f.online ? nm(f.drive) : `${nm(f.drive)} · not connected`),
       f.online && !isServer() ? h("button", { type: "button", class: "btn small", onclick: async () => {
         try { await api("POST", `/media/${it.id}/reveal`, { path: f.path }); } catch (e) { toast(e.message); }
       } }, icon("folder"), "Show in folder") : null,

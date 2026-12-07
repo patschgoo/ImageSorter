@@ -115,6 +115,62 @@ def test_tr_in_german_and_english():
     assert fr["unknown"] == "Some text nobody wrote" and "12" in fr["pattern"] and fr["pattern"] != "All 12 tags"
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+def test_names_people_gave_are_not_translated():
+    """An album, person, pin or trip called "Travel" stays "Travel", alone and inside a sentence;
+    the same word as the app's own label is still translated."""
+    script = """
+      const vm = require("vm"), fs = require("fs");
+      const html = { dataset: { langPref: "de", themePref: "dark" }, lang: "en" };
+      const ctx = { window: {}, document: { documentElement: html, querySelector: () => null, addEventListener() {} },
+                    navigator: { language: "de" }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+                    NodeFilter: {}, Map, RegExp, Object, String };
+      vm.createContext(ctx);
+      vm.runInContext(fs.readFileSync(process.argv[1] + "/de.js", "utf8"), ctx);
+      vm.runInContext(fs.readFileSync(process.argv[1] + "/i18n.js", "utf8") + ";this.trx = tr; this.nmx = nm; this.plainx = plainText;", ctx);
+      const { trx: tr, nmx: nm, plainx: plain } = ctx;
+      console.log(JSON.stringify({
+        label: tr("Travel"), alone: plain(tr(nm("Travel"))), padded: plain(tr(" " + nm("Home") + " ")),
+        sentence: plain(tr(`Added to ${nm("Travel")}.`)), two: plain(tr(`Merge into ${nm("Settings")}?`)),
+        fallback: tr(`Merge into ${nm("") || "this person"}?`), nested: plain(tr(`says \u201c${nm("Travel")}\u201d`)),
+        twice: nm(nm("Travel")), empty: [nm(""), nm(null), nm(undefined)],
+        marks: tr(nm("Travel")).startsWith("\u2068") && tr(nm("Travel")).endsWith("\u2069"),
+        list: plain(tr(`Around ${nm("Settings")}`)),
+      }));
+    """
+    out = subprocess.run(["node", "-e", script, str(UI)], capture_output=True, text=True, encoding="utf-8",
+                         timeout=30, check=True)
+    r = json.loads(out.stdout)
+    assert r["label"] == "Reisen"                       # the app's own "Travel" is still German
+    assert r["alone"] == "Travel" and r["padded"] == " Home "
+    assert r["sentence"] == "Zu Travel hinzugefügt."
+    assert r["two"] == "Mit Settings zusammenführen?"
+    assert r["fallback"].startswith("Mit ") and "\u2068" not in r["fallback"]   # no name: the words around it still translate
+    assert r["nested"] == "sagt „Travel“"
+    assert r["twice"] == "\u2068Travel\u2069" and r["empty"] == ["", None, None] and r["marks"]
+    assert r["list"] == "Rund um Settings"
+
+
+def test_names_are_marked_where_they_are_shown():
+    """Album, person, place and pin names go through nm() before tr() sees them (PC and phone page)."""
+    must = {
+        "collect.js": ["h(\"strong\", {}, nm(a.name))", "Album “${nm(name)}” made", "added to “${nm(name)}”"],
+        "people.js": ["nm(p.name) || \"Add a name\"", "const name = nm(f.name) ||", "openPlace(\"place\", t.id, nm(t.name)",
+                      "`Somewhere in ${nm(c.name)}`"],
+        "travel.js": ["format(names.map(nm))", "nm(p.name) || where || \"Pinned place\""],
+        "globe.js": ["`Near ${N(town.name)}`", "`Near ${N(pin.name)}`"],
+        "m.js": ["name: nm(p.name) || \"Someone\"", "pick({ id: a.id, name: nm(a.name) })", "state.place = { id: t.id, name: nm(t.name) }",
+                 "`Added to ${nm(a.name)}.`", "nm(f.name)))))"],
+        "app.js": ["h(\"span\", { class: \"name-tag\" }, nm(n.name))", "“${nm(f.q)}”"],
+    }
+    for name, needles in must.items():
+        src = (UI / name).read_text(encoding="utf-8")
+        for n in needles:
+            assert n in src, f"{name}: {n}"
+    # The name a copy is saved under goes to the server without the marks.
+    assert "plainText(S.scope?.name)" in (UI / "collect.js").read_text(encoding="utf-8")
+
+
 def test_page_scripts_do_not_declare_the_same_name_twice():
     """The page scripts share one scope: a second top-level const/let/class with the same name stops the page."""
     for page in ("index.html", "m.html", "login.html"):

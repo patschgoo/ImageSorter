@@ -23,7 +23,7 @@ async function renderAlbums() {
   for (const a of r.albums) {
     cards.push(h("button", { type: "button", class: "album-card", onclick: () => openAlbum(a) },
       a.cover ? h("img", { class: "cover", src: thumbUrl(a.cover), alt: "", loading: "lazy" }) : h("span", { class: "cover" }, icon("album")),
-      h("strong", {}, a.name), h("span", {}, plural(a.count, "item"))));
+      h("strong", {}, nm(a.name)), h("span", {}, plural(a.count, "item"))));
   }
   view.append(h("div", { class: "album-grid" }, cards));
   if (!r.albums.length) {
@@ -38,7 +38,7 @@ async function newAlbum() {
   if (!name) return;
   try {
     const r = await api("POST", "/albums", { name });
-    toast(`Album “${name}” made. Add photos from the viewer or with Select in the library.`);
+    toast(`Album “${nm(name)}” made. Add photos from the viewer or with Select in the library.`);
     if (S.view === "albums") renderAlbums();
     return r.id;
   } catch (e) { toast(e.message); }
@@ -58,14 +58,14 @@ function renderCollectScope(box, sc, close) {
         try { await api("POST", `/albums/${sc.id}`, { name }); sc.name = name; renderScope(); } catch (e) { toast(e.message); }
       } }, "Rename"),
       h("button", { type: "button", class: "btn small danger", onclick: async () => {
-        const ok = await dialog({ title: `Delete the album “${sc.name}”?`, message: "Only the album goes. The photos and videos in it stay in your library and on your drives.", okLabel: "Delete album", danger: true });
+        const ok = await dialog({ title: `Delete the album “${nm(sc.name)}”?`, message: "Only the album goes. The photos and videos in it stay in your library and on your drives.", okLabel: "Delete album", danger: true });
         if (!ok) return;
         try { await api("POST", `/albums/${sc.id}`, { delete: true }); toast("Album deleted."); leaveScope(); showView("albums"); } catch (e) { toast(e.message); }
       } }, "Delete album"));
   }
   tools.append(close);
   box.append(h("span", { class: "pin" }, icon(sc.kind === "fav" ? "starOn" : "album")),
-    h("div", { class: "who" }, h("strong", {}, sc.name), h("span", {}, sc.kind === "fav" ? "Photos and videos you gave a star" : "Album")),
+    h("div", { class: "who" }, h("strong", {}, sc.kind === "fav" ? sc.name : nm(sc.name)), h("span", {}, sc.kind === "fav" ? "Photos and videos you gave a star" : "Album")),
     tools);
 }
 
@@ -90,8 +90,8 @@ function collectInPanel(d, it) {
       if (a) { d.albums = [...(d.albums || []).filter((x) => x.id !== a.id), a]; draw(); }
     } }, icon("album"), "Add to album…");
     const chips = (d.albums || []).map((a) => h("span", { class: "name-tag album-tag" },
-      h("button", { type: "button", class: "link", onclick: () => openAlbum(a) }, a.name),
-      h("button", { type: "button", class: "x", "aria-label": `Remove from ${a.name}`, onclick: async () => {
+      h("button", { type: "button", class: "link", onclick: () => openAlbum(a) }, nm(a.name)),
+      h("button", { type: "button", class: "x", "aria-label": `Remove from ${nm(a.name)}`, onclick: async () => {
         try { await api("POST", `/albums/${a.id}`, { remove: [it.id] }); d.albums = d.albums.filter((x) => x.id !== a.id); draw(); } catch (e) { toast(e.message); }
       } }, icon("close"))));
     box.append(h("div", { class: "row" }, star, add));
@@ -114,7 +114,7 @@ async function pickAlbum(ids) {
         let id = body.id, name = body.name;
         if (id) await api("POST", `/albums/${id}`, { add: ids });
         else id = (await api("POST", "/albums", { name, ids })).id;
-        toast(`${plural(ids.length, "item")} added to “${name}”.`);
+        toast(`${plural(ids.length, "item")} added to “${nm(name)}”.`);
         done({ id, name });
       } catch (e) { toast(e.message); }
     };
@@ -125,7 +125,7 @@ async function pickAlbum(ids) {
     back.append(h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": "Add to album" },
       h("h2", {}, ids.length > 1 ? `Add ${fmtNum(ids.length)} items to an album` : "Add to album"),
       list.length ? h("div", { class: "album-pick" }, list.map((a) => h("button", { type: "button", class: "folder-row", onclick: () => addTo(a) },
-        a.cover ? h("img", { src: thumbUrl(a.cover), alt: "" }) : icon("album"), h("span", {}, a.name), h("span", { class: "sub" }, fmtNum(a.count))))) : null,
+        a.cover ? h("img", { src: thumbUrl(a.cover), alt: "" }) : icon("album"), h("span", {}, nm(a.name)), h("span", { class: "sub" }, fmtNum(a.count))))) : null,
       h("div", { class: "inline-form" }, field, h("button", { type: "button", class: "btn primary", onclick: create }, "Create")),
       h("div", { class: "actions" }, h("button", { type: "button", class: "btn", onclick: () => done(null) }, "Cancel"))));
     back.hidden = false;
@@ -318,7 +318,7 @@ async function copyOut(ids) {
   const query = {};
   for (const [k, v] of Object.entries(S.filters)) if (v) query[k] = v;
   const count = ids ? ids.length : S.total;
-  const scopeName = S.scope?.name || S.filters.q || "ImageSorter";
+  const scopeName = plainText(S.scope?.name) || S.filters.q || "ImageSorter";
   const body = ids ? { ids } : { query };
   const layout = await new Promise((resolve) => {
     const back = $("#dialog");

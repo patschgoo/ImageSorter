@@ -289,13 +289,13 @@ function tileLabel(it) {
   if (it.source && it.source !== "camera") parts.push(sourceLabel(it.source));
   if (it.made && it.made !== "camera" && MADE[it.made]) parts.push(MADE[it.made].one);
   if (!it.online) parts.push("drive not connected");
-  if (it.said) parts.push(`says “${it.said}”`);
+  if (it.said) parts.push(`says “${nm(it.said)}”`);
   else if (it.seen) parts.push(it.seen);
   return parts.map(tr).join(", ");
 }
 
 function quoteBox(it, label) {
-  if (it.said) return h("span", { class: "said-box" }, label, h("span", { class: "q" }, `“${it.said}”`));
+  if (it.said) return h("span", { class: "said-box" }, label, h("span", { class: "q" }, `“${nm(it.said)}”`));
   if (it.seen) return h("span", { class: "said-box seen" }, label, h("span", { class: "q" }, it.seen));
   return null;
 }
@@ -455,11 +455,11 @@ function renderResultLine() {
       S.weak ? " Nothing looks very close, showing the most alike" : ` ${plural(S.total, "result")}`);
     return;
   }
-  const understood = S.names.length ? h("span", { class: "names-line" }, S.names.map((n) => h("span", { class: "name-tag" }, n.name))) : null;
+  const understood = S.names.length ? h("span", { class: "names-line" }, S.names.map((n) => h("span", { class: "name-tag" }, nm(n.name)))) : null;
   if (S.mode === "ranked" && f.q) {
     line.append(S.weak
-      ? `No clear matches for “${f.q}”, showing the closest`
-      : `${plural(S.total, "match", "matches")} for “${f.q}”${f.tag ? ` tagged “${f.tag}”` : ""}, best first`);
+      ? `No clear matches for “${nm(f.q)}”, showing the closest`
+      : `${plural(S.total, "match", "matches")} for “${nm(f.q)}”${f.tag ? ` tagged “${f.tag}”` : ""}, best first`);
     if (understood) line.append(" · ", understood);
     line.append(" · ", h("button", { type: "button", class: "link", onclick: clearFilters }, "Clear"));
     return;
@@ -661,7 +661,7 @@ function renderStage(stage, it, d) {
   if (d.preview.type === "offline") {
     stage.append(h("div", { class: "note" },
       d.thumb ? h("img", { src: thumbUrl(it.id), alt: "" }) : icon(it.kind),
-      h("p", {}, `This file is on ${offlineDrive}, which is not connected. Plug the drive in to open the original.`)));
+      h("p", {}, `This file is on ${nm(offlineDrive)}, which is not connected. Plug the drive in to open the original.`)));
   } else if (d.preview.type === "video") {
     const v = h("video", { src: withToken(d.preview.url), controls: true, preload: "metadata", poster: d.thumb ? tileImageUrl(it) : null });
     if (it.at > 0) {
@@ -732,7 +732,7 @@ function renderPanel(panel, it, d) {
   add("Size", [d.width && d.height ? `${d.width} × ${d.height}` : "", fmtBytes(d.size)].filter(Boolean).join(" · "));
   if (d.kind === "video") add("Length", fmtDuration(d.duration));
   add("Sound", audioRow(d));
-  add("Camera", [d.make, d.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 "));
+  add("Camera", nm([d.make, d.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 ")));
   add("From", sourceLabel(d.source));
   {
     const m = d.made && MADE[d.made.origin] ? d.made : null;
@@ -784,8 +784,8 @@ function renderPanel(panel, it, d) {
     h("h3", {}, d.files.length > 1 ? `Saved in ${d.files.length} places` : "File"),
     h("div", { class: "files" },
       d.files.map((f) => h("div", { class: "file" },
-        h("span", { class: "mono" }, f.path),
-        h("span", { class: "sub" }, f.status === "missing" ? "Deleted or moved" : f.online ? f.drive : `${f.drive} · not connected`)))),
+        h("span", { class: "mono" }, nm(f.path)),
+        h("span", { class: "sub" }, f.status === "missing" ? "Deleted or moved" : f.online ? nm(f.drive) : `${nm(f.drive)} · not connected`)))),
     online && isServer() ? h("div", { class: "row", style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" },
       h("button", { type: "button", class: "btn", onclick: () => download(it.id) }, icon("open"), "Download")) :
     online ? h("div", { class: "row", style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" },
@@ -863,7 +863,7 @@ async function addFolder() {
 async function removeFolder(root) {
   const ok = await dialog({
     title: "Remove this folder?",
-    message: `${root.path} will be removed from ImageSorter. Your files stay exactly where they are.`,
+    message: `${nm(root.path)} will be removed from ImageSorter. Your files stay exactly where they are.`,
     okLabel: "Remove", danger: true,
   });
   if (!ok) return;
@@ -895,7 +895,7 @@ async function renderFolders() {
     view.append(h("div", { class: "card folder" },
       h("span", { class: `ico ${r.online ? "" : "off"}` }, icon(r.online ? "folder" : "drive")),
       h("div", { class: "info" },
-        h("span", { class: "path" }, r.path),
+        h("span", { class: "path" }, nm(r.path)),
         h("span", { class: "meta" },
           h("span", { class: `pill ${r.online ? "" : "off"}` }, r.online ? "Connected" : "Not connected – still in your library"),
           ` ${r.drive} · ${plural(r.files, "file")} · checked ${timeAgo(r.last_scan)}`)),

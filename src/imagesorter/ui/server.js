@@ -25,7 +25,7 @@ function pickServerFolder() {
         list.append(h("button", { type: "button", class: "folder-row up", onclick: () => open(r.parent) }, "↑ Up"));
       }
       for (const f of r.folders) {
-        list.append(h("button", { type: "button", class: "folder-row", onclick: () => open(f.path) }, icon("folder"), h("span", {}, f.name)));
+        list.append(h("button", { type: "button", class: "folder-row", onclick: () => open(f.path) }, icon("folder"), h("span", {}, nm(f.name))));
       }
       if (!r.folders.length) list.append(h("p", { class: "sub" }, r.path ? "No folders inside. Add this one, or go up." : "No shared folders. Mount your photo folders into the container (see the NAS guide)."));
     };
@@ -60,7 +60,7 @@ async function fillServerCard(card, st) {
   for (const l of r.logins) {
     const me = l.id === r.me;
     card.append(h("div", { class: "setting" },
-      h("div", { class: "txt" }, h("strong", {}, l.name + (me ? " (this browser)" : "")),
+      h("div", { class: "txt" }, h("strong", {}, nm(l.name) + (me ? " (this browser)" : "")),
         h("span", {}, `Logged in ${new Date(l.created_at * 1000).toLocaleDateString(UI.locale, { day: "numeric", month: "short", year: "numeric" })}` +
           (l.last_seen ? `, last used ${new Date(l.last_seen * 1000).toLocaleDateString(UI.locale, { day: "numeric", month: "short" })}` : ""))),
       h("button", { type: "button", class: "btn small", onclick: async () => {

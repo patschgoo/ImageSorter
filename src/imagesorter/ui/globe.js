@@ -26,6 +26,7 @@ const Globe = (() => {
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const wrap = (lon) => ((lon + 540) % 360) - 180;
   const T = (s) => (typeof tr === "function" ? tr(s) : s);
+  const N = (s) => (typeof nm === "function" ? nm(s) : s);   // a name: shown as it is (i18n.js)
   const count = (n, word, many) => (typeof plural === "function" ? plural(n, word, many) : `${n} ${n === 1 ? word : many || word + "s"}`);
 
   function el(tag, attrs = {}, ...kids) {
@@ -960,13 +961,13 @@ const Globe = (() => {
 
     function showCluster(c) {
       const town = townNear(c.lat, c.lon);
-      const title = town ? `Near ${town.name}` : "This area";
+      const title = town ? `Near ${N(town.name)}` : "This area";
       const span = Math.max(c.n - c.s, (c.e - c.w) * Math.cos(c.lat * RAD), 0.00002) * RAD;
-      const open = () => opts.onOpen && opts.onOpen(areaOf(c, title, `${count(c.count, "photo")} on the map${town ? " · " + town.country : ""}`));
+      const open = () => opts.onOpen && opts.onOpen(areaOf(c, title, `${count(c.count, "photo")} on the map${town ? " · " + N(town.country) : ""}`));
       S.sel = { cluster: c, p: c.p }; S.draft = null;
       openCard("cluster",
         el("h3", {}, title),
-        el("p", { class: "sub" }, [town && town.country, howMany(c)].filter(Boolean).join(" · ")),
+        el("p", { class: "sub" }, [town && N(town.country), howMany(c)].filter(Boolean).join(" · ")),
         c.spots === 1
           ? el("p", { class: "globe-coords" }, document.createTextNode(coords(c.lat, c.lon)))
           : el("p", { class: "globe-coords" }, `${count(c.spots, "GPS point")} grouped at this zoom`),
@@ -980,7 +981,7 @@ const Globe = (() => {
 
     function showPin(pin, move = true) {
       const near = nearby(pin.lat, pin.lon);
-      const title = `Near ${pin.name}`;
+      const title = `Near ${N(pin.name)}`;
       const open = () => opts.onOpen && opts.onOpen(areaOf(near, title, `${count(near.count, "photo")} on the map`));
       S.sel = { pin: pin.id, p: pin.p || vec(pin.lat, pin.lon) }; S.draft = null;
       const where = [pin.city && pin.city !== pin.name ? pin.city : null, pin.country].filter(Boolean).join(", ");
@@ -1006,7 +1007,7 @@ const Globe = (() => {
       S.sel = null; S.draft = null;
       openCard("found",
         el("h3", {}, document.createTextNode(place.name)),
-        place.sub ? el("p", { class: "sub" }, place.sub) : null,
+        place.sub ? el("p", { class: "sub" }, N(place.sub)) : null,
         el("div", { class: "globe-actions" },
           opts.canEdit ? el("button", { type: "button", class: "btn primary", onclick: () => pinForm({ lat: place.lat, lon: place.lon, name: place.name }) }, "Pin this place") : null));
       fly(place.lat, place.lon, Math.max(S.zoom, place.level === "country" ? 2.2 : 5));
@@ -1090,7 +1091,7 @@ const Globe = (() => {
         try { found = (await opts.api.find(q)).filter((p) => typeof p.lat === "number"); } catch { /* shown as none */ }
         if (gen !== findGen) return;
         results.replaceChildren(...(found.length ? found.map((p) => el("button", { type: "button", role: "option", onclick: () => { results.hidden = true; input.value = ""; input.blur(); showFound(p); } },
-          el("strong", {}, document.createTextNode(p.name)), p.sub ? el("small", {}, p.sub) : null)) : [el("p", { class: "sub" }, "No place of that name.")]));
+          el("strong", {}, document.createTextNode(p.name)), p.sub ? el("small", {}, N(p.sub)) : null)) : [el("p", { class: "sub" }, "No place of that name.")]));
         results.hidden = false;
       }, 180);
     });

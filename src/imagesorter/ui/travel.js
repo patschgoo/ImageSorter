@@ -21,7 +21,7 @@ function tripDates(t) {
 // "Florence, Siena and Rome", "Florenz, Siena und Rom": the names joined the way the language does.
 function tripTitle(t) {
   const names = t.names && t.names.length ? t.names : [t.title];
-  try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names); } catch { return t.title; }
+  try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names.map(nm)); } catch { return nm(t.title); }
 }
 
 function openTrip(t) {
@@ -46,9 +46,9 @@ async function renderTravel() {
   view.append(h("div", { class: "page-head" },
     h("div", {}, h("h1", {}, "Travel"),
       h("p", {}, home
-        ? `${plural(r.trips.filter((t) => t.days > 1).length, "trip")} away from ${home.name || "home"}, worked out from where and when your photos were taken.`
+        ? `${plural(r.trips.filter((t) => t.days > 1).length, "trip")} away from ${nm(home.name) || "home"}, worked out from where and when your photos were taken.`
         : "Trips show up here once photos have places.")),
-    home ? h("button", { type: "button", class: "btn", onclick: () => pickHome(home) }, icon("pin"), `Home: ${home.name || "?"}`) : null));
+    home ? h("button", { type: "button", class: "btn", onclick: () => pickHome(home) }, icon("pin"), `Home: ${nm(home.name) || "?"}`) : null));
   if (pins) view.append(renderPins(pins, pts, r.trips));
   if (!home || !r.trips.length) {
     view.append(h("div", { class: "empty" }, h("h2", {}, "No trips yet"),
@@ -79,7 +79,7 @@ function tripCard(t) {
   const towns = t.towns.slice(0, 3).map((x) => x.name);
   const named = new Set(t.names || [t.title]);
   const countries = t.countries.map((c) => c.name).filter((c) => !named.has(c));
-  const where = [...towns.filter((x) => !named.has(x)), ...countries].slice(0, 4).join(", ");
+  const where = [...towns.filter((x) => !named.has(x)), ...countries].slice(0, 4).map(nm).join(", ");
   const counts = [t.photos ? plural(t.photos, "photo") : "", t.videos ? plural(t.videos, "video") : ""].filter(Boolean).join(", ");
   return h("button", { type: "button", class: "trip-card", onclick: () => openTrip(t), title: "Show these days in the library" },
     h("span", { class: `trip-cover n${covers.length}` },
@@ -101,17 +101,17 @@ function renderPins(pins, pts, trips) {
   for (const p of pins) {
     const near = pts.filter((q) => Math.abs(q[0] - p.lat) < 1 && kmBetween(p.lat, p.lon, q[0], q[1]) <= NEAR_KM).length;
     const been = trips.find((t) => t.towns.some((x) => x.lat != null && kmBetween(p.lat, p.lon, x.lat, x.lon) <= NEAR_KM));
-    const where = [p.city, p.country].filter(Boolean).join(", ");
+    const where = [p.city, p.country].filter(Boolean).map(nm).join(", ");
     const dlat = NEAR_KM / 111, dlon = NEAR_KM / (111 * Math.max(0.2, Math.cos(p.lat * Math.PI / 180)));
     const bbox = [p.lat - dlat, p.lon - dlon, p.lat + dlat, p.lon + dlon].map((v) => v.toFixed(4)).join(",");
     list.append(h("div", { class: "pin-row" },
       h("span", { class: "pin-dot" }, icon("pin")),
       h("div", { class: "pin-text" },
-        h("strong", {}, p.name || where || "Pinned place"),
-        p.note ? h("span", {}, p.note) : null,
+        h("strong", {}, nm(p.name) || where || "Pinned place"),
+        p.note ? h("span", {}, nm(p.note)) : null,
         h("span", { class: "sub" }, where && p.name ? [where, " · "] : null,
           been ? `You were near here: ${tripDates(been)}` : "Not been yet")),
-      near ? h("button", { type: "button", class: "btn small", onclick: () => openPlace("area", bbox, p.name || where, `Within ${NEAR_KM} km`) },
+      near ? h("button", { type: "button", class: "btn small", onclick: () => openPlace("area", bbox, nm(p.name) || where, `Within ${NEAR_KM} km`) },
         icon("photo"), `${plural(near, "photo")} from nearby`) : null,
       h("button", { type: "button", class: "btn small", onclick: () => { S.globePin = p.id; localStorage.setItem("places-view", "globe"); showView("places"); } },
         icon("map"), "Show on the globe")));
@@ -146,7 +146,7 @@ function pickHome(home) {
     for (const p of r.places.filter((x) => x.level === "town")) {
       const btn = h("button", { type: "button", class: "folder-row", role: "option", ondblclick: () => done(p),
         onclick: () => { picked = p; results.querySelectorAll(".picked").forEach((b) => b.classList.remove("picked")); btn.classList.add("picked"); save.disabled = false; } },
-        icon("pin"), h("span", {}, p.name, h("span", { class: "sub" }, p.sub)));
+        icon("pin"), h("span", {}, nm(p.name), h("span", { class: "sub" }, nm(p.sub))));
       results.append(btn);
     }
     if (!results.children.length) results.append(h("p", { class: "sub" }, "No town of that name."));
@@ -159,7 +159,7 @@ function pickHome(home) {
     h("h2", {}, "Where is home?"),
     h("p", {}, home.set
       ? `Trips are the days with photos more than ${NEAR_KM} km from here.`
-      : `ImageSorter took ${home.name || "this town"}: it has photos on the most days. Trips are the days with photos more than ${NEAR_KM} km from home.`),
+      : `ImageSorter took ${nm(home.name) || "this town"}: it has photos on the most days. Trips are the days with photos more than ${NEAR_KM} km from home.`),
     h("div", { class: "inline-form" }, field), results,
     h("div", { class: "actions" },
       home.set ? h("button", { type: "button", class: "btn", onclick: () => done(null) }, "Work it out again") : null,

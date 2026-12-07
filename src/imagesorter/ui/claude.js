@@ -120,7 +120,7 @@ function claudeKeys(card, c) {
     back.innerHTML = "";
     const done = () => { back.hidden = true; back.innerHTML = ""; fillClaudeCard(card); };
     back.append(h("div", { class: "dialog", role: "alertdialog", "aria-modal": "true", "aria-label": "The key for Claude Desktop" },
-      h("h2", {}, `The key for ${name}`),
+      h("h2", {}, `The key for ${nm(name)}`),
       h("p", {}, "It is shown only now. On that PC:"),
       h("ol", { class: "steps" },
         h("li", {}, "Install ImageSorter (the same version) and Claude Desktop, and open Claude Desktop once."),
@@ -137,10 +137,10 @@ function claudeKeys(card, c) {
     make));
   if (c.keys.length) {
     card.append(h("div", { class: "phone-devices" }, c.keys.map((k) => h("div", { class: "row" },
-      h("div", { class: "txt" }, h("strong", {}, k.name),
+      h("div", { class: "txt" }, h("strong", {}, nm(k.name)),
         h("span", { class: "sub" }, `Made ${fmtDay(k.added)}${k.last_used ? `, last used ${fmtAgo(k.last_used)}` : ", not used yet"}`)),
       h("button", { type: "button", class: "btn small", onclick: async () => {
-        const ok = await dialog({ title: `Remove the key for ${k.name}?`, message: "Claude Desktop on that PC can no longer search this library.", okLabel: "Remove" });
+        const ok = await dialog({ title: `Remove the key for ${nm(k.name)}?`, message: "Claude Desktop on that PC can no longer search this library.", okLabel: "Remove" });
         if (!ok) return;
         try { await api("DELETE", `/claude/keys/${k.id}`); toast("Key removed."); } catch (e) { toast(e.message); }
         fillClaudeCard(card);
@@ -196,8 +196,8 @@ function claudeDesktop(card, c) {
 
 function claudeAsked(req) {
   const bits = [];
-  if (req.query) bits.push(`“${req.query}”`);
-  for (const k of ["person", "place", "tag", "kind", "from", "to"]) if (req[k]) bits.push(`${k}: ${req[k]}`);
+  if (req.query) bits.push(`“${nm(req.query)}”`);
+  for (const k of ["person", "place", "tag", "kind", "from", "to"]) if (req[k]) bits.push(`${k}: ${nm(req[k])}`);
   if (req.id) bits.push(req.at !== undefined ? `${req.id.slice(0, 8)}… at ${req.at} s` : `${req.id.slice(0, 8)}…`);
   return bits.join(", ");
 }

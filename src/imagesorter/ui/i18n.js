@@ -56,9 +56,34 @@ function _patterns() {
   return UI.patterns;
 }
 
+// A name someone gave (an album, a person, a pin, a place, a trip, a file): shown as it is, never
+// looked up in the dictionary, also inside a sentence ("Added to {0}."). It is wrapped in the Unicode
+// isolate marks U+2068 and U+2069: they are not drawn, and keep a name in another script from turning
+// the sentence around it. Only for showing: never send a wrapped name back to the server.
+const NAME_OPEN = "\u2068", NAME_CLOSE = "\u2069";
+function nm(s) {
+  if (s === null || s === undefined || s === "") return s;
+  s = String(s);
+  return s.startsWith(NAME_OPEN) ? s : NAME_OPEN + s.replace(/[\u2068\u2069]/g, "") + NAME_CLOSE;
+}
+
+// The text without the marks nm() put around names, for sending to the server.
+const plainText = (s) => (typeof s === "string" ? s.replace(/[\u2068\u2069]/g, "") : s);
+
 // An English text in the language in use (or the text itself).
 function tr(s) {
   if (UI.lang === "en" || typeof s !== "string" || !/[A-Za-z]{2}/.test(s)) return s;
+  if (s.includes(NAME_OPEN)) {
+    // Each name becomes a numbered stand-in while the rest is translated, then goes back in as it was.
+    const names = [];
+    const masked = s.replace(/\u2068[^\u2068\u2069]*\u2069/g, (m) => NAME_OPEN + (names.push(m) - 1) + NAME_CLOSE);
+    if (/^\u2068\d+\u2069$/.test(masked)) return s;
+    return trText(masked).replace(/\u2068(\d+)\u2069/g, (m, i) => (names[+i] === undefined ? m : names[+i]));
+  }
+  return trText(s);
+}
+
+function trText(s) {
   const dict = dictionary();
   if (Object.prototype.hasOwnProperty.call(dict, s)) return dict[s];
   const cached = UI.cache.get(s);

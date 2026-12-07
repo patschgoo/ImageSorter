@@ -199,7 +199,7 @@ function renderTiles(items, start) {
     const d = undated(it) ? null : parseLocal(it.taken);
     const label = [it.kind === "video" ? "Video" : "Photo",
       d ? d.toLocaleDateString(UI.locale, { day: "numeric", month: "long", year: "numeric" }) : null,
-      it.said ? `says “${it.said}”` : null].filter(Boolean).map(tr).join(", ");
+      it.said ? `says “${nm(it.said)}”` : null].filter(Boolean).map(tr).join(", ");
     g.append(h("button", { type: "button", class: `tile${it.online ? "" : " off"}`, "aria-label": label,
       onclick: () => openViewer(start + i) },
       it.thumb ? h("img", { src: withKey(`/thumb/${it.id}`), alt: "", loading: "lazy", decoding: "async" }) : null,
@@ -604,7 +604,7 @@ $("ask-btn").addEventListener("click", askQuestion);
 const lists = { people: null, places: null };
 const nameFilter = () => $("q").value.trim().toLocaleLowerCase();
 const matches = (...names) => { const f = nameFilter(); return !f || names.some((n) => n && n.toLocaleLowerCase().includes(f)); };
-const noneFound = (v) => v.append(h("div", { class: "empty" }, h("strong", {}, `Nothing called “${$("q").value.trim()}”`),
+const noneFound = (v) => v.append(h("div", { class: "empty" }, h("strong", {}, `Nothing called “${nm($("q").value.trim())}”`),
   h("button", { type: "button", class: "btn", onclick: () => { $("q").value = ""; show(state.view, true); } }, "Show all")));
 
 async function renderPeople(cached = false) {
@@ -623,9 +623,9 @@ async function renderPeople(cached = false) {
     return;
   }
   const grid = (list) => h("div", { class: "people" }, list.map((p) => h("button", { type: "button", class: "person",
-    onclick: () => { state.person = { id: p.id, name: p.name || "Someone" }; state.place = state.country = state.area = state.album = null; show("library"); reload(); } },
+    onclick: () => { state.person = { id: p.id, name: nm(p.name) || "Someone" }; state.place = state.country = state.area = state.album = null; show("library"); reload(); } },
     p.cover ? h("img", { src: withKey(`/face/${p.cover}`), alt: "", loading: "lazy" }) : h("span", { class: "noface" }),
-    h("span", {}, p.name || "Not named"), h("small", {}, plural(p.items, "item")))));
+    h("span", {}, nm(p.name) || "Not named"), h("small", {}, plural(p.items, "item")))));
   if (named.length) { v.append(h("h2", {}, "People"), grid(named)); }
   const others = nameFilter() ? [] : r.people.filter((p) => !p.name);
   if (others.length) {
@@ -661,17 +661,17 @@ async function renderPlaces(cached = false) {
     const hit = matches(c.name);
     if (!hit && !towns.length) continue;
     list.append(h("button", { type: "button", class: "row country",
-      onclick: () => { state.country = { cc: c.cc, name: c.name }; state.place = state.person = state.area = state.album = null; show("library"); reload(); } },
-      h("span", { class: "grow" }, c.name), h("span", { class: "n" }, c.count.toLocaleString(UI.locale))));
+      onclick: () => { state.country = { cc: c.cc, name: nm(c.name) }; state.place = state.person = state.area = state.album = null; show("library"); reload(); } },
+      h("span", { class: "grow" }, nm(c.name)), h("span", { class: "n" }, c.count.toLocaleString(UI.locale))));
     for (const t of (nameFilter() ? towns : c.towns.slice(0, 12))) {
       list.append(h("button", { type: "button", class: "row town",
-        onclick: () => { state.place = { id: t.id, name: t.name }; state.country = state.person = state.area = state.album = null; show("library"); reload(); } },
-        h("span", { class: "grow" }, t.name, t.region ? h("small", {}, " · " + t.region) : null),
+        onclick: () => { state.place = { id: t.id, name: nm(t.name) }; state.country = state.person = state.area = state.album = null; show("library"); reload(); } },
+        h("span", { class: "grow" }, nm(t.name), t.region ? h("small", {}, " · " + nm(t.region)) : null),
         h("span", { class: "n" }, t.count.toLocaleString(UI.locale))));
     }
   }
   if (!list.children.length) { noneFound(v); return; }
-  v.append(h("h2", {}, nameFilter() ? `Places for “${$("q").value.trim()}”` : plural(r.with_gps, "item") + tr(" with a place")), list);
+  v.append(h("h2", {}, nameFilter() ? `Places for “${nm($("q").value.trim())}”` : plural(r.with_gps, "item") + tr(" with a place")), list);
 }
 
 // -- the globe (globe.js): your photos as points, and pins for places you want to go ---------------------
@@ -880,7 +880,7 @@ function tapMap(x, y) {
     const d = (t.lat - mid[0]) ** 2 + ((t.lon - mid[1]) * Math.cos(mid[0] * Math.PI / 180)) ** 2;
     if (d < bd) { bd = d; best = t; }
   }
-  state.area = { box, name: best ? `Around ${best.name}` : "This area" };
+  state.area = { box, name: best ? `Around ${nm(best.name)}` : "This area" };
   state.person = state.place = state.country = state.album = null;
   show("library");
   reload();
@@ -946,8 +946,8 @@ async function renderAlbums(cached = false) {
       h("span", { class: "grow" }, "★ Favourites"), h("span", { class: "n" }, r.favorites.toLocaleString(UI.locale))));
   }
   for (const a of r.albums.filter((x) => matches(x.name))) {
-    list.append(h("button", { type: "button", class: "row town", onclick: () => pick({ id: a.id, name: a.name }) },
-      h("span", { class: "grow" }, a.name), h("span", { class: "n" }, a.count.toLocaleString(UI.locale))));
+    list.append(h("button", { type: "button", class: "row town", onclick: () => pick({ id: a.id, name: nm(a.name) }) },
+      h("span", { class: "grow" }, nm(a.name)), h("span", { class: "n" }, a.count.toLocaleString(UI.locale))));
   }
   if (!list.children.length) { noneFound(v); return; }
   v.append(h("h2", {}, "Albums"), list,
@@ -1052,15 +1052,15 @@ async function fillViewer(version = null) {
   if (versions) info.append(versions);
   if (d.place && d.place.cc) {
     const p = d.place;
-    const where = p.city ? [p.city, p.area || p.region, p.country] : p.area ? [p.area, p.country] : [`Somewhere in ${p.region ? p.region + ", " : ""}${p.country}`];
+    const where = p.city ? [p.city, p.area || p.region, p.country].map(nm) : p.area ? [p.area, p.country].map(nm) : [`Somewhere in ${p.region ? nm(p.region) + ", " : ""}${nm(p.country)}`];
     info.append(h("div", { class: "where" }, [...new Set(where.filter(Boolean))].join(", ") +
       (p.how === "gps" || p.how === "log" || p.manual ? "" : " (probably)")));
   }
   const people = d.faces.filter((f) => f.person && f.name && !f.hidden);
   if (people.length) {
     info.append(h("div", { class: "faces" }, people.map((f) => h("button", { type: "button", class: "chip",
-      onclick: () => { closeViewer(); state.person = { id: f.person, name: f.name }; state.place = state.country = state.area = null; show("library"); reload(); } },
-      h("img", { src: withKey(`/face/${f.face}`), alt: "" }), f.name))));
+      onclick: () => { closeViewer(); state.person = { id: f.person, name: nm(f.name) }; state.place = state.country = state.area = null; show("library"); reload(); } },
+      h("img", { src: withKey(`/face/${f.face}`), alt: "" }), nm(f.name)))));
   }
   if (d.understood && d.understood.summary) info.append(h("p", {}, d.understood.summary));
   if (d.understood && d.understood.tags.length) {
@@ -1134,7 +1134,7 @@ async function openAlbumPick() {
   for (const a of r.albums) {
     const row = h("button", { type: "button", class: "row", role: "checkbox", "aria-checked": String(inAlbum.has(a.id)) },
       h("span", { class: "tick", "aria-hidden": "true" }, inAlbum.has(a.id) ? "✓" : ""),
-      h("span", { class: "grow" }, a.name), h("span", { class: "n" }, a.count.toLocaleString(UI.locale)));
+      h("span", { class: "grow" }, nm(a.name)), h("span", { class: "n" }, a.count.toLocaleString(UI.locale)));
     row.addEventListener("click", async () => {
       const had = inAlbum.has(a.id);
       try {
@@ -1145,7 +1145,7 @@ async function openAlbumPick() {
       row.querySelector(".tick").textContent = had ? "" : "✓";
       viewed.albums = r.albums.filter((x) => inAlbum.has(x.id)).map((x) => ({ id: x.id, name: x.name }));
       lists.albums = null;
-      toast(had ? `Taken out of ${a.name}.` : `Added to ${a.name}.`);
+      toast(had ? `Taken out of ${nm(a.name)}.` : `Added to ${nm(a.name)}.`);
     });
     list.append(row);
   }
@@ -1269,7 +1269,7 @@ async function startUpload(files) {
   const bar = h("div");
   const line = h("p", { class: "sub", "aria-live": "polite" });
   const list = h("ul", { class: "up-list" });
-  const rows = files.map((f) => h("li", {}, h("span", { class: "grow" }, f.name || "photo"), h("span", { class: "st" }, fmtBytes(f.size))));
+  const rows = files.map((f) => h("li", {}, h("span", { class: "grow" }, nm(f.name) || "photo"), h("span", { class: "st" }, fmtBytes(f.size))));
   list.append(...rows);
   const stopBtn = h("button", { type: "button", class: "btn", onclick: () => { up.stop = true; if (up.xhr) up.xhr.abort(); } }, "Stop");
   sheet.replaceChildren(

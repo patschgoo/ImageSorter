@@ -119,7 +119,7 @@ async function fillPhoneCard(card) {
         if (!card.isConnected || !pairBox.isConnected) return;
         try {
           const now = await api("GET", "/phone");
-          if (now.devices.length > before) { toast(`Paired: ${now.devices[now.devices.length - 1].name}`); fillPhoneCard(card); return; }
+          if (now.devices.length > before) { toast(`Paired: ${nm(now.devices[now.devices.length - 1].name)}`); fillPhoneCard(card); return; }
           if (!now.pairing) return;
         } catch { return; }
         setTimeout(watch, 2000);
@@ -136,12 +136,12 @@ async function fillPhoneCard(card) {
       pairBtn));
     if (p.devices.length) {
       card.append(h("div", { class: "phone-devices" }, p.devices.map((d) => h("div", { class: "row" },
-        h("div", { class: "txt" }, h("strong", {}, d.name, d.app ? h("span", { class: "sub" }, ` · ${d.app}`) : null),
+        h("div", { class: "txt" }, h("strong", {}, nm(d.name), d.app ? h("span", { class: "sub" }, ` · ${d.app}`) : null),
           h("span", { class: "sub" }, `Paired ${fmtDay(d.added)}${d.last_seen ? `, last used ${fmtAgo(d.last_seen)}` : ", not used yet"}`),
           d.app ? h("span", { class: d.backup ? "good" : "sub" }, d.backup ? `Backup on: ${d.summary || "new photos"}` : "Backup off") : null,
           d.last_upload ? h("span", { class: "sub" }, `Last photo arrived ${fmtAgo(d.last_upload)}`) : null),
         h("button", { type: "button", class: "btn small", onclick: async () => {
-          const ok = await dialog({ title: `Remove ${d.name}?`, message: "This phone can no longer open the phone page until it is paired again.", okLabel: "Remove" });
+          const ok = await dialog({ title: `Remove ${nm(d.name)}?`, message: "This phone can no longer open the phone page until it is paired again.", okLabel: "Remove" });
           if (!ok) return;
           try { await api("DELETE", `/phone/devices/${d.id}`); toast("Removed."); } catch (e) { toast(e.message); }
           fillPhoneCard(card);
@@ -186,7 +186,7 @@ function uploadSettings(p, save) {
   if (u.on && u.folders.length) {
     const sel = h("select", { "aria-label": "Library folder for uploads" },
       u.folders.map((f) => h("option", { value: String(f.id), ...(f.id === u.root ? { selected: true } : {}) },
-        f.online ? f.path : `${f.path} (${tr("not connected")})`)));
+        f.online ? nm(f.path) : `${nm(f.path)} (${tr("not connected")})`)));
     sel.addEventListener("change", () => save({ upload_root: +sel.value }));
     out.push(h("div", { class: "setting" },
       h("div", { class: "txt" }, h("strong", {}, "Save uploads in"),
