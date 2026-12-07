@@ -16,7 +16,8 @@ Android app that backs up the phone's photos to the PC.
   It reaches the PC through Tailscale, at home and away. Photos the PC already has are skipped
   before anything is sent, files go in full quality with their GPS position, and a dropped
   connection goes on where it stopped. **Share → Send to PC** from any app, into an album if you
-  like. Pair it with the same QR code as the phone page. In English and German
+  like. Pair it with the same QR code as the phone page. In English, German, French, Spanish,
+  Italian and Dutch, like ImageSorter on the PC
 - Settings → Phone lists which phones use the app, whether their backup is on, and when the last
   photo arrived. iPhones keep using the phone page
 - **Calendar in fullscreen:** the new button at the top right of the calendar (or F while it is
