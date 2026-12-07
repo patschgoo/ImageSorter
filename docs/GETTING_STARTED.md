@@ -224,8 +224,9 @@ Windows allows ImageSorter on the network (Windows Security → Firewall → All
 **New phone photos without cables.** With [Syncthing](https://syncthing.net), the photos and
 videos you take on the phone are copied to the PC by themselves:
 
-1. Install Syncthing on the PC (for example *Syncthing Windows Setup*) and **Syncthing-Fork** on
-   the phone, and connect the two (scan the PC's device ID with the phone).
+1. Install Syncthing on the PC (Settings → Phone → **Install**, or *Syncthing Windows Setup*) and
+   **Syncthing-Fork** from F-Droid on the phone (the original Android app was discontinued; there
+   is none for iPhone), and connect the two (scan the PC's device ID with the phone).
 2. On the phone, share the camera folder (`DCIM/Camera`) with the PC as **Send only**, so nothing
    on the phone is ever changed from the PC. On the PC, accept it into a folder like
    `Pictures\Phone`.
@@ -298,14 +299,41 @@ adds what is new; files on a drive that is not connected are left out and counte
 **Clean up.** Finds **Series** (bursts and the same shot taken several times, from the same camera,
 a few seconds apart), photos that **Look the same** (a smaller copy from WhatsApp, a photo saved
 again) and **Copies** (the very same file in more than one place). The best one is marked: the
-sharpest and best lit of a series, the biggest of the look-alikes. Nothing is deleted there; click a
-photo to see it large, **Show in folder** to decide in Explorer, **Favourite the best**, or put the
-others in an album to look at later.
+sharpest and best lit of a series, the biggest of the look-alikes. **Others to the Recycle Bin…**
+moves the rest to the Windows Recycle Bin; in Copies, **Recycle Bin…** next to a place moves that
+copy (never the last one). Or **Favourite the best**, or put the others in an album to look at later.
+
+**The Recycle Bin.** ImageSorter never deletes a file for good. **Recycle Bin…** (in Clean up, in the
+viewer, and in the bar under **Select**) moves files to the Windows Recycle Bin, where you restore
+them like any file deleted in Explorer. USB sticks, memory cards and network drives have no Recycle
+Bin (Windows would delete for good), so ImageSorter leaves files there alone and says so. Not on a
+NAS.
+
+**Kinds.** Next to where a file came from (camera, WhatsApp…), ImageSorter shows what it is: a
+camera photo or video, a **screenshot**, a **screen recording**, or a picture **downloaded** from
+the internet. It decides from the name and folder (in several languages, also `RPReplay` and
+iPhone's `IMG_1234.PNG` with its own screenshot note), the note Windows keeps on downloaded files
+(with the website), a downloads folder, web formats like WebP and GIF, camera data, and the shape
+of a screen (a PNG exactly the size of a monitor, or a picture as tall as a phone screen without
+camera data). A photo from one of your own cameras in Downloads (a cloud download) stays a camera
+photo. Most pictures received in a messenger have none of these and stay without a kind. The
+filters **Only camera photos**, Screenshots, Screen recordings and Downloaded are above the
+library; the viewer's **Kind** line says why. Downloaded pictures get no place and give none to
+other photos, and screenshots give none, so they cannot put your holiday in the wrong town.
 
 **Folders** lists your folders, how many files each has, and whether its drive is connected.
 Removing a folder only removes it from ImageSorter; your files are not touched.
 
 **Help** on the left explains every screen, with a box to find a topic.
+
+**Downloads and space** (Settings) lists what comes with ImageSorter (ExifTool, FFmpeg, the towns and
+the world map, Windows' text recognition), what each AI feature downloads, how big it is and about
+how long it takes on your connection (50 Mbit/s is assumed until the first download measures yours),
+and how much room the index takes, part by part. While a model downloads, its speed and the time left
+are shown. Under **Programs you can add**, **Install** installs Tailscale or Syncthing with winget,
+the installer built into Windows (Windows may ask for permission; without winget you get the
+download page), and **For the phone…** shows QR codes to the phone apps. ImageSorter cannot install
+anything on a phone.
 
 **Settings:** skip folders with a `.nomedia` file (app caches, WhatsApp "Private"), skip
 OneDrive/Dropbox files that are only in the cloud (on by default, so nothing gets downloaded),

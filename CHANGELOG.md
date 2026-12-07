@@ -52,8 +52,25 @@ Milestone 7: your library on your phone. And asking questions without the intern
   adds only what is new. On a NAS it downloads as a zip
 - **Clean up** finds series (bursts and the same shot taken several times), photos that look the
   same (a smaller copy from a messenger, saved again) and the very same file in several places,
-  and marks the best one: the sharpest and best lit, or the biggest. Nothing is deleted there;
-  open the folder and decide, favourite the best or put the others in an album
+  and marks the best one: the sharpest and best lit, or the biggest. **Others to the Recycle
+  Bin…** moves the rest to the Windows Recycle Bin; or favourite the best, or put the others in
+  an album
+- **Recycle Bin…** in Clean up, in the viewer and for everything selected. ImageSorter never
+  deletes for good: files go to the Windows Recycle Bin and can be restored there. Files on USB
+  sticks, memory cards and network drives (which have no Recycle Bin) are left alone, and the last
+  copy of a photo in Copies cannot be moved
+- **What kind of picture it is**: camera photo or video, screenshot, screen recording, or a
+  picture downloaded from the internet, next to where it came from (a screenshot sent on WhatsApp
+  is "WhatsApp" and "Screenshot"). Decided from names and folders in several languages, iPhone's
+  own note, Windows' note on downloaded files (with the website), camera data, and the shape of a
+  screen. Filter **Only camera photos**, Screenshots, Screen recordings or Downloaded; the viewer
+  says why. Downloaded pictures get no place and lend none, and screenshots lend none to the
+  photos around them, so the map and the places stay right
+- **Settings → Downloads and space**: what comes with ImageSorter, what each AI feature downloads
+  (size and about how long), the speed and time left while it downloads, and how much room the
+  index takes
+- **Install Tailscale / Install Syncthing** from Settings, with winget (the installer built into
+  Windows), and QR codes to the phone apps
 - **Help** inside the app: every screen explained, with a box to find a topic
 
 **Running and updating**

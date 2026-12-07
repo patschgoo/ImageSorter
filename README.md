@@ -80,7 +80,8 @@ There is no app to install: the phone uses a page in its browser, served by Imag
 (or NAS). It can search, scroll the timeline, play videos and open albums; it changes nothing.
 
 1. Install **Tailscale** (free) on the PC and on the phone, signed in with the same account. It
-   connects only your own devices, at home and away.
+   connects only your own devices, at home and away. Settings → Phone → **Install** installs it on
+   the PC; **For the phone…** shows QR codes to the app stores.
 2. In ImageSorter: Settings → **Phone** → turn it on and scan the QR code with the phone.
 3. In the phone's browser: **Add to Home screen** (Chrome: ⋮ menu; Safari: the Share button), so
    it opens like an app.
@@ -89,9 +90,10 @@ On a NAS, open `http://<your NAS>:8642/m` instead (the same password).
 
 **Getting new phone photos onto the PC without cables:**
 
-- **Android:** install **Syncthing** (from F-Droid or Google Play) on the phone and on the PC, let
-  it copy the camera folder to a folder on the PC and add that folder to ImageSorter. It is checked
-  every 2 minutes. Settings → Phone explains the steps.
+- **Android:** install **Syncthing** on the PC (Settings → Phone → **Install** does it with
+  winget) and **Syncthing-Fork** from F-Droid on the phone (the original Android app was
+  discontinued), let it copy the camera folder to a folder on the PC and add that folder to
+  ImageSorter. It is checked every 2 minutes. Settings → Phone explains the steps.
 - **iPhone:** there is no official Syncthing for iOS. Use **iCloud for Windows** (Photos, with
   *Download originals*) and add its iCloud Photos folder, or import with the cable (Windows Photos
   app → Import) into a folder that ImageSorter watches.
@@ -233,7 +235,12 @@ Under it, **milestone 1 (skeleton)**:
 - **Copy out** what you see (after a search, a day, a person, a place or an album) to a folder,
   sorted by date, by place or all in one; on a NAS as a zip
 - **Clean up**: bursts and series of almost the same shot, photos that look the same (a smaller
-  WhatsApp copy) and the same file in several places, with the best one marked. Nothing is deleted
+  WhatsApp copy) and the same file in several places, with the best one marked. What you do not
+  want goes to the **Recycle Bin** (never deleted for good), also from the viewer and Select
+- **Kind**: camera photos, screenshots, screen recordings and downloaded pictures told apart,
+  with an **Only camera photos** filter; downloads and screenshots no longer put photos on the map
+- **Downloads and space** in Settings: sizes, download times, speed and time left, room the index
+  takes, and **Install** buttons for Tailscale and Syncthing
 - **Update now** in one click, and an optional weekly check (off at first)
 - **Start with Windows** in the tray (off at first) and a look for new files every hour
 - **Backup of your work** (names, places you set, albums, settings) in one small file, saved weekly
