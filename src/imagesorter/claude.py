@@ -741,24 +741,131 @@ class Local:
 
 
 # ---------------------------------------------------------------------------
+# A library on a NAS: Claude Desktop on a PC asks it through the bridge (mcp.py --nas)
+# ---------------------------------------------------------------------------
+KEY_ENV = "IMAGESORTER_NAS_KEY"
+
+
+def _key_hash(key: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def new_key(conn: sqlite3.Connection, name: str) -> str:
+    """A key for one PC's Claude Desktop (only its hash is kept). It opens the Claude tools, nothing else."""
+    import secrets
+
+    key = "isk_" + secrets.token_urlsafe(32)
+    name = " ".join((name or "").split())[:60] or "A PC"
+    with transaction(conn):
+        conn.execute("INSERT INTO claude_keys(name, key_hash, created_at) VALUES (?,?,?)", (name, _key_hash(key), time.time()))
+    return key
+
+
+def key_for(conn: sqlite3.Connection, key: str | None) -> dict | None:
+    if not key or len(key) > 200:
+        return None
+    r = conn.execute("SELECT key_id, name, last_used FROM claude_keys WHERE key_hash=?", (_key_hash(key),)).fetchone()
+    if r is None:
+        return None
+    if not r["last_used"] or time.time() - r["last_used"] > 60:
+        with transaction(conn):
+            conn.execute("UPDATE claude_keys SET last_used=? WHERE key_id=?", (time.time(), r["key_id"]))
+    return {"id": r["key_id"], "name": r["name"]}
+
+
+def keys(conn: sqlite3.Connection) -> list[dict]:
+    return [{"id": r["key_id"], "name": r["name"], "added": r["created_at"], "last_used": r["last_used"]}
+            for r in conn.execute("SELECT * FROM claude_keys ORDER BY key_id")]
+
+
+def remove_key(conn: sqlite3.Connection, key_id: int) -> bool:
+    with transaction(conn):
+        return conn.execute("DELETE FROM claude_keys WHERE key_id=?", (key_id,)).rowcount > 0
+
+
+class RemoteError(Exception):
+    pass
+
+
+class Remote:
+    """The library of ImageSorter on a NAS, asked over the network with a key (no index on this PC)."""
+
+    TIMEOUT_S = 180
+
+    def __init__(self, url: str, key: str) -> None:
+        url = (url or "").strip()
+        if not url:
+            raise RemoteError("No address for ImageSorter on the NAS.")
+        if "://" not in url:
+            url = "http://" + url
+        self.url = url.rstrip("/")
+        self.key = (key or "").strip()
+        if not self.key:
+            raise RemoteError(f"No key for {self.url}: make one in ImageSorter on the NAS (Settings, Ask Claude).")
+
+    def _post(self, path: str, body: dict) -> dict:
+        import urllib.error
+        import urllib.request
+
+        req = urllib.request.Request(self.url + path, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.key}",
+                                              "User-Agent": "ImageSorter-mcp"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.TIMEOUT_S) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read().decode("utf-8")).get("error")
+            except (ValueError, UnicodeDecodeError, AttributeError):
+                msg = None
+            if e.code == 401:
+                raise RemoteError(f"ImageSorter on the NAS ({self.url}) did not accept the key: it was removed there, "
+                                  "or mistyped. Make a new one in ImageSorter on the NAS (Settings, Ask Claude).") from e
+            raise RemoteError(f"ImageSorter on the NAS ({self.url}) answered: {msg or e.reason}") from e
+        except (OSError, ValueError) as e:
+            raise RemoteError(f"Could not reach ImageSorter on the NAS at {self.url}: {getattr(e, 'reason', e)}. "
+                              "Is the NAS on, and this PC in the same network (or in Tailscale)?") from e
+
+    def tools(self) -> list[dict]:
+        return self._post("/api/claude/tools", {})["tools"]
+
+    def call(self, name: str, args: dict) -> dict:
+        return self._post("/api/claude/tool", {"name": name, "arguments": args})
+
+
+# ---------------------------------------------------------------------------
 # Claude Desktop
 # ---------------------------------------------------------------------------
 SERVER_NAME = "imagesorter"
 SYSTEM = "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else "linux"
 
 
-def bridge_command(data_dir) -> dict:
-    """How Claude Desktop starts the bridge: the entry for its mcpServers."""
+def bridge_command(data_dir, nas: tuple[str, str] | None = None) -> dict:
+    """How Claude Desktop starts the bridge: the entry for its mcpServers. With nas=(address, key)
+    the bridge asks ImageSorter on that NAS instead of the index on this PC."""
     from imagesorter.paths import default_data_dir
 
     if getattr(sys, "frozen", False):
         exe = Path(sys.executable).with_name("ImageSorter-mcp.exe" if os.name == "nt" else "ImageSorter-mcp")
-        entry = {"command": str(exe), "args": []}
+        entry: dict = {"command": str(exe), "args": []}
     else:
         entry = {"command": sys.executable, "args": ["-m", "imagesorter.mcp"]}
-    if Path(data_dir).resolve() != default_data_dir().resolve():
+    if nas:
+        entry["args"] += ["--nas", Remote(*nas).url]
+        entry["env"] = {KEY_ENV: nas[1].strip()}
+    elif Path(data_dir).resolve() != default_data_dir().resolve():
         entry["args"] += ["--data-dir", str(Path(data_dir).resolve())]
     return entry
+
+
+def entry_nas(entry) -> str | None:
+    """The NAS address a Claude Desktop entry of ours asks, or None for this PC's library."""
+    args = entry.get("args") if isinstance(entry, dict) else None
+    if isinstance(args, list) and "--nas" in args and args.index("--nas") + 1 < len(args):
+        return args[args.index("--nas") + 1]
+    return None
 
 
 def desktop_configs() -> list[Path]:
@@ -783,12 +890,17 @@ def desktop_configs() -> list[Path]:
 def desktop_state(data_dir) -> dict:
     entry = bridge_command(data_dir)
     configs = []
+    nas = None
     for path in desktop_configs():
         added = False
         if path.is_file():
             try:
                 cfg = json.loads(path.read_text(encoding="utf-8") or "{}")
-                added = (cfg.get("mcpServers") or {}).get(SERVER_NAME) == entry
+                have = (cfg.get("mcpServers") or {}).get(SERVER_NAME)
+                if isinstance(have, dict) and have.get("command") == entry["command"] and entry_nas(have):
+                    added, nas = True, entry_nas(have)
+                else:
+                    added = have == entry
             except (OSError, ValueError, AttributeError):
                 pass
         configs.append({"path": str(path), "exists": path.is_file(), "added": added})
@@ -797,14 +909,15 @@ def desktop_state(data_dir) -> dict:
         "snippet": json.dumps({"mcpServers": {SERVER_NAME: entry}}, indent=2),
         "configs": configs,
         "added": any(c["added"] for c in configs),
+        "nas": nas,                      # Claude Desktop asks ImageSorter on this NAS, not this PC
         # Claude Desktop makes its folder when it first runs.
         "installed": any(Path(c["path"]).parent.is_dir() for c in configs),
     }
 
 
-def add_to_desktop(data_dir) -> list[str]:
+def add_to_desktop(data_dir, nas: tuple[str, str] | None = None) -> list[str]:
     """Add ImageSorter to every Claude Desktop config (keeping a backup); returns the files changed."""
-    entry = bridge_command(data_dir)
+    entry = bridge_command(data_dir, nas)
     paths = [p for p in desktop_configs() if p.is_file()] or desktop_configs()[:1]
     changed = []
     for path in paths:

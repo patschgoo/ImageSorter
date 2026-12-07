@@ -6,6 +6,9 @@ are in claude.py; they read the index directly, so ImageSorter itself does not
 need to be open. Whether Claude may use them at all, and whether it may see
 pictures and folders, is set in ImageSorter's Settings and checked on every call.
 
+With --nas ADDRESS (and the key in IMAGESORTER_NAS_KEY), the library is the one of ImageSorter on
+a NAS: each tool call is sent there (claude.Remote), and the NAS's own switches apply.
+
 Nothing but protocol messages may go to stdout: logs go to logs/mcp.log.
 """
 
@@ -38,8 +41,9 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR =
 
 
 class Server:
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, remote=None) -> None:
         self.data_dir = Path(data_dir)
+        self.remote = remote            # claude.Remote: the library is on a NAS
         self._local = None
 
     @property
@@ -69,9 +73,7 @@ class Server:
             elif method == "ping":
                 result = {}
             elif method == "tools/list":
-                from imagesorter.claude import TOOLS
-
-                result = {"tools": TOOLS}
+                result = {"tools": self.tools()}
             elif method == "tools/call":
                 result = self.call(params)
             elif method in ("resources/list", "prompts/list"):
@@ -99,13 +101,29 @@ class Server:
             "instructions": INSTRUCTIONS,
         }
 
+    def tools(self) -> list[dict]:
+        from imagesorter.claude import TOOLS, RemoteError
+
+        if self.remote is not None:
+            try:
+                return self.remote.tools()      # the NAS's own, if it runs another version
+            except (RemoteError, KeyError, TypeError) as e:
+                log.warning("tools from the NAS: %s", e)
+        return TOOLS
+
     def call(self, params: dict) -> dict:
         name = params.get("name")
         args = params.get("arguments") or {}
         if not isinstance(name, str) or not isinstance(args, dict):
             raise _ParamsError("tools/call needs a name and an arguments object")
-        from imagesorter.claude import TOOL_NAMES, call
+        from imagesorter.claude import TOOL_NAMES, RemoteError, call
 
+        if self.remote is not None:
+            log.info("tool %s on %s", name, self.remote.url)
+            try:
+                return self.remote.call(name, args)
+            except RemoteError as e:
+                return {"content": [{"type": "text", "text": str(e)}], "isError": True}
         if name not in TOOL_NAMES:
             raise _ParamsError(f"Unknown tool: {name}")
         if not self.local.exists():
@@ -159,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="ImageSorter-mcp",
                                 description="ImageSorter for Claude Desktop (an MCP server on stdin and stdout)")
     p.add_argument("--data-dir", type=Path, default=None, help="the folder with ImageSorter's index")
+    p.add_argument("--nas", default=None, metavar="ADDRESS",
+                   help="ask ImageSorter on a NAS (http://nas:47390) instead; the key goes in IMAGESORTER_NAS_KEY")
     p.add_argument("--version", action="version", version=f"ImageSorter {__version__}")
     p.add_argument("--remove-from-claude-desktop", action="store_true",
                    help="take ImageSorter out of Claude Desktop's settings and exit (the uninstaller runs this)")
@@ -178,8 +198,20 @@ def main(argv: list[str] | None = None) -> int:
     # Keep stdout for the protocol alone: anything printed by accident goes to stderr.
     out = sys.stdout.buffer
     sys.stdout = sys.stderr
+    remote = None
+    if args.nas:
+        import os
+
+        from imagesorter.claude import KEY_ENV, Remote, RemoteError
+
+        try:
+            remote = Remote(args.nas, os.environ.get(KEY_ENV, ""))
+        except RemoteError as e:
+            print(e, file=sys.stderr)
+            return 2
+        log.info("asking ImageSorter on %s", remote.url)
     try:
-        Server(data_dir).serve(sys.stdin.buffer, out)
+        Server(data_dir, remote).serve(sys.stdin.buffer, out)
     except KeyboardInterrupt:
         pass
     log.info("stopped")

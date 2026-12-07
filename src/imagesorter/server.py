@@ -524,6 +524,15 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/login" and method == "POST":
             server_login(self)
             return False
+        auth = self.headers.get("Authorization") or ""
+        if path in ("/api/claude/tool", "/api/claude/tools") and method == "POST" and auth.startswith("Bearer "):
+            # Claude Desktop on a PC (mcp.py --nas): its key opens these two, nothing else.
+            with self.app.db() as conn:
+                who = claude.key_for(conn, auth[7:].strip())
+            if who is None:
+                raise ApiError(401, "This key is not known here (removed in Settings, Ask Claude?).")
+            (api_claude_tool if path.endswith("/tool") else api_claude_tools)(self)
+            return False
         with self.app.db() as conn:
             self.login = nas.login_for(conn, nas.cookie_key(self.headers.get("Cookie")))
         if path in ("/", "/m", "/m/"):
@@ -1630,12 +1639,15 @@ def api_claude(h: _Handler) -> None:
     with h.app.db() as conn:
         st = claude.settings(conn)
         shared = claude.shared(conn)
+        keys = claude.keys(conn) if h.app.server is not None else []
         totals = conn.execute("SELECT COUNT(*), COALESCE(SUM(items),0), COALESCE(SUM(pictures),0) FROM claude_log").fetchone()
     h._json({
         **st,
         "log": shared,
         "totals": {"calls": totals[0], "items": totals[1], "pictures": totals[2]},
-        "desktop": claude.desktop_state(h.app.data_dir),
+        "desktop": claude.desktop_state(h.app.data_dir) if h.app.server is None else None,
+        "server": h.app.server is not None,
+        "keys": keys,
         "faces_ready": claude.face_model(h.app.data_dir) is not None,
         "frames_kept": frames_stage.usage(h.app.data_dir),
         "tools": [{"name": t["name"], "title": t["title"]} for t in claude.TOOLS],
@@ -1661,12 +1673,23 @@ def api_claude_frames_forget(h: _Handler) -> None:
 
 
 def api_claude_desktop(h: _Handler) -> None:
-    """Add ImageSorter to Claude Desktop's settings, or take it out."""
+    """Add ImageSorter to Claude Desktop's settings, or take it out. {"nas": {"url", "key"}}: Claude
+    Desktop on this PC asks the library on a NAS (tried first)."""
+    body = h.body()
+    nas_cfg = body.get("nas")
     try:
-        if h.body().get("remove"):
+        if body.get("remove"):
             changed = claude.remove_from_desktop()
+        elif isinstance(nas_cfg, dict):
+            remote = claude.Remote(str(nas_cfg.get("url") or ""), str(nas_cfg.get("key") or ""))
+            answer = remote.call("library_overview", {})
+            if answer.get("isError"):
+                raise ApiError(400, "ImageSorter on the NAS answered: " + "".join(c.get("text", "") for c in answer.get("content", [])))
+            changed = claude.add_to_desktop(h.app.data_dir, (remote.url, remote.key))
         else:
             changed = claude.add_to_desktop(h.app.data_dir)
+    except claude.RemoteError as e:
+        raise ApiError(400, str(e)) from e
     except (OSError, ValueError) as e:
         raise ApiError(400, str(e)) from e
     h._json({"changed": changed, "desktop": claude.desktop_state(h.app.data_dir)})
@@ -1677,6 +1700,39 @@ def api_claude_try(h: _Handler) -> None:
     body = h.body()
     res = claude.call(h.app, str(body.get("tool") or ""), body.get("arguments") or {})
     h._json(res.as_mcp())
+
+
+def api_claude_tool(h: _Handler) -> None:
+    """One tool call from the bridge on a PC (mcp.py --nas), with this library's own switches."""
+    body = h.body()
+    args = body.get("arguments") or {}
+    res = claude.call(h.app, str(body.get("name") or ""), args if isinstance(args, dict) else {})
+    h._json(res.as_mcp())
+
+
+def api_claude_tools(h: _Handler) -> None:
+    h._json({"tools": claude.TOOLS})
+
+
+def api_claude_keys(h: _Handler) -> None:
+    with h.app.db() as conn:
+        h._json({"keys": claude.keys(conn)})
+
+
+def api_claude_key_new(h: _Handler) -> None:
+    """On a NAS: a key for Claude Desktop on one PC. Shown once."""
+    if h.app.server is None:
+        raise ApiError(400, "Keys are for a library on a NAS.")
+    with h.app.db() as conn:
+        key = claude.new_key(conn, str(h.body().get("name") or "A PC"))
+        h._json({"key": key, "keys": claude.keys(conn)})
+
+
+def api_claude_key_remove(h: _Handler, key_id: str) -> None:
+    with h.app.db() as conn:
+        if not claude.remove_key(conn, int(key_id)):
+            raise ApiError(404, "No such key.")
+        h._json({"ok": True, "keys": claude.keys(conn)})
 
 
 def api_claude_log_clear(h: _Handler) -> None:
@@ -2633,6 +2689,11 @@ ROUTES = [
     ("POST", r"/api/claude/settings", api_claude_settings),
     ("POST", r"/api/claude/desktop", api_claude_desktop),
     ("POST", r"/api/claude/try", api_claude_try),
+    ("POST", r"/api/claude/tool", api_claude_tool),
+    ("POST", r"/api/claude/tools", api_claude_tools),
+    ("GET", r"/api/claude/keys", api_claude_keys),
+    ("POST", r"/api/claude/keys", api_claude_key_new),
+    ("DELETE", r"/api/claude/keys/(\d+)", api_claude_key_remove),
     ("POST", r"/api/claude/log/clear", api_claude_log_clear),
     ("POST", r"/api/claude/frames/forget", api_claude_frames_forget),
     ("GET", r"/api/ask", api_ask_state),

@@ -80,34 +80,8 @@ async function fillClaudeCard(card) {
   }
   card.append(h("p", { class: "sub" }, "Never shared: your files themselves, people you hid, faces you did not name. Claude can only read; it cannot change or delete anything."));
 
-  // Claude Desktop
-  const d = c.desktop;
-  const addBtn = h("button", { type: "button", class: `btn small ${d.added ? "" : "primary"}`, onclick: async () => {
-    try {
-      const r = await api("POST", "/claude/desktop", {});
-      if (!c.enabled) await api("POST", "/claude/settings", { enabled: true });
-      await dialog({ title: "Added to Claude Desktop",
-        message: "Quit Claude Desktop (also from the taskbar corner) and open it again. Then ask Claude about your photos; it asks before it uses ImageSorter the first time." +
-          (r.changed.length > 1 ? `\n\nChanged: ${r.changed.join(", ")}` : ""), cancelLabel: null });
-    } catch (e) { toast(e.message, 8000); }
-    fillClaudeCard(card);
-  } }, d.added ? "Add again" : "Add to Claude Desktop");
-  const removeBtn = d.added ? h("button", { type: "button", class: "btn small", onclick: async () => {
-    try { await api("POST", "/claude/desktop", { remove: true }); toast("Removed from Claude Desktop. Restart it to take effect."); } catch (e) { toast(e.message); }
-    fillClaudeCard(card);
-  } }, "Remove") : null;
-  card.append(h("div", { class: "setting" },
-    h("div", { class: "txt" }, h("strong", {}, "Claude Desktop"),
-      h("span", {}, d.added ? "ImageSorter is in Claude Desktop’s settings. It works while ImageSorter is closed, too."
-        : d.installed ? "Adds ImageSorter to Claude Desktop’s settings (a backup of them is kept)."
-        : "Claude Desktop was not found on this PC. Install it from claude.ai/download, open it once, then add ImageSorter here.")),
-    h("div", { class: "actions-row" }, removeBtn, addBtn)));
-  const copy = h("button", { type: "button", class: "btn small", onclick: async () => {
-    try { await navigator.clipboard.writeText(d.snippet); toast("Copied."); } catch { toast("Could not copy."); }
-  } }, "Copy");
-  card.append(h("details", { class: "claude-manual" }, h("summary", {}, "Set it up by hand, or in another app that supports MCP"),
-    h("p", { class: "sub" }, "Add this to the app’s MCP settings (in Claude Desktop: Settings → Developer → Edit Config):"),
-    h("pre", { class: "snippet" }, d.snippet), copy));
+  if (c.server) claudeKeys(card, c);
+  else claudeDesktop(card, c);
 
   // What was shared
   card.append(h("h3", {}, "Shared with Claude"));
@@ -129,6 +103,95 @@ async function fillClaudeCard(card) {
       try { await api("POST", "/claude/log/clear", {}); toast("Cleared."); } catch (e) { toast(e.message); }
       fillClaudeCard(card);
     } }, "Clear the list")));
+}
+
+// On a NAS: keys for Claude Desktop on the PCs (their ImageSorter bridge asks this library with one).
+function claudeKeys(card, c) {
+  const make = h("button", { type: "button", class: "btn small primary", onclick: async () => {
+    const name = await dialog({ title: "A key for which PC?", message: "A name to tell the keys apart, such as the PC's name.", okLabel: "Make a key", input: { placeholder: "Living room PC" } });
+    if (!name) return;
+    let r;
+    try { r = await api("POST", "/claude/keys", { name }); } catch (e) { toast(e.message); return; }
+    if (!c.enabled) await api("POST", "/claude/settings", { enabled: true }).catch(() => {});
+    const copy = h("button", { type: "button", class: "btn small", onclick: async () => {
+      try { await navigator.clipboard.writeText(r.key); toast("Key copied."); } catch { toast("Could not copy: select the key and copy it."); }
+    } }, "Copy the key");
+    const back = $("#dialog");
+    back.innerHTML = "";
+    const done = () => { back.hidden = true; back.innerHTML = ""; fillClaudeCard(card); };
+    back.append(h("div", { class: "dialog", role: "alertdialog", "aria-modal": "true", "aria-label": "The key for Claude Desktop" },
+      h("h2", {}, `The key for ${name}`),
+      h("p", {}, "It is shown only now. On that PC:"),
+      h("ol", { class: "steps" },
+        h("li", {}, "Install ImageSorter (the same version) and Claude Desktop, and open Claude Desktop once."),
+        h("li", {}, "In ImageSorter there: Settings → Ask Claude → “My library is on a NAS”."),
+        h("li", {}, "Type this NAS’s address, ", h("code", {}, location.origin), ", paste the key, and click Connect.")),
+      h("pre", { class: "snippet" }, r.key), copy,
+      h("p", { class: "sub" }, "The key only lets Claude Desktop use the search tools with the switches above: no browsing, no settings, no changes. Remove it here to stop it."),
+      h("div", { class: "actions" }, h("button", { type: "button", class: "btn primary", onclick: done }, "Done"))));
+    back.hidden = false;
+  } }, c.keys.length ? "Make a key for another PC" : "Make a key for a PC");
+  card.append(h("div", { class: "setting" },
+    h("div", { class: "txt" }, h("strong", {}, "Claude Desktop on a PC"),
+      h("span", {}, "Claude Desktop runs on a PC or Mac, not on the NAS. With a key, ImageSorter on that PC passes Claude’s questions to this library: Claude searches the NAS, and the switches above apply.")),
+    make));
+  if (c.keys.length) {
+    card.append(h("div", { class: "phone-devices" }, c.keys.map((k) => h("div", { class: "row" },
+      h("div", { class: "txt" }, h("strong", {}, k.name),
+        h("span", { class: "sub" }, `Made ${fmtDay(k.added)}${k.last_used ? `, last used ${fmtAgo(k.last_used)}` : ", not used yet"}`)),
+      h("button", { type: "button", class: "btn small", onclick: async () => {
+        const ok = await dialog({ title: `Remove the key for ${k.name}?`, message: "Claude Desktop on that PC can no longer search this library.", okLabel: "Remove" });
+        if (!ok) return;
+        try { await api("DELETE", `/claude/keys/${k.id}`); toast("Key removed."); } catch (e) { toast(e.message); }
+        fillClaudeCard(card);
+      } }, "Remove")))));
+  }
+}
+
+function claudeDesktop(card, c) {
+  const d = c.desktop;
+  const addBtn = h("button", { type: "button", class: `btn small ${d.added ? "" : "primary"}`, onclick: async () => {
+    try {
+      const r = await api("POST", "/claude/desktop", {});
+      if (!c.enabled) await api("POST", "/claude/settings", { enabled: true });
+      await dialog({ title: "Added to Claude Desktop",
+        message: "Quit Claude Desktop (also from the taskbar corner) and open it again. Then ask Claude about your photos; it asks before it uses ImageSorter the first time." +
+          (r.changed.length > 1 ? `\n\nChanged: ${r.changed.join(", ")}` : ""), cancelLabel: null });
+    } catch (e) { toast(e.message, 8000); }
+    fillClaudeCard(card);
+  } }, d.added ? "Add again" : "Add to Claude Desktop");
+  const removeBtn = d.added ? h("button", { type: "button", class: "btn small", onclick: async () => {
+    try { await api("POST", "/claude/desktop", { remove: true }); toast("Removed from Claude Desktop. Restart it to take effect."); } catch (e) { toast(e.message); }
+    fillClaudeCard(card);
+  } }, "Remove") : null;
+  card.append(h("div", { class: "setting" },
+    h("div", { class: "txt" }, h("strong", {}, "Claude Desktop"),
+      h("span", {}, d.nas ? `Claude Desktop searches the library of ImageSorter on the NAS at ${d.nas}. “Add” switches it back to the library on this PC.`
+        : d.added ? "ImageSorter is in Claude Desktop’s settings. It works while ImageSorter is closed, too."
+        : d.installed ? "Adds ImageSorter to Claude Desktop’s settings (a backup of them is kept)."
+        : "Claude Desktop was not found on this PC. Install it from claude.ai/download, open it once, then add ImageSorter here.")),
+    h("div", { class: "actions-row" }, removeBtn, addBtn)));
+  const copy = h("button", { type: "button", class: "btn small", onclick: async () => {
+    try { await navigator.clipboard.writeText(d.snippet); toast("Copied."); } catch { toast("Could not copy."); }
+  } }, "Copy");
+  const url = h("input", { type: "url", placeholder: "http://nas:47390", "aria-label": "Address of ImageSorter on the NAS", class: "mono", value: d.nas || "" });
+  const key = h("input", { type: "password", placeholder: "isk_…", "aria-label": "Key from the NAS", class: "mono", autocomplete: "off" });
+  const connect = h("button", { type: "button", class: "btn small primary", onclick: async () => {
+    connect.disabled = true;
+    try {
+      await api("POST", "/claude/desktop", { nas: { url: url.value, key: key.value } });
+      await dialog({ title: "Claude Desktop now searches the NAS",
+        message: "Quit Claude Desktop (also from the taskbar corner) and open it again. The switches for what Claude may see are the ones in ImageSorter on the NAS.", cancelLabel: null });
+      fillClaudeCard(card);
+    } catch (e) { toast(e.message, 9000); connect.disabled = false; }
+  } }, "Connect");
+  card.append(h("details", { class: "claude-manual", ...(d.nas ? { open: true } : {}) }, h("summary", {}, "My library is on a NAS"),
+    h("p", { class: "sub" }, "If ImageSorter runs on a NAS, Claude Desktop on this PC can search the library there. Make a key in ImageSorter on the NAS (Settings → Ask Claude → “Make a key for a PC”), then type the NAS’s address and the key here."),
+    h("div", { class: "inline-form" }, url, key, connect)));
+  card.append(h("details", { class: "claude-manual" }, h("summary", {}, "Set it up by hand, or in another app that supports MCP"),
+    h("p", { class: "sub" }, "Add this to the app’s MCP settings (in Claude Desktop: Settings → Developer → Edit Config):"),
+    h("pre", { class: "snippet" }, d.snippet), copy));
+
 }
 
 function claudeAsked(req) {

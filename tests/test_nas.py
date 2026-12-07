@@ -10,7 +10,7 @@ import pytest
 from imagesorter import jobs, nas
 from imagesorter.server import AppServer
 
-from test_app import make_photo, wait_idle
+from test_app import make_photo, server, wait_idle  # noqa: F401 - the server fixture
 
 
 class Browser:
@@ -168,3 +168,75 @@ def test_password_hashes():
     assert nas.verify_password("correct horse", stored)
     assert not nas.verify_password("wrong", stored) and not nas.verify_password("x", "garbage")
     assert nas.browser_name("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit Version/17.0 Mobile Safari/604.1") == "Safari on iPhone"
+
+
+def test_claude_desktop_on_a_pc_searches_the_library_on_the_nas(nas_server, tmp_path, monkeypatch):
+    from imagesorter import claude, mcp
+
+    b = Browser(nas_server)
+    b.go("POST", "/api/login", {"password": "long enough", "code": "ABCD-1234-EF56"})
+    b.go("POST", "/api/roots", {"path": str(tmp_path / "photos")})
+    wait_idle(nas_server.indexer)
+    st = b.go("GET", "/api/claude")[1]
+    assert st["server"] is True and st["desktop"] is None and st["keys"] == []
+    status, made, _ = b.go("POST", "/api/claude/keys", {"name": "Living room PC"})
+    assert status == 200 and made["key"].startswith("isk_") and made["keys"][0]["name"] == "Living room PC"
+    key = made["key"]
+    url = f"http://127.0.0.1:{nas_server.port}"
+
+    # The key opens the Claude tools, and nothing else; a wrong key nothing at all.
+    bearer = Browser(nas_server)
+    auth = {"Authorization": f"Bearer {key}"}
+    assert bearer.go("POST", "/api/claude/tool", {"name": "library_overview"}, headers=auth)[1]["isError"]   # off on the NAS
+    b.go("POST", "/api/claude/settings", {"enabled": True})
+    r = bearer.go("POST", "/api/claude/tool", {"name": "library_overview", "arguments": {}}, headers=auth)[1]
+    assert not r["isError"] and "1" in r["content"][0]["text"]
+    for method, path in (("GET", "/api/state"), ("GET", "/api/claude"), ("POST", "/api/claude/keys"),
+                         ("GET", "/api/media"), ("POST", "/api/claude/try")):
+        assert bearer.go(method, path, {} if method == "POST" else None, headers=auth)[0] == 401, path
+    assert bearer.go("POST", "/api/claude/tool", {"name": "library_overview"},
+                     headers={"Authorization": "Bearer isk_wrong"})[0] == 401
+
+    # The bridge on the PC, as Claude Desktop starts it with --nas.
+    srv = mcp.Server(tmp_path / "pc-data", claude.Remote(url, key))
+    tools = srv.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    assert {t["name"] for t in tools} == claude.TOOL_NAMES
+    r = srv.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "search", "arguments": {"query": "IMG_0001"}}})["result"]
+    assert not r["isError"] and "IMG_0001" in r["content"][0]["text"]
+    assert b.go("GET", "/api/claude")[1]["log"][0]["tool"] == "search"            # listed on the NAS
+
+    # Removed on the NAS: the bridge says so.
+    b.go("DELETE", f"/api/claude/keys/{made['keys'][0]['id']}")
+    r = srv.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "search", "arguments": {}}})
+    assert r["result"]["isError"] and "did not accept the key" in r["result"]["content"][0]["text"]
+    bad = mcp.Server(tmp_path / "pc-data", claude.Remote("http://127.0.0.1:9", "isk_x"))
+    r = bad.handle({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "search", "arguments": {}}})
+    assert r["result"]["isError"] and "Could not reach" in r["result"]["content"][0]["text"]
+    monkeypatch.delenv(claude.KEY_ENV, raising=False)
+    assert mcp.main(["--nas", url, "--data-dir", str(tmp_path / "pc-data")]) == 2      # no key
+
+
+def test_a_pc_connects_claude_desktop_to_the_nas(nas_server, server, tmp_path):  # noqa: F811
+    from imagesorter import claude
+
+    from test_app import call
+
+    b = Browser(nas_server)
+    b.go("POST", "/api/login", {"password": "long enough", "code": "ABCD-1234-EF56"})
+    b.go("POST", "/api/claude/settings", {"enabled": True})
+    key = b.go("POST", "/api/claude/keys", {"name": "PC"})[1]["key"]
+    url = f"127.0.0.1:{nas_server.port}"
+
+    st = call(server, "GET", "/api/claude")[1]["desktop"]
+    path = __import__("pathlib").Path(st["configs"][0]["path"])
+    path.parent.mkdir(parents=True)
+    assert call(server, "POST", "/api/claude/desktop", {"nas": {"url": url, "key": "isk_wrong"}})[0] == 400
+    assert not path.exists()
+    status, r, _ = call(server, "POST", "/api/claude/desktop", {"nas": {"url": url, "key": key}})
+    assert status == 200 and r["desktop"]["nas"] == f"http://{url}" and r["desktop"]["added"]
+    entry = __import__("json").loads(path.read_text(encoding="utf-8"))["mcpServers"]["imagesorter"]
+    assert entry["args"][-2:] == ["--nas", f"http://{url}"] and entry["env"] == {claude.KEY_ENV: key}
+    # Back to the library on this PC.
+    r = call(server, "POST", "/api/claude/desktop", {})[1]
+    assert r["desktop"]["nas"] is None and r["desktop"]["added"]

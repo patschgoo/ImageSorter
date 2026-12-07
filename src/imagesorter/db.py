@@ -267,6 +267,15 @@ CREATE TABLE IF NOT EXISTS web_logins (
     last_seen   REAL
 );
 
+-- Keys for Claude Desktop on a PC to search the library on this NAS (claude.py, mcp.py --nas).
+CREATE TABLE IF NOT EXISTS claude_keys (
+    key_id      INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    key_hash    TEXT NOT NULL UNIQUE,    -- sha256 of the key
+    created_at  REAL NOT NULL,
+    last_used   REAL
+);
+
 -- Dates worked out from the files taken just before and after (see dates.py).
 CREATE TABLE IF NOT EXISTS date_guess (
     content_id  TEXT PRIMARY KEY,
