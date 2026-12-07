@@ -2,7 +2,10 @@
 
 A scan only reads file names, sizes and dates, plus a fingerprint (content
 ID) of new or changed files. Unchanged files cost nothing. A drive that is
-not connected is skipped and everything on it stays searchable.
+not connected is skipped and everything on it stays searchable. A drive that
+is unplugged while it is being scanned is left as it was at that moment: what
+was read is kept, nothing is marked missing or unreadable, and the rest is
+scanned when the drive is back.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ LINK_TAGS = (0xA0000003, 0xA000000C)  # IO_REPARSE_TAG_MOUNT_POINT, IO_REPARSE_T
 CLOUD_ONLY = FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
 
 COMMIT_EVERY = 200
+UNPLUGGED_NOTE = "drive was disconnected during the scan; the rest is scanned when it is back"
 
 
 @dataclass
@@ -64,6 +68,10 @@ class ScanStats:
                 getattr(self, name).extend(value)
             else:
                 setattr(self, name, getattr(self, name) + value)
+
+
+class DriveGone(Exception):
+    """The drive being scanned was disconnected in the middle of the scan."""
 
 
 @dataclass
@@ -98,8 +106,10 @@ def _skip_file(name: str) -> bool:
 
 
 def _walk(mount: str, root_rel: str, opts: ScanOptions, stats: ScanStats,
-          progress: Callable[[ScanStats, str], None] | None) -> tuple[list[_Found], list[str]]:
-    """Return media files under the root and the folders that could not be read."""
+          progress: Callable[[ScanStats, str], None] | None,
+          drive_gone: Callable[[], bool] | None = None) -> tuple[list[_Found], list[str]]:
+    """Return media files under the root and the folders that could not be read.
+    Raises DriveGone if a folder cannot be read because the drive went away."""
     found: list[_Found] = []
     failed: list[str] = []
     excluded = {_norm(p) for p in opts.exclude}
@@ -114,6 +124,8 @@ def _walk(mount: str, root_rel: str, opts: ScanOptions, stats: ScanStats,
             with os.scandir(long_path(abs_dir)) as it:
                 entries = list(it)
         except OSError as e:
+            if drive_gone is not None and drive_gone():
+                raise DriveGone(mount) from e
             failed.append(rel_dir)
             stats.errors.append(f"cannot read folder {abs_dir}: {e.strerror or e}")
             continue
@@ -253,7 +265,26 @@ def scan_root(
 
     volume_id = root["volume_id"]
     root_key = rel_key(root["rel_path"])
-    found, failed = _walk(mount, root["rel_path"], opts, stats, progress)
+
+    def drive_gone() -> bool:
+        try:
+            return resolver.locate(root["guid"], root["serial"]) is None
+        except OSError:
+            return True
+
+    def unplugged() -> ScanStats:
+        stats.roots_offline += 1
+        stats.notes.append(f"{root['added_as']}: {UNPLUGGED_NOTE}")
+        with transaction(conn):
+            conn.execute("UPDATE volumes SET is_online=0 WHERE volume_id=?", (volume_id,))
+        return stats
+
+    errors_before = len(stats.errors)
+    try:
+        found, failed = _walk(mount, root["rel_path"], opts, stats, progress, drive_gone)
+    except DriveGone:
+        del stats.errors[errors_before:]
+        return unplugged()
     failed_keys = [rel_key(f) for f in failed]
 
     existing = {
@@ -302,15 +333,21 @@ def scan_root(
     for start in range(0, len(to_hash), COMMIT_EVERY):
         chunk = to_hash[start:start + COMMIT_EVERY]
         hashed = []
+        gone = False
         for f in chunk:
             path = join_rel(mount, f.rel)
             try:
                 hashed.append((f, hasher(path), None))
             except OSError as e:
+                if drive_gone():
+                    gone = True    # keep what was read before, leave this file and the rest alone
+                    break
                 error = str(e.strerror or e)
                 stats.errors.append(f"cannot read {path}: {error}")
                 hashed.append((f, None, error))
         _write_hashed(conn, volume_id, existing, hashed, stats)
+        if gone:
+            return unplugged()
         if progress:
             progress(stats, chunk[-1].rel)
 

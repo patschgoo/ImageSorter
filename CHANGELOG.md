@@ -6,6 +6,11 @@ how to install.
 
 ## Unreleased
 
+- **A drive unplugged during indexing:** when a USB drive is pulled out or a NAS share drops away
+  in the middle of a long run, its files are no longer marked as failed, missing or unreadable.
+  ImageSorter notices the drive is gone, keeps what it already read, and goes on with the other
+  drives; the app says which drive went away. When the drive is connected again, indexing picks it
+  up by itself within about half a minute (Pause stops that waiting)
 - **Lighter globe on phones:** phones, small tablets and devices with little memory load a terrain
   picture half the size (1 MB instead of 2.7 MB, a quarter of the graphics memory). The globe looks
   the same; close up the online map takes over as before

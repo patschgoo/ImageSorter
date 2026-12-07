@@ -3,7 +3,9 @@
 Every step ("stage") has a version. Bumping it (a better model, a fixed bug)
 queues that step again for every file, and only that step.
 Work is only handed out for files on drives that are connected right now;
-the rest waits until the drive is back.
+the rest waits until the drive is back. A drive that is unplugged in the middle
+of a step (a USB drive pulled, a NAS share gone) does not fail its files: they
+are handed back and wait for the drive like the others.
 """
 
 from __future__ import annotations
@@ -11,10 +13,14 @@ from __future__ import annotations
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from imagesorter.db import now, transaction
 from imagesorter.paths import join_rel
+
+if TYPE_CHECKING:
+    from imagesorter.volumes import VolumeResolver
 
 MAX_ATTEMPTS = 3
 LEASE_SECONDS = 15 * 60
@@ -48,6 +54,7 @@ class WorkItem:
     path: str          # a readable path on a connected drive
     rel_path: str      # the same file relative to its drive (folder names hint at the source)
     size: int
+    volume_id: int | None = None   # the drive the path is on
 
 
 # A stage gets a batch and returns {content_id: None on success, or an error message}.
@@ -141,7 +148,7 @@ def claim(conn: sqlite3.Connection, stage: Stage, limit: int, lease_s: float = L
         rows = conn.execute(
             f"""
             SELECT s.content_id, m.kind, m.size,
-                   (SELECT v.last_mount || char(31) || f.rel_path
+                   (SELECT v.volume_id || char(31) || v.last_mount || char(31) || f.rel_path
                       FROM files f JOIN volumes v USING (volume_id)
                      WHERE f.content_id = s.content_id AND f.status = 'present' AND v.is_online = 1
                      ORDER BY f.file_id LIMIT 1) AS loc
@@ -159,8 +166,8 @@ def claim(conn: sqlite3.Connection, stage: Stage, limit: int, lease_s: float = L
         ).fetchall()
         items: list[WorkItem] = []
         for r in rows:
-            mount, rel = r["loc"].split("\x1f", 1)
-            items.append(WorkItem(r["content_id"], r["kind"], join_rel(mount, rel), rel, r["size"]))
+            vid, mount, rel = r["loc"].split("\x1f", 2)
+            items.append(WorkItem(r["content_id"], r["kind"], join_rel(mount, rel), rel, r["size"], int(vid)))
             conn.execute(
                 "UPDATE stage_state SET status='running', attempts=attempts+1, lease_until=?, updated_at=?"
                 " WHERE content_id=? AND stage=?",
@@ -211,6 +218,27 @@ class RunStats:
     done: int = 0
     failed: int = 0
     batches: int = 0
+    waiting: int = 0                                  # handed back: their drive went away
+    gone_volumes: set[int] = field(default_factory=set)
+
+
+def _gone_drives(conn: sqlite3.Connection, resolver: VolumeResolver, volume_ids: Iterable[int]) -> set[int]:
+    """Of these drives, the ones that are not connected any more (unplugged during the step)."""
+    gone: set[int] = set()
+    for vid in volume_ids:
+        row = conn.execute("SELECT guid, serial FROM volumes WHERE volume_id=?", (vid,)).fetchone()
+        if row is None:
+            continue
+        try:
+            mount = resolver.locate(row["guid"], row["serial"])
+        except OSError:
+            mount = None
+        if mount is None:
+            gone.add(vid)
+    if gone:
+        with transaction(conn):
+            conn.executemany("UPDATE volumes SET is_online=0 WHERE volume_id=?", [(v,) for v in gone])
+    return gone
 
 
 def run_stage(
@@ -220,21 +248,25 @@ def run_stage(
     limit: int | None = None,
     progress: Callable[[Stage, RunStats], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    resolver: VolumeResolver | None = None,
 ) -> RunStats:
     """Run one stage until nothing reachable is left (or `limit` items are processed).
 
     should_stop lets a step stop in the middle of an item (see check_stop).
+    With a resolver, an item that fails is first checked against its drive: if the drive
+    is no longer connected, the drive is marked offline and the item is handed back
+    untouched (no attempt counted), so it runs when the drive is back.
     """
     stats = RunStats()
     _local.should_stop = should_stop
     try:
-        _run_batches(conn, stage, stats, limit, progress)
+        _run_batches(conn, stage, stats, limit, progress, resolver)
     finally:
         _local.should_stop = None
     return stats
 
 
-def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progress) -> None:
+def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progress, resolver=None) -> None:
     while limit is None or stats.done + stats.failed < limit:
         size = stage.batch_size if limit is None else min(stage.batch_size, limit - stats.done - stats.failed)
         batch = claim(conn, stage, size)
@@ -251,6 +283,16 @@ def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progres
         missing = [i.content_id for i in batch if i.content_id not in results]
         for cid in missing:
             results[cid] = "stage returned no result"
+        if resolver is not None:
+            failed_on = {i.volume_id for i in batch if results.get(i.content_id) is not None and i.volume_id is not None}
+            gone = _gone_drives(conn, resolver, failed_on) if failed_on else set()
+            if gone:
+                back = [i.content_id for i in batch if i.volume_id in gone and results[i.content_id] is not None]
+                release(conn, stage, back)
+                for cid in back:
+                    del results[cid]
+                stats.waiting += len(back)
+                stats.gone_volumes |= gone
         d, f = complete(conn, stage, results)
         stats.done += d
         stats.failed += f

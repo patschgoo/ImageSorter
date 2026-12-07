@@ -2,6 +2,8 @@
 
 The app window polls `Indexer.snapshot()` to show progress. `stop()` ends at
 the next safe point; finished work is kept and the rest continues next time.
+A drive unplugged during a run is skipped for the rest of it; the indexer then
+watches for it and starts again for that drive once it is back.
 """
 
 from __future__ import annotations
@@ -14,8 +16,8 @@ from pathlib import Path
 
 from imagesorter import jobs
 from imagesorter.db import connect, setting_bool
-from imagesorter.scanner import ScanOptions, ScanStats, scan_all
-from imagesorter.volumes import VolumeResolver, refresh_volumes
+from imagesorter.scanner import UNPLUGGED_NOTE, ScanOptions, ScanStats, scan_all
+from imagesorter.volumes import VolumeResolver, describe, refresh_volumes
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +64,9 @@ def reachable_pending(conn, stage: jobs.Stage) -> int:
 
 
 class Indexer:
+    WATCH_EVERY_S = 30.0           # how often to look for a drive that went away during a run
+    WATCH_FOR_S = 7 * 24 * 3600.0  # and for how long
+
     def __init__(self, db_path: Path, resolver_factory: Callable[[], VolumeResolver]):
         self.db_path = Path(db_path)
         self.resolver_factory = resolver_factory
@@ -71,6 +76,9 @@ class Indexer:
         self._finishing = False   # the worker decided to end; a new start needs a new thread
         self._thread: threading.Thread | None = None
         self._roots: set[int] | None = None     # the next run scans only these folders (None: all)
+        self._waiting: set[int] = set()         # drives unplugged during a run, watched until back
+        self._watch_cancel = threading.Event()
+        self._watcher: threading.Thread | None = None
         self._state = {
             "running": False, "phase": "idle", "label": PHASE_LABELS["idle"],
             "done": 0, "total": 0, "found": 0, "failed": 0,
@@ -97,6 +105,7 @@ class Indexer:
                 self._again.set()
                 return False
             self._roots = want
+            self._watch_cancel.clear()
             self._stop.clear()
             self._again.clear()
             self._finishing = False
@@ -107,6 +116,7 @@ class Indexer:
             return True
 
     def stop(self, wait: float = 0) -> None:
+        self._watch_cancel.set()   # paused: do not start again by itself when a drive comes back
         self._again.clear()
         self._stop.set()
         if wait and self._thread:
@@ -145,9 +155,11 @@ class Indexer:
         conn = connect(self.db_path)
         problems: list[str] = []
         summary: dict = {}
+        offline_before: set[int] | None = None
         try:
             resolver = self.resolver_factory()
             refresh_volumes(conn, resolver)
+            offline_before = _offline(conn)
             self._set(phase="scan", done=0, total=0, found=0, failed=0)
 
             def scan_progress(stats: ScanStats, rel: str) -> None:
@@ -159,7 +171,7 @@ class Indexer:
                 roots, self._roots = self._roots, None
             stats = scan_all(conn, resolver, options=scan_options(conn, self.db_path.parent), progress=scan_progress,
                              root_ids=sorted(roots) if roots is not None else None)
-            problems += stats.errors[:50] + stats.notes
+            problems += stats.errors[:50] + [n for n in stats.notes if not n.endswith(UNPLUGGED_NOTE)]
             summary.update(found=stats.seen, added=stats.added, missing=stats.missing, offline=stats.roots_offline)
 
             jobs.sync_versions(conn)
@@ -183,8 +195,11 @@ class Indexer:
                         if self._stop.is_set():
                             raise Stopped
 
-                    rs = jobs.run_stage(conn, stage, progress=progress, should_stop=self._stop.is_set)
+                    rs = jobs.run_stage(conn, stage, progress=progress, should_stop=self._stop.is_set,
+                                        resolver=resolver)
                     summary[stage.name] = {"done": rs.done, "failed": rs.failed}
+                    if rs.waiting:
+                        summary[stage.name]["waiting"] = rs.waiting
                 if stage.after and not self._stop.is_set():
                     self._set(phase=stage.name + "_after", label=stage.after_title or stage.title, done=0, total=0)
                     try:
@@ -199,9 +214,91 @@ class Indexer:
             log.exception("indexing failed")
             problems.append(f"Indexing stopped because of an error: {e}")
         finally:
+            try:
+                if offline_before is not None:   # drives that went away during this run
+                    problems += self._drives_gone(conn, _offline(conn) - offline_before)
+            except Exception:  # noqa: BLE001 - only a note, and the watcher
+                log.exception("could not note the disconnected drives")
             conn.close()
             self._set(summary=summary, problems=problems)
             _free_indexing_models()
+
+    # -- drives unplugged during a run -------------------------------------------
+    def _drives_gone(self, conn, gone: set[int]) -> list[str]:
+        """Note the drives and watch for them: when one is back, index it again."""
+        if not gone:
+            return []
+        notes = [
+            f"{describe(row)} was disconnected during indexing. Its files are not marked as failed: "
+            "they are done when it is connected again."
+            for row in conn.execute(
+                f"SELECT * FROM volumes WHERE volume_id IN ({','.join('?' * len(gone))}) ORDER BY volume_id",
+                sorted(gone),
+            )
+        ]
+        with self._lock:
+            self._waiting |= gone
+            if self._watcher is None or not self._watcher.is_alive():
+                self._watcher = threading.Thread(target=self._watch, name="drive-watch", daemon=True)
+                self._watcher.start()
+        return notes
+
+    def waiting_drives(self) -> set[int]:
+        with self._lock:
+            return set(self._waiting)
+
+    def _watch(self) -> None:
+        """Look every WATCH_EVERY_S for the drives in _waiting; start a run for those that are back."""
+        until = time.time() + self.WATCH_FOR_S
+        try:
+            while not self._watch_cancel.wait(self.WATCH_EVERY_S) and time.time() < until:
+                with self._lock:
+                    waiting = set(self._waiting)
+                    if not waiting:
+                        self._watcher = None   # decided under the lock: a drive noted now starts a new watcher
+                        return
+                try:
+                    roots = self._roots_back(waiting)
+                except Exception:  # noqa: BLE001 - try again next time
+                    log.exception("checking for drives that came back failed")
+                    continue
+                if roots is not None:
+                    log.info("a drive is back, indexing it again")
+                    self.start(roots)
+        finally:
+            with self._lock:
+                if self._watcher is threading.current_thread():
+                    self._waiting.clear()   # paused or waited long enough: the next run finds them anyway
+                    self._watcher = None
+
+    def _roots_back(self, waiting: set[int]) -> list[int] | None:
+        """Folders on waiting drives that are connected again (those drives stop being waited for),
+        or None when none is back."""
+        resolver = self.resolver_factory()
+        conn = connect(self.db_path)
+        try:
+            back = set()
+            for row in conn.execute(
+                f"SELECT volume_id, guid, serial FROM volumes WHERE volume_id IN ({','.join('?' * len(waiting))})",
+                sorted(waiting),
+            ).fetchall():
+                if resolver.locate(row["guid"], row["serial"]):
+                    back.add(row["volume_id"])
+            if not back:
+                return None
+            roots = [r[0] for r in conn.execute(
+                f"SELECT root_id FROM roots WHERE volume_id IN ({','.join('?' * len(back))}) ORDER BY root_id",
+                sorted(back),
+            )]
+        finally:
+            conn.close()
+        with self._lock:
+            self._waiting -= back
+        return roots
+
+
+def _offline(conn) -> set[int]:
+    return {r[0] for r in conn.execute("SELECT volume_id FROM volumes WHERE is_online=0")}
 
 
 def _free_indexing_models() -> None:
