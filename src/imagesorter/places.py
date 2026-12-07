@@ -50,6 +50,8 @@ FOLDER_KM = 150
 MATES_SPAN = 31 * 24 * 60                        # a folder of one trip, not years of photos
 MATES_MIN, MATES_SHARE = 3, 0.9
 BORROW_FROM = ("camera",)                        # source_app values that may borrow (None too)
+NO_PLACE = ("download",)                         # kinds (stages/origin.py) that get no place at all
+NO_BORROW = ("screenshot", "screen_recording", "download")   # kinds that borrow no place from around them
 EXACT = ("exif", "exif_offset", "quicktime", "xmp")         # times that say when it was taken
 ROUGH = ("filename", "filename_date+mtime", "other_tag", "nearby")  # about right: stays only
 UTC_ONLY = ("quicktime_utc", "filename_utc")     # the moment is known in UTC only
@@ -462,9 +464,11 @@ def _fingerprint(conn: sqlite3.Connection) -> str:
         "SELECT COUNT(*), COUNT(gps_lat), ROUND(COALESCE(SUM(gps_lat), 0), 4), ROUND(COALESCE(SUM(gps_lon), 0), 4),"
         " COUNT(taken_local), COALESCE(MAX(taken_local), ''), COALESCE(SUM(LENGTH(taken_local)), 0),"
         " (SELECT COUNT(*) || ':' || COALESCE(SUM(file_id), 0) FROM files WHERE status='present'),"
-        " (SELECT COUNT(*) || ':' || COALESCE(MAX(set_at), 0) FROM place_manual) FROM media"
+        " (SELECT COUNT(*) || ':' || COALESCE(MAX(set_at), 0) FROM place_manual),"
+        " (SELECT COUNT(*) || ':' || COALESCE(SUM(origin='download'), 0) || ':' || COALESCE(SUM(origin='camera'), 0)"
+        "  || ':' || COALESCE(SUM(origin IN ('screenshot', 'screen_recording')), 0) FROM media_origin) FROM media"
     ).fetchone()
-    return "v2:" + ":".join(str(v) for v in r)
+    return "v3:" + ":".join(str(v) for v in r)
 
 
 def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None = None) -> dict:
@@ -474,8 +478,8 @@ def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None 
         return {"changed": False}
     gaz = gaz or gazetteer()
     rows = conn.execute(
-        "SELECT content_id, gps_lat, gps_lon, taken_local, tz_offset_min, taken_utc, taken_sort, time_source,"
-        " source_app FROM media"
+        "SELECT m.content_id, gps_lat, gps_lon, taken_local, tz_offset_min, taken_utc, taken_sort, time_source,"
+        " source_app, o.origin FROM media m LEFT JOIN media_origin o USING (content_id)"
     ).fetchall()
     zone_own = {r["content_id"]: json.loads(r["own"])
                 for r in conn.execute("SELECT content_id, own FROM time_fix WHERE kind='zone'")}
@@ -509,6 +513,8 @@ def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None 
         if m:
             if m["level"] != "none" and (s := gaz.spot_of(m)):
                 found[cid] = Found(s, "manual")
+            continue
+        if r["origin"] in NO_PLACE:              # someone else's GPS, from a website
             continue
         lat, lon = r["gps_lat"], r["gps_lon"]
         if lat is not None and not (lat == 0 and lon == 0):
@@ -556,6 +562,8 @@ def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None 
     for cid, it in items.items():
         if cid in found or cid in manual or not (it["source_app"] in BORROW_FROM or it["source_app"] is None):
             continue
+        if it["origin"] in NO_BORROW:
+            continue
         w = when(it)
         if w is None:
             continue
@@ -583,7 +591,7 @@ def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None 
     # 5: the folder's name
     folders: dict[tuple[int, str], tuple[list[Spot], bool, str]] = {}
     for cid, it in items.items():
-        if cid in manual or (cid in found and found[cid].how not in ("stay",)):
+        if cid in manual or (cid in found and found[cid].how not in ("stay",)) or it["origin"] in NO_PLACE:
             continue
         if cid in found and found[cid].spot.level == "town":
             continue
@@ -636,7 +644,7 @@ def update(conn: sqlite3.Connection, force: bool = False, gaz: Gazetteer | None 
                 trips[key] = (spot, min(ts) - 1440, max(ts) + 1440, len(cids))
                 break
     for cid, it in items.items():
-        if cid in found or cid in manual or (key := folder_of.get(cid)) not in trips:
+        if cid in found or cid in manual or (key := folder_of.get(cid)) not in trips or it["origin"] in NO_BORROW:
             continue
         spot, lo, hi, n = trips[key]
         t = _minutes(it["taken_local"]) if it["time_source"] not in (None, "mtime") else None

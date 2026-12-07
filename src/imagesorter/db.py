@@ -11,7 +11,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -307,6 +307,16 @@ CREATE INDEX IF NOT EXISTS album_items_media ON album_items(content_id);
 
 -- Picture fingerprints for finding duplicates and series (dupes.py): a 64-bit difference
 -- hash of the preview, and how sharp the picture is (higher is sharper).
+-- What a file is (stages/origin.py): camera | screenshot | screen_recording | download, or NULL
+-- when it cannot be told; why, in words, for the viewer; host: the website of a download.
+CREATE TABLE IF NOT EXISTS media_origin (
+    content_id  TEXT PRIMARY KEY,
+    origin      TEXT,
+    why         TEXT,
+    host        TEXT
+);
+CREATE INDEX IF NOT EXISTS media_origin_kind ON media_origin(origin);
+
 CREATE TABLE IF NOT EXISTS media_hash (
     content_id  TEXT PRIMARY KEY,
     dhash       INTEGER NOT NULL,

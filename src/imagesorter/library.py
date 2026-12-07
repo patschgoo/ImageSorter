@@ -76,6 +76,10 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     if re.fullmatch(r"\d{2}-\d{2}", md or ""):
         where.append(f"{DATED} AND substr(m.taken_sort, 6, 5)=?")
         args.append(md)
+    made = q.get("made")
+    if made in ("camera", "screenshot", "screen_recording", "download"):
+        where.append("EXISTS (SELECT 1 FROM media_origin o WHERE o.content_id=m.content_id AND o.origin=?)")
+        args.append(made)
     if str(q.get("fav") or "") in ("1", "yes", "true"):
         where.append("m.content_id IN (SELECT content_id FROM favorites)")
     for aid in _ids(q.get("album")):
@@ -148,6 +152,7 @@ def _ids(value) -> list[int]:
 
 TILE_COLUMNS = """
     m.content_id, m.kind, m.taken_sort, m.time_source, m.source_app, m.width, m.height, m.duration_s,
+    (SELECT o.origin FROM media_origin o WHERE o.content_id=m.content_id) AS origin,
     EXISTS (SELECT 1 FROM files f JOIN volumes v USING (volume_id)
              WHERE f.content_id=m.content_id AND f.status='present' AND v.is_online=1) AS online,
     EXISTS (SELECT 1 FROM stage_state s
@@ -160,6 +165,7 @@ def tile(r: sqlite3.Row) -> dict:
         "id": r["content_id"].split(":", 1)[1], "kind": r["kind"], "taken": r["taken_sort"],
         "time_source": r["time_source"], "source": r["source_app"], "w": r["width"], "h": r["height"],
         "duration": r["duration_s"], "online": bool(r["online"]), "thumb": bool(r["thumb"]),
+        "made": r["origin"],
     }
 
 
