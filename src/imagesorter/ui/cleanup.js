@@ -21,7 +21,7 @@ async function renderCleanup(more = false) {
   const checking = r.hashed < r.photos;
   view.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Clean up"),
     h("p", {}, "Photos you have more than once, and series of almost the same shot, with the best one marked. ",
-      "Nothing is deleted or moved here: open the folder and decide yourself."),
+      S.state?.can_trash ? "Nothing is deleted for good: what you do not want goes to the Recycle Bin, where you can restore it." : "Nothing is deleted or moved here: open the folder and decide yourself."),
     checking ? h("p", { class: "sub" }, `Still looking: ${fmtNum(r.hashed)} of ${fmtNum(r.photos)} photos checked so far.`) : null)));
   view.append(h("div", { class: "segmented cleanup-tabs", role: "tablist" }, CLEANUP_KINDS.map(([key, title]) =>
     h("button", { type: "button", role: "tab", "aria-selected": String(key === cleanupKind), "aria-pressed": String(key === cleanupKind),
@@ -71,7 +71,11 @@ function groupCard(g) {
         try { await api("POST", "/favorite", { ids: [g.best], on: true }); toast("The best one is in Favourites now."); } catch (e) { toast(e.message); }
       } }, icon("star"), "Favourite the best"),
       h("button", { type: "button", class: "btn small", onclick: () => pickAlbum(g.items.filter((x) => x.id !== g.best).map((x) => x.id)) },
-        icon("album"), "Put the others in an album…")),
+        icon("album"), "Put the others in an album…"),
+      S.state?.can_trash ? h("button", { type: "button", class: "btn small", onclick: async () => {
+        const others = g.items.filter((x) => x.id !== g.best).map((x) => x.id);
+        if (await moveToBin({ ids: others, what: `the ${plural(others.length, "other photo")}` })) renderCleanup();
+      } }, icon("bin"), "Others to the Recycle Bin…") : null),
     tiles, big);
   pick(g.items.find((x) => x.id === g.best) || g.items[0]);
   return card;
@@ -79,6 +83,7 @@ function groupCard(g) {
 
 function copiesCard(g) {
   const it = g.items[0];
+  const connected = g.files.filter((f) => f.online).length;
   return h("div", { class: "card cleanup-group copies" },
     h("div", { class: "group-head" },
       it?.thumb ? h("img", { class: "copy-thumb", src: thumbUrl(it.id), alt: "" }) : null,
@@ -89,5 +94,9 @@ function copiesCard(g) {
       h("span", { class: "sub" }, f.online ? f.drive : `${f.drive} · not connected`),
       f.online && !isServer() ? h("button", { type: "button", class: "btn small", onclick: async () => {
         try { await api("POST", `/media/${it.id}/reveal`, { path: f.path }); } catch (e) { toast(e.message); }
-      } }, icon("folder"), "Show in folder") : null))));
+      } }, icon("folder"), "Show in folder") : null,
+      f.online && S.state?.can_trash ? h("button", { type: "button", class: "btn small", disabled: connected < 2 || null,
+        title: connected < 2 ? "The last connected copy is kept." : null, onclick: async () => {
+          if (await moveToBin({ files: [{ id: it.id, path: f.path }], what: "this copy" })) renderCleanup();
+        } }, icon("bin"), "Recycle Bin…") : null))));
 }

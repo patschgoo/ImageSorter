@@ -43,11 +43,12 @@ async function fillPhoneCard(card) {
     card.append(h("details", { class: "phone-help", ...(p.enabled && !ts.running ? { open: true } : {}) },
       h("summary", {}, "How to set up Tailscale (once, about 5 minutes)"),
       phoneSteps(
-        ["On this PC, install Tailscale from ", h("strong", {}, "tailscale.com/download"), " and sign in (a Google, Microsoft or Apple account works)."],
-        ["On the phone, install ", h("strong", {}, "Tailscale"), " from the Play Store and sign in with the same account."],
+        ["On this PC, install Tailscale (the Install button below, or ", h("strong", {}, "tailscale.com/download"), ") and sign in (a Google, Microsoft or Apple account works)."],
+        ["On the phone, install ", h("strong", {}, "Tailscale"), " from the Play Store or the App Store (“For the phone…” below) and sign in with the same account."],
         "Turn on “Phone page” above. If Windows asks whether ImageSorter may use the network, allow it.",
         "Tap “Pair a phone” and scan the QR code with the phone’s camera.",
       ),
+      programActions("tailscale"),
       h("p", { class: "sub" }, "Tailscale is free for personal use. It only connects your own devices, encrypted, and works on Wi-Fi and mobile data.")));
   }
 
@@ -122,11 +123,12 @@ async function fillPhoneCard(card) {
   card.append(h("details", { class: "phone-help", ...(p.synced.length ? {} : { open: false }) },
     h("summary", {}, "How to set up Syncthing"),
     phoneSteps(
-      ["On this PC, install Syncthing (", h("strong", {}, "syncthing.net"), ", e.g. “Syncthing Windows Setup”) and start it."],
-      ["On the phone, install ", h("strong", {}, "Syncthing-Fork"), " (Play Store or F-Droid) and pair it with the PC (scan the PC’s device ID)."],
+      ["On this PC, install Syncthing (the Install button below, or ", h("strong", {}, "syncthing.net"), ": “Syncthing Windows Setup”) and open it."],
+      ["On an Android phone, install a Syncthing app (", h("strong", {}, "Syncthing-Fork"), " from F-Droid; syncthing.net/downloads lists the current ones) and pair it with the PC (scan the PC’s device ID). iPhones have no official Syncthing app."],
       ["On the phone, share the camera folder (", h("code", {}, "DCIM/Camera"), ") with the PC. Choose “Send only”, so nothing on the phone is ever changed from the PC."],
       ["On the PC, accept it into a folder, for example ", h("code", {}, "Pictures\\Phone"), ", and add that folder in ImageSorter under Folders."],
     ),
+    programActions("syncthing"),
     h("p", { class: "sub" }, "ImageSorter recognises a Syncthing folder by its .stfolder and checks it every 2 minutes. Files Syncthing is still copying are left until they are complete. Over Tailscale, Syncthing also works away from home.")));
 }
 

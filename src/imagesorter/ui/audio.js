@@ -44,7 +44,7 @@ function downloadBar(dl) {
   const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
   return [
     h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` })),
-    h("span", { class: "sub" }, `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`),
+    h("span", { class: "sub" }, dlText(dl)),
   ];
 }
 

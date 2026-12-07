@@ -10,7 +10,8 @@ const HELP = [
     "Smart search, People, speech and descriptions are switched on in Settings. Each downloads its AI model once; after that everything runs on this PC.",
   ]],
   ["library", "Library and dates", [
-    "The library shows everything, newest first, by month. Filter by Photos or Videos, by where it came from (camera, WhatsApp, screenshots…) and by tag.",
+    "The library shows everything, newest first, by month. Filter by Photos or Videos, by where it came from (camera, WhatsApp, Telegram…), by kind and by tag.",
+    "Kind: ImageSorter tells camera photos and videos from screenshots, screen recordings and pictures downloaded from the internet, also when someone sent them on WhatsApp. Only camera photos hides the rest. The viewer’s Kind line says how it was decided.",
     "The date button opens the calendar. Month: the whole month, each day with a picture; click a day, or two days for a range. Year: every day of a year at a glance, brighter where there are more; drag across days for a range. All years: every year and month. Quick picks: This day in other years, Last 30 days, No date.",
     "The years along the right edge (the date rail) jump through the library; hover to see the month.",
     "No date: files that only have the file’s own date (often the day they were copied) come last, under No date, so they do not show up as taken on the day you copied them.",
@@ -28,10 +29,11 @@ const HELP = [
     "Click a photo or video to open it; arrow keys go to the previous and next, Esc closes.",
     "On the right: when and where it was taken and how that is known, the camera, who is in it, what happens and what is said in a video, and text in the picture.",
     "Add to Favourites (the star) and Add to album… keep photos together. Open opens the file in the program Windows uses for it; Show in Explorer shows it in its folder.",
+    "Recycle Bin… moves the file to the Windows Recycle Bin, where you can restore it. ImageSorter never deletes anything for good; USB sticks, memory cards and network drives have no Recycle Bin, so files there are left alone.",
     "Set place… sets a town, island, region or country by hand, for this photo, its day in that folder or the whole folder. It wins over everything else and helps place the photos around it.",
   ]],
   ["select", "Choosing several, albums and favourites", [
-    "In the library click Select, then click photos and videos (Shift-click picks a whole row in between). The bar at the bottom gives them a star, adds them to an album or copies them to a folder. Esc or Done ends choosing.",
+    "In the library click Select, then click photos and videos (Shift-click picks a whole row in between). The bar at the bottom gives them a star, adds them to an album, copies them to a folder or moves them to the Recycle Bin. Esc or Done ends choosing.",
     "Albums (on the left) lists Favourites and your albums. An album only remembers which photos belong to it, by their content, so it stays right when files are moved or renamed. Deleting an album never deletes photos.",
   ]],
   ["copy", "Copying out", [
@@ -50,7 +52,8 @@ const HELP = [
   ]],
   ["cleanup", "Clean up", [
     "Clean up finds Series (bursts and the same shot taken several times), photos that Look the same (a smaller copy from WhatsApp, saved again) and Copies (the same file in more than one place). The best one is marked.",
-    "Nothing is deleted there. Click a photo to see it large, Show in folder to delete or keep it in Explorer. Favourite the best, or put the others in an album to look at later.",
+    "Nothing is deleted for good. Others to the Recycle Bin… moves all but the marked photo to the Windows Recycle Bin; in Copies, Recycle Bin… next to a place moves that copy (the last copy cannot be moved). Restore from the Recycle Bin on the desktop if you change your mind.",
+    "Or keep them: Favourite the best, put the others in an album to look at later, or click a photo to see it large.",
   ]],
   ["audio", "Speech, sounds and descriptions", [
     "Settings → What is said: every video’s speech is written down with the second it was said, in about 100 languages. The viewer shows the transcript; click a line to jump there.",
@@ -63,7 +66,13 @@ const HELP = [
   ]],
   ["phone", "On your phone", [
     "Settings → Phone: search and look through your library in your phone’s browser, at home and away, through Tailscale (free; it connects only your own devices). Pair the phone once by scanning the QR code. The phone can look, not change anything.",
-    "New phone photos without cables: let Syncthing copy the phone’s camera folder to a folder on this PC and add that folder to ImageSorter. It is checked every 2 minutes.",
+    "New phone photos without cables: let Syncthing copy the phone’s camera folder to a folder on this PC and add that folder to ImageSorter. It is checked every 2 minutes. On Android use Syncthing-Fork from F-Droid (the original app was discontinued); there is no official Syncthing app for iPhone.",
+    "Install (Settings → Downloads and space, or Phone) installs Tailscale or Syncthing for you with winget, Windows’ own installer; For the phone… shows QR codes to the phone apps.",
+  ]],
+  ["downloads", "Downloads and space", [
+    "Settings → Downloads and space lists what each AI feature downloads, how big it is and about how long it takes, and how much room the index takes on the disk.",
+    "While a model downloads you see its speed and the time left. Times are estimated from your last download (50 Mbit/s before the first). After a download ImageSorter goes through the library once; that takes much longer than the download.",
+    "Included and not downloaded: ExifTool, FFmpeg, the towns and world map, and Windows’ text recognition. Tailscale, Syncthing and Claude Desktop are separate programs.",
   ]],
   ["nas", "On a NAS", [
     "ImageSorter can also run on a NAS in Docker and be used from any browser at home; the phone page is /m of the same address. See docs/NAS.md on GitHub for the steps (Synology, QNAP, TrueNAS, Unraid).",
@@ -82,6 +91,7 @@ const HELP = [
     "The phone page answers only on your Tailscale address, never on the home network or the internet.",
   ]],
   ["trouble", "When something is not right", [
+    "A photo has the wrong kind or no place: downloads get no place and lend none, screenshots lend none. A downloaded photo from your own camera stays a camera photo. Set place… always wins.",
     "Dates or places are missing: ExifTool is needed (Settings → Helper programs). The banner offers to install it.",
     "A USB drive is unplugged: its photos stay in the library with previews and open again when it is back, even under another drive letter.",
     "Something looks stuck: Pause and Continue in the card at the bottom left. Notes from the last check (files that could not be read) are listed in the banner above the library.",

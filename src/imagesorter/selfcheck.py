@@ -260,6 +260,11 @@ def _check_collect(rep: Report, client: _Client, items: list[dict]) -> None:
     rep.add("backup", backup.get("favorites") == 1 and backup.get("albums") == 1, json.dumps(backup)[:300])
     cleanup = client.get("/api/cleanup?kind=series")
     rep.add("clean up", "counts" in cleanup and cleanup.get("hashed", 0) >= 1, json.dumps(cleanup.get("counts")))
+    made = client.get("/api/facets").get("made") or {}
+    rep.add("kinds", made.get("screenshot", 0) >= 1, json.dumps(made))
+    space = client.get("/api/space")
+    rep.add("downloads and space", (space.get("space") or {}).get("total", 0) > 0,
+            f"index {(space.get('space') or {}).get('total')} B, winget {space.get('winget')}")
 
 
 def _step_errors(server, stage: str) -> list[str]:

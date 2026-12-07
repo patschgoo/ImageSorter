@@ -142,6 +142,7 @@ class Cancelled(Exception):
 class Downloader:
     """Downloads one model in a background thread; `snapshot()` reports progress."""
 
+    WINDOW = 1.0   # seconds of download that one speed measurement covers
     CHUNK = 1 << 20
 
     def __init__(self, data_dir: Path, opener=None) -> None:
@@ -150,12 +151,37 @@ class Downloader:
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
-        self._state = {"running": False, "model": None, "done": 0, "total": 0, "error": None, "finished": None}
+        self._state = {"running": False, "model": None, "done": 0, "total": 0, "error": None, "finished": None,
+                       "rate": None, "eta_s": None}
         self.on_finished = None  # callback(spec) after a successful download
+        self._win_t = 0.0        # speed: bytes received in the current one-second window
+        self._win_bytes = 0
+        self._streamed = 0       # bytes actually received (not counting files already on disk)
+        self._stream_s = 0.0
 
     def snapshot(self) -> dict:
         with self._lock:
-            return dict(self._state)
+            out = dict(self._state)
+        rate = out.get("rate")
+        if out["running"] and rate:
+            out["eta_s"] = max(0, round((out["total"] - out["done"]) / rate))
+        return out
+
+    def _tick(self, n: int) -> None:
+        """Count received bytes; the speed is smoothed over one-second windows."""
+        t = time.monotonic()
+        if not self._win_t:
+            self._win_t = t
+        self._win_bytes += n
+        dt = t - self._win_t
+        if dt >= self.WINDOW:
+            now = self._win_bytes / dt
+            with self._lock:
+                old = self._state.get("rate")
+                self._state["rate"] = now if not old else 0.7 * old + 0.3 * now
+            self._streamed += self._win_bytes
+            self._stream_s += dt
+            self._win_t, self._win_bytes = t, 0
 
     def start(self, spec: ModelSpec, *more: ModelSpec) -> bool:
         """Download one model, or several one after the other with one progress bar."""
@@ -165,7 +191,8 @@ class Downloader:
                 return False
             self._cancel.clear()
             self._state.update(running=True, model=spec.id, done=0, total=sum(s.download_bytes for s in specs),
-                               error=None, finished=None)
+                               error=None, finished=None, rate=None, eta_s=None)
+            self._win_t, self._win_bytes, self._streamed, self._stream_s = 0.0, 0, 0, 0.0
             self._thread = threading.Thread(target=self._run, args=specs, name="model-download", daemon=True)
             self._thread.start()
             return True
@@ -198,7 +225,9 @@ class Downloader:
             log.exception("model download failed")
             error = _friendly(e)
         finally:
-            self._set(running=False, error=error, finished=time.time())
+            self._set(running=False, error=error, finished=time.time(), eta_s=None)
+            if self._streamed >= (20 << 20) and self._stream_s > 0:
+                save_speed(self.data_dir, self._streamed / self._stream_s)
         if error is None and not self._cancel.is_set() and self.on_finished:
             self.on_finished(spec)
 
@@ -267,6 +296,7 @@ class Downloader:
                 mode = "wb"
             else:
                 mode = "ab" if have else "wb"
+            self._win_t, self._win_bytes = time.monotonic(), 0   # waiting for the server is not download time
             with open(part, mode) as out:
                 while True:
                     if self._cancel.is_set():
@@ -277,10 +307,31 @@ class Downloader:
                     out.write(block)
                     h.update(block)
                     have += len(block)
+                    self._tick(len(block))
                     self._set(done=done_before + have)
         if have < f.size:  # the connection ended early without an error: resume
             raise ConnectionResetError(f"the connection closed after {have} of {f.size} bytes")
         return have, h
+
+
+SPEED_FILE = "download-speed.json"
+
+
+def save_speed(data_dir: Path, bytes_per_s: float) -> None:
+    """Remember how fast the last download was, to estimate the next ones in Settings."""
+    try:
+        (Path(data_dir) / SPEED_FILE).write_text(json.dumps({"bps": round(bytes_per_s), "at": time.time()}),
+                                                 encoding="utf-8")
+    except OSError:
+        pass
+
+
+def last_speed(data_dir: Path) -> float | None:
+    try:
+        bps = float(json.loads((Path(data_dir) / SPEED_FILE).read_text(encoding="utf-8"))["bps"])
+        return bps if bps > 0 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _sha256(path: Path) -> str:

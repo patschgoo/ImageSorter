@@ -19,6 +19,7 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -45,9 +46,11 @@ from imagesorter import (
     people,
     phone,
     places,
+    programs,
     relocate,
     tailscale,
     tools,
+    trash,
     updates,
 )
 from imagesorter.ai import faces as ai_faces
@@ -112,6 +115,8 @@ class AppServer:
         self.understand_downloader.on_finished = lambda spec: self.indexer.start()
         self.hardware: dict = {"checked": False, "gpu": False, "gpu_name": None, "ocr": None}
         self.setup = {"installing": False, "message": None}
+        self.programs = programs.Installer()
+        self._space: tuple[float, dict] | None = None
         self._pool: queue.LifoQueue = queue.LifoQueue()
         self._volumes_checked = 0.0
         self._volumes_lock = threading.Lock()
@@ -645,6 +650,7 @@ def api_state(h: _Handler) -> None:
             "installing": app.setup["installing"], "message": app.setup["message"],
             "windows": IS_WINDOWS,
         },
+        "can_trash": app.server is None and trash.available(),
         "library": {"media": lib["n"] or 0, "photos": lib["photos"] or 0, "videos": lib["videos"] or 0, "roots": roots},
         "server": {"folders": [str(f) for f in app.server.folders], "login": h.login,
                    "password_from_env": bool(app.server.password)} if app.server else None,
@@ -793,6 +799,10 @@ def api_facets(h: _Handler) -> None:
             f" FROM media m WHERE {base}"
             " GROUP BY y ORDER BY y='unknown', y DESC"
         ).fetchall()
+        made = conn.execute(
+            f"SELECT o.origin, COUNT(*) AS n FROM media_origin o JOIN media m USING (content_id) WHERE {base}"
+            " AND o.origin IS NOT NULL GROUP BY o.origin"
+        ).fetchall()
         tags = conn.execute(
             f"SELECT t.tag, COUNT(*) AS n FROM media_tags t JOIN media m USING (content_id) WHERE {base}"
             " GROUP BY t.tag HAVING n >= 2 ORDER BY n DESC, t.tag LIMIT 40"
@@ -801,6 +811,7 @@ def api_facets(h: _Handler) -> None:
         "sources": [{"key": r["s"], "count": r["n"]} for r in sources],
         "years": [{"key": r["y"], "count": r["n"]} for r in years],
         "tags": [{"key": r["tag"], "count": r["n"]} for r in tags],
+        "made": {r["origin"]: r["n"] for r in made},
     })
 
 
@@ -872,6 +883,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         date_guess = dates.guess_of(conn, m["content_id"]) if m["time_source"] == "nearby" else None
         time_fix = clock.fix_of(conn, m["content_id"])
         favorite = albums.is_favorite(conn, m["content_id"])
+        made = conn.execute("SELECT origin, why, host FROM media_origin WHERE content_id=?", (m["content_id"],)).fetchone()
         in_albums = albums.albums_of(conn, m["content_id"])
     if primary is None:
         preview = {"type": "offline"}
@@ -889,6 +901,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
         "faces": faces, "place": place, "favorite": favorite, "albums": in_albums,
+        "made": dict(made) if made and made["origin"] else None,
         "speech": said,
         "understood": understood,
         "audio": {"has_audio": bool(heard["has_audio"]), "speech_s": heard["speech_s"], "lang": heard["lang"]}
@@ -1894,6 +1907,137 @@ def api_cleanup(h: _Handler) -> None:
              "hashed": hashed, "photos": photos})
 
 
+# -- downloads and space ---------------------------------------------------------------------------
+
+SPACE_PARTS = (     # folder in the index folder -> what it is, in Settings
+    ("thumbs", "Previews"), ("previews", "Larger previews"), ("faces", "Faces"),
+    ("kept_frames", "Kept video frames"), ("models", "AI models"), ("backups", "Backups"), ("logs", "Logs"),
+)
+
+
+def _dir_size(path: Path) -> int:
+    total, stack = 0, [str(path)]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as it:
+                for e in it:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            stack.append(e.path)
+                        elif e.is_file(follow_symlinks=False):
+                            total += e.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    return total
+
+
+def _space(app: AppServer) -> dict:
+    """How much room the index takes, part by part, and what is free (counted at most every 2 min)."""
+    if app._space and time.time() - app._space[0] < 120:
+        return app._space[1]
+    d = app.data_dir
+    parts = [{"key": k, "label": label, "bytes": _dir_size(d / k)} for k, label in SPACE_PARTS]
+    index = sum((d / n).stat().st_size for n in ("index.sqlite", "index.sqlite-wal") if (d / n).is_file())
+    parts.insert(0, {"key": "index", "label": "Index", "bytes": index})
+    try:
+        free = shutil.disk_usage(d).free
+    except OSError:
+        free = None
+    out = {"parts": [p for p in parts if p["bytes"]], "total": sum(p["bytes"] for p in parts), "free": free,
+           "folder": str(d)}
+    app._space = (time.time(), out)
+    return out
+
+
+def api_space(h: _Handler) -> None:
+    app = h.app
+    out = {"space": _space(app), "speed_bps": ai_models.last_speed(app.data_dir),
+           "winget": tools.winget_available(), "installer": app.programs.snapshot()}
+    if app.server is None:
+        out["programs"] = programs.state()
+        for prog in out["programs"].values():
+            for link in prog["phone"]:
+                link["qr"] = phone.qr_svg(link["url"])
+        out["claude"] = {"installed": claude.desktop_state(app.data_dir)["installed"]}
+    h._json(out)
+
+
+def api_program_install(h: _Handler, key: str) -> None:
+    if h.app.server is not None:
+        raise ApiError(400, "Programs are installed on a PC, not on the NAS.")
+    try:
+        h.app.programs.start(key)
+    except RuntimeError as e:
+        raise ApiError(409, str(e)) from e
+    h._json({"ok": True})
+
+
+def api_program_open(h: _Handler, key: str) -> None:
+    if h.app.server is not None:
+        raise ApiError(400, "Not on the NAS.")
+    if key == "syncthing":
+        webbrowser.open(programs.SYNCTHING_UI)
+    else:
+        webbrowser.open(programs.PROGRAMS[key].web)
+    h._json({"ok": True})
+
+
+# -- Recycle Bin ----------------------------------------------------------------------------------
+
+def _present_files(conn, cid: str) -> list[dict]:
+    """The connected copies of one item: file_id and full path."""
+    rows = conn.execute(
+        "SELECT f.file_id, f.rel_path, v.last_mount FROM files f JOIN volumes v USING (volume_id)"
+        " WHERE f.content_id=? AND f.status='present' AND v.is_online=1 AND v.last_mount IS NOT NULL",
+        (cid,),
+    ).fetchall()
+    return [{"file_id": r["file_id"], "path": join_rel(r["last_mount"], r["rel_path"])} for r in rows]
+
+
+def api_trash(h: _Handler) -> None:
+    """Move files to the Recycle Bin: whole items ({"ids": [...]}) or single copies
+    ({"files": [{"id", "path"}]}). Only paths the index has for that item, and only on drives
+    with a Recycle Bin. The index then counts the file as gone; it comes back if restored."""
+    if h.app.server is not None:
+        raise ApiError(400, "On a NAS, files are deleted with the NAS's own file manager.")
+    if not trash.available():
+        raise ApiError(400, "This system has no Recycle Bin that ImageSorter can use.")
+    body = h.body()
+    wanted: list[tuple[str, str | None]] = []
+    if body.get("files") is not None:
+        files = body.get("files")
+        if not isinstance(files, list):
+            raise ApiError(400, "expected a list of files")
+        for f in files[:copyout.MAX_ITEMS]:
+            if not isinstance(f, dict) or not isinstance(f.get("path"), str):
+                raise ApiError(400, "bad file")
+            wanted.append((_hex_ids([f.get("id")])[0], f["path"]))
+    else:
+        wanted = [(cid, None) for cid in _hex_ids(body.get("ids"))]
+    with h.app.db() as conn:
+        todo: list[dict] = []
+        for cid, path in wanted:
+            have = _present_files(conn, cid)
+            todo += [f for f in have if path is None or f["path"] == path]
+    moved, failed = [], []
+    for f in todo:
+        try:
+            trash.to_bin(f["path"])
+            moved.append(f)
+        except trash.TrashError as e:
+            failed.append({"path": f["path"], "reason": str(e)})
+        except OSError as e:
+            failed.append({"path": f["path"], "reason": str(e) or type(e).__name__})
+    if moved:
+        with h.app.db() as conn:
+            with transaction(conn):
+                conn.executemany("UPDATE files SET status='missing', updated_at=? WHERE file_id=?",
+                                 [(time.time(), f["file_id"]) for f in moved])
+    h._json({"moved": len(moved), "failed": failed})
+
+
 # -- copy out -------------------------------------------------------------------------------------
 
 def _query_cids(app: AppServer, conn, q: dict) -> list[str]:
@@ -2065,6 +2209,10 @@ ROUTES = [
     ("POST", r"/api/albums", api_album_create),
     ("POST", r"/api/albums/(\d+)", api_album_change),
     ("GET", r"/api/cleanup", api_cleanup),
+    ("POST", r"/api/trash", api_trash),
+    ("GET", r"/api/space", api_space),
+    ("POST", r"/api/programs/(tailscale|syncthing)/install", api_program_install),
+    ("POST", r"/api/programs/(tailscale|syncthing)/open", api_program_open),
     ("POST", r"/api/copyout", api_copyout),
     ("POST", r"/api/copyout/cancel", api_copyout_cancel),
     ("POST", r"/api/copyout/open", api_copyout_open),

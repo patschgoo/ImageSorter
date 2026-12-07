@@ -212,6 +212,9 @@ function renderSelectBar() {
     h("button", { type: "button", class: "btn small", disabled: none || null, onclick: async () => { if (await pickAlbum(ids)) stopSelecting(); } }, icon("album"), "Add to album…"),
     inAlbum ? h("button", { type: "button", class: "btn small", disabled: none || null, onclick: () => removeFromAlbum(ids) }, "Remove from album") : null,
     h("button", { type: "button", class: "btn small", disabled: none || null, onclick: () => copyOut(ids) }, icon(isServer() ? "download" : "copy"), isServer() ? "Download" : "Copy to folder…"),
+    S.state?.can_trash ? h("button", { type: "button", class: "btn small", disabled: none || null, onclick: async () => {
+      if (await moveToBin({ ids, what: plural(ids.length, "item") })) { stopSelecting(); loadMore(true); }
+    } }, icon("bin"), "Recycle Bin…") : null,
     h("button", { type: "button", class: "btn small primary", onclick: stopSelecting }, "Done")].filter(Boolean));
 }
 
@@ -230,6 +233,28 @@ async function removeFromAlbum(ids) {
     stopSelecting();
     loadMore(true);
   } catch (e) { toast(e.message); }
+}
+
+// Move to the Recycle Bin: whole items ({ ids }) or single copies ({ files: [{ id, path }] }).
+// Never deletes for good; the index takes the files back if they are restored.
+async function moveToBin({ ids = null, files = null, what }) {
+  const ok = await dialog({
+    title: `Move ${what} to the Recycle Bin?`,
+    message: "They can be restored from the Windows Recycle Bin, like files deleted in Explorer, and then come back into ImageSorter. "
+      + "Files on USB sticks, memory cards or network drives are kept: those have no Recycle Bin.",
+    okLabel: "Move to Recycle Bin", danger: true,
+  });
+  if (!ok) return false;
+  let r;
+  try { r = await api("POST", "/trash", files ? { files } : { ids }); } catch (e) { toast(e.message, 6000); return false; }
+  if (r.failed.length) {
+    const reasons = [...new Set(r.failed.map((f) => f.reason))].join(" ");
+    toast(`${r.moved ? `${plural(r.moved, "file")} moved to the Recycle Bin. ` : ""}${plural(r.failed.length, "file")} kept: ${reasons}`, 9000);
+  } else {
+    toast(`${plural(r.moved, "file")} moved to the Recycle Bin.`);
+  }
+  pollSoon();
+  return r.moved > 0;
 }
 
 document.addEventListener("keydown", (e) => {

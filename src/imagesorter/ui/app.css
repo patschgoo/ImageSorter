@@ -513,3 +513,30 @@ body.selecting .tile .src { display: none; }
 .card.help { scroll-margin-top: 16px; }
 .card.help p { color: var(--text); max-width: 820px; }
 .card.help p.dim { color: var(--faint); }
+
+/* Settings → Downloads and space */
+.dl-table { display: grid; gap: 0; margin: 10px 0 6px; }
+.dl-row { display: grid; grid-template-columns: minmax(0, 1.4fr) 90px minmax(0, 1.6fr); gap: 14px; align-items: center;
+  padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.dl-row.head { color: var(--muted); font-size: 12.5px; border-top: 0; padding-bottom: 4px; }
+.dl-row > span:first-child { display: flex; flex-direction: column; }
+.dl-row .sub, #downloads-card .sub { color: var(--muted); font-size: 13px; }
+.dl-row .num, .space-parts .num { font-variant-numeric: tabular-nums; }
+#downloads-card .ok, .program .ok { color: var(--good); display: inline-flex; align-items: center; gap: 5px; }
+#downloads-card .ok svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+#downloads-card h3 { margin: 18px 0 4px; font-size: 15px; }
+.space-parts { list-style: none; padding: 0; margin: 6px 0; max-width: 360px; }
+.space-parts li { display: flex; justify-content: space-between; padding: 3px 0; font-size: 14px; }
+.program .row.actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: none; }
+.program .txt { display: flex; flex-direction: column; gap: 2px; }
+.program-actions .setting { border-top: 0; padding-top: 4px; }
+.phone-apps .qr-row { display: flex; gap: 22px; flex-wrap: wrap; margin: 10px 0; }
+.phone-apps figure { margin: 0; text-align: center; font-size: 13px; color: var(--muted); }
+.phone-apps .qr { background: #fff; border-radius: 10px; padding: 6px; line-height: 0; margin-bottom: 6px; }
+.phone-apps .qr svg { width: 160px; height: 160px; stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; fill: none; }
+@media (max-width: 720px) { .dl-row { grid-template-columns: minmax(0, 1fr) 70px; } .dl-row > span:last-child { grid-column: 1 / -1; } }
+.tile .made { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 7px; background: rgba(0, 0, 0, 0.62); color: #C9D1DE; font-size: 10.5px; letter-spacing: .02em; pointer-events: none; }
+.tile.video .made, .tile:has(.vid) .made { bottom: auto; top: 6px; left: 22px; }
+.chip-gap { width: 1px; align-self: stretch; background: var(--line-strong); margin: 4px 4px; }
+.viewer .why { font-size: 12.5px; }
+body.selecting .tile .made { display: none; }

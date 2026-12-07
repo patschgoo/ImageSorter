@@ -61,6 +61,7 @@ function icon(name) {
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.2-2.4 3.7M12 17.2h.01"/>',
     tidy: '<path d="M4 20h16M7 20l1-9h8l1 9M10 11V5.5a2 2 0 0 1 4 0V11"/>',
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    bin: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/>',
   };
   const span = document.createElement("span");
   span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
@@ -102,6 +103,23 @@ function fmtDuration(s) {
 function fmtSize(b) {
   return b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
 }
+// "about 3 min", for times left and download estimates.
+function fmtWait(sec) {
+  if (sec == null || !isFinite(sec)) return "";
+  if (sec < 45) return "less than a minute";
+  if (sec < 90) return "about 1 min";
+  if (sec < 3600) return `about ${Math.round(sec / 60)} min`;
+  const hrs = sec / 3600;
+  return `about ${hrs < 10 ? hrs.toFixed(1).replace(/\.0$/, "") : Math.round(hrs)} h`;
+}
+// Progress of a model download: "42% · 210 MB of 504 MB · 6.1 MB/s · about 1 min left".
+function dlText(dl) {
+  const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
+  const parts = [`${pct}%`, `${fmtSize(dl.done)} of ${fmtSize(dl.total)}`];
+  if (dl.rate) parts.push(`${(dl.rate / 1e6).toFixed(dl.rate < 1e7 ? 1 : 0)} MB/s`);
+  if (dl.eta_s != null && dl.rate) parts.push(`${fmtWait(dl.eta_s)} left`);
+  return parts.join(" · ");
+}
 
 function fmtBytes(b) {
   if (!b) return "";
@@ -136,6 +154,13 @@ const SOURCES = {
   download: { label: "Downloads", color: "#C9A26B" },
   sticker: { label: "Stickers", color: "#F5A524" },
   unknown: { label: "Other", color: "#5A6272" },
+};
+// What a file is (stages/origin.py), next to where it came from.
+const MADE = {
+  camera: { label: "Camera photos", one: "Taken with a camera" },
+  screenshot: { label: "Screenshots", one: "Screenshot" },
+  screen_recording: { label: "Screen recordings", one: "Screen recording" },
+  download: { label: "Downloaded", one: "Downloaded or saved from the internet" },
 };
 const sourceLabel = (s) => (SOURCES[s || "unknown"] || { label: s }).label;
 const MESSAGING = new Set(["whatsapp", "telegram", "signal", "messenger", "instagram", "snapchat", "viber", "wechat", "discord", "threema"]);
@@ -193,7 +218,7 @@ const hasNative = () => !!(window.pywebview && window.pywebview.api);
 // ---------------------------------------------------------------------------
 const S = {
   view: "library",
-  filters: { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "", fav: "", album: "" },
+  filters: { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "", fav: "", album: "", made: "" },
   scope: null,    // { kind: "person" | "place" | "country" | "area", ... } while showing one person or place
   names: [],      // people and places the search text was taken to mean
   similar: null,  // { id, t, thumb, kind } while showing "similar to"
@@ -250,6 +275,7 @@ function tileLabel(it) {
   const parts = [it.kind === "video" ? "Video" : "Photo"];
   if (d) parts.push(d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }));
   if (it.source && it.source !== "camera") parts.push(sourceLabel(it.source));
+  if (it.made && it.made !== "camera" && MADE[it.made]) parts.push(MADE[it.made].one);
   if (!it.online) parts.push("drive not connected");
   if (it.said) parts.push(`says “${it.said}”`);
   else if (it.seen) parts.push(it.seen);
@@ -291,6 +317,10 @@ function makeTile(it, index) {
   }
   if (it.source && it.source !== "camera" && SOURCES[it.source]) {
     tile.append(h("span", { class: "src", style: `background:${SOURCES[it.source].color}`, title: sourceLabel(it.source) }));
+  }
+  if (it.made && it.made !== "camera" && MADE[it.made]) {
+    tile.append(h("span", { class: "made", title: MADE[it.made].one },
+      it.made === "download" ? "Web" : it.made === "screen_recording" ? "Screen" : "Screenshot"));
   }
   if (!it.online) tile.append(h("span", { class: "off", title: "The drive with this file is not connected" }, "offline"));
   return tile;
@@ -401,7 +431,7 @@ grid.addEventListener("click", (e) => {
 
 function renderResultLine() {
   const f = S.filters;
-  const filtered = f.q || f.kind || f.source || hasDateFilter() || S.similar || f.person || f.place || f.area || f.country || f.bbox || f.tag || f.fav || f.album;
+  const filtered = f.q || f.kind || f.source || hasDateFilter() || S.similar || f.person || f.place || f.area || f.country || f.bbox || f.tag || f.fav || f.album || f.made;
   const line = $("#result-line");
   line.innerHTML = "";
   if (S.similar) {
@@ -482,7 +512,7 @@ function findSimilar(it, t) {
 }
 
 function clearFilters() {
-  S.filters = { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "", fav: "", album: "" };
+  S.filters = { q: "", kind: "", source: "", year: "", from: "", to: "", md: "", person: "", place: "", area: "", country: "", bbox: "", tag: "", fav: "", album: "", made: "" };
   S.similar = null;
   S.scope = null;
   renderScope();
@@ -525,7 +555,22 @@ function renderFacets() {
       onclick: () => { S.filters.source = S.filters.source === key ? "" : key; renderFacets(); loadMore(true); },
     }, color ? h("span", { class: "sw", style: `background:${color}` }) : null, label, count !== null ? h("span", { class: "n" }, fmtNum(count)) : null);
     chips.append(mk("", "All sources", null));
-    for (const s of fc.sources) chips.append(mk(s.key, sourceLabel(s.key), s.count, (SOURCES[s.key] || {}).color));
+    // Screenshots, screen recordings and downloads are told by what they are (below), also when a messenger sent them.
+    const made = fc.made || {};
+    const byKind = Object.keys(made).some((k) => k !== "camera");
+    for (const s of fc.sources) {
+      if (byKind && ["screenshot", "screen_recording", "download"].includes(s.key) && S.filters.source !== s.key) continue;
+      chips.append(mk(s.key, sourceLabel(s.key), s.count, (SOURCES[s.key] || {}).color));
+    }
+  }
+  const made = fc.made || {};
+  if (Object.keys(made).some((k) => k !== "camera") || S.filters.made) {
+    const mk = (key, label, count) => h("button", {
+      type: "button", class: "chip made", "aria-pressed": String(S.filters.made === key),
+      title: MADE[key]?.one, onclick: () => { S.filters.made = S.filters.made === key ? "" : key; renderFacets(); loadMore(true); },
+    }, label, h("span", { class: "n" }, fmtNum(count)));
+    chips.append(h("span", { class: "chip-gap", "aria-hidden": "true" }));
+    for (const key of Object.keys(MADE)) if (made[key]) chips.append(mk(key, key === "camera" ? "Only camera photos" : MADE[key].label, made[key]));
   }
   renderTagFacets(fc);
 }
@@ -648,11 +693,15 @@ function renderPanel(panel, it, d) {
   add("Sound", audioRow(d));
   add("Camera", [d.make, d.model].filter(Boolean).join(" ").replace(/^(\w+) \1 /i, "$1 "));
   add("From", sourceLabel(d.source));
+  if (d.made && MADE[d.made.origin]) {
+    add("Kind", h("span", {}, MADE[d.made.origin].one, d.made.why ? h("span", { class: "sub why" }, ` · ${d.made.why}`) : null));
+  }
   if (d.place && d.place.cc) {
     add("Place", placeText(d, it, panel));
   } else if (d.gps) {
     add("Place", h("span", {}, `${d.gps.lat.toFixed(5)}, ${d.gps.lon.toFixed(5)} `,
-      h("button", { type: "button", class: "link", onclick: () => mediaAction(it.id, "map") }, "Show on map")));
+      h("button", { type: "button", class: "link", onclick: () => mediaAction(it.id, "map") }, "Show on map"),
+      d.made?.origin === "download" ? h("span", { class: "sub" }, " · From the picture’s maker: not used for your places.") : null));
   } else {
     add("Place", placeText(d, it, panel));
   }
@@ -693,7 +742,13 @@ function renderPanel(panel, it, d) {
       h("button", { type: "button", class: "btn", onclick: () => download(it.id) }, icon("open"), "Download")) :
     online ? h("div", { class: "row", style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" },
       h("button", { type: "button", class: "btn", onclick: () => mediaAction(it.id, "open") }, icon("open"), "Open"),
-      h("button", { type: "button", class: "btn", onclick: () => mediaAction(it.id, "reveal") }, icon("folder"), isWin ? "Show in Explorer" : "Show in folder")) : null));
+      h("button", { type: "button", class: "btn", onclick: () => mediaAction(it.id, "reveal") }, icon("folder"), isWin ? "Show in Explorer" : "Show in folder"),
+      S.state?.can_trash ? h("button", { type: "button", class: "btn", onclick: async () => {
+        if (await moveToBin({ ids: [it.id], what: d.files.filter((f) => f.online).length > 1 ? "this photo (all its copies)" : `this ${it.kind === "video" ? "video" : "photo"}` })) {
+          closeViewer();
+          loadMore(true);
+        }
+      } }, icon("bin"), "Recycle Bin…") : null) : null));
 }
 
 async function mediaAction(id, action) {
@@ -864,6 +919,7 @@ async function renderSettings() {
     h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "FFmpeg"),
       h("span", {}, "Makes video previews."),
       h("span", { class: "mono" }, st.setup.ffmpeg || "Not found")))));
+  view.append(renderDownloadsCard(st));
   view.append(renderIndexLocationCard(s, st));
   view.append(renderBackupCard(st));
   view.append(renderAboutCard(st, s));
@@ -987,7 +1043,7 @@ function renderSearchSettings(st, toggle) {
       h("div", { class: "txt" }, h("strong", {}, m.title), h("span", {}, m.blurb),
         noGpu ? h("span", { class: "warn" }, "No compatible graphics card was found on this PC.") : null,
         loading ? h("div", { class: "bar", role: "progressbar", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": "Download" }, h("span", { style: `width:${pct}%` })) : null,
-        loading ? h("span", { class: "sub" }, `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`) : null),
+        loading ? h("span", { class: "sub" }, dlText(dl)) : null),
       actions));
   }
   if (dl.error && !dl.running) card.append(h("p", { class: "warn" }, dl.error));
@@ -1051,7 +1107,7 @@ function renderBanner(st) {
     const dl = ss.download;
     const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
     box.append(h("div", { class: "banner info" },
-      h("span", { class: "grow" }, h("strong", {}, "Downloading smart search… "), `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`,
+      h("span", { class: "grow" }, h("strong", {}, "Downloading smart search… "), dlText(dl),
         h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` }))),
       h("button", { type: "button", class: "btn small", onclick: cancelDownload }, "Cancel")));
   } else if (ss && ss.download.error) {

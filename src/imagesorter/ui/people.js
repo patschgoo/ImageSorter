@@ -10,7 +10,7 @@ const faceUrl = (id) => withToken(`/face/${id}`);
 // ---------------------------------------------------------------------------
 function openScope(scope, filters) {
   closeViewer();
-  S.filters = { ...S.filters, q: "", person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "", ...filters };
+  S.filters = { ...S.filters, q: "", person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "", made: "", ...filters };
   S.similar = null;
   S.scope = scope;
   $("#q").value = "";
@@ -34,7 +34,7 @@ function openPlace(kind, id, label, sub) {
 
 function leaveScope() {
   S.scope = null;
-  S.filters = { ...S.filters, person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "" };
+  S.filters = { ...S.filters, person: "", place: "", area: "", country: "", bbox: "", fav: "", album: "", made: "" };
   renderScope();
   loadMore(true);
 }
@@ -122,7 +122,7 @@ function peopleOffer(ps) {
       h("p", {}, "ImageSorter finds faces and groups the same person together, in photos and videos. Give people names, and search for “Anna at the beach”."),
       h("p", { class: "sub" }, `Two small open models are downloaded once (${fmtSize(ps.bytes)}). Faces are found and grouped on this PC; nothing is uploaded. You can delete all face data any time in Settings.`),
       dl.running ? h("div", {}, h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` })),
-        h("p", { class: "sub" }, `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`)) : null,
+        h("p", { class: "sub" }, dlText(dl))) : null,
       dl.error && !dl.running ? h("p", { class: "warn" }, dl.error) : null),
     h("div", { style: "display:flex;flex-direction:column;align-items:flex-end;gap:14px" },
       h("div", { class: "offer-faces", "aria-hidden": "true" }, h("span"), h("span"), h("span")),
@@ -362,7 +362,7 @@ function peopleBanner(st, box) {
     const dl = ps.download;
     const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
     box.append(h("div", { class: "banner info" },
-      h("span", { class: "grow" }, h("strong", {}, "Downloading the face models… "), `${pct}% · ${fmtSize(dl.done)} of ${fmtSize(dl.total)}`,
+      h("span", { class: "grow" }, h("strong", {}, "Downloading the face models… "), dlText(dl),
         h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` }))),
       h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/people/cancel"); pollSoon(); } }, "Cancel")));
   }
