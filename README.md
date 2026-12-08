@@ -324,8 +324,40 @@ Under it, **milestone 1 (skeleton)**:
   including freeing up space for what the PC already has
 - **Updates itself** from the release page (Settings in the app); six languages
 
-Next: measuring all of this on a graphics card (see [docs/RESEARCH.md](docs/RESEARCH.md),
-section 10).
+**Travel on the phone, Download and Share** (0.12.0, 0.13.0):
+
+- **Travel on the phone page**, with trips day by day and the places you want to visit
+- **Download and Share** under each photo on the phone page (HEIC and RAW as the original or a JPEG)
+- **Unplugged drives** in the middle of a run wait instead of failing; a lighter globe on phones
+
+**Events, best shots and Sort folders** (0.14.0):
+
+- **Events**: the library sorted by itself into trips, days out, celebrations and times at home
+  (Albums → Events), each with its **best shots** first; bursts show as one photo
+- **Best-shot score** from 0 to 100 for sharpness, light, faces in focus and eyes open
+- **Sort folders** (Clean up): tidies the real folders on the drive, by date with events or by
+  place, with a preview first, history and undo, and **Keep it sorted** for new photos
+
+**XMP sidecars and This PC** (0.15.0):
+
+- **XMP sidecars** with stars, albums, people and places, for Lightroom, digiKam and darktable
+- **Keep the PC awake** while indexing, **Pause for games**, and **Wake the PC** from the Android app
+
+**Video moments and fallbacks** (0.16.0):
+
+- **Save a video moment** as its own MP4, and a **clip bin** that joins moments into one video;
+  optional timelines for DaVinci Resolve, Premiere Pro and Final Cut Pro
+- **Fallbacks** for everything outside ImageSorter: a models mirror and ImageSorter's own copy,
+  graphics card → processor, reading without ExifTool, and more
+  ([docs/FALLBACKS.md](docs/FALLBACKS.md))
+
+**Help everywhere** (next version): the **?** on each PC screen opens its help beside it, the Help
+page covers every feature, the phone page has its own help, and the Android app has **Settings →
+How it works**.
+
+Next: checks on real devices (the globe's online map, the Android app, Sort folders on Windows,
+best shots on real photos) and measuring all of this on a graphics card (see
+[docs/RESEARCH.md](docs/RESEARCH.md), section 10).
 
 Development:
 

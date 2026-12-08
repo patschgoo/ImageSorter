@@ -204,4 +204,22 @@
     <string name="wake_no_wifi">Non envoyé : le réveil ne marche que sur le Wi-Fi de la maison.</string>
     <string name="wake_for_backup">Réveiller le PC pour la sauvegarde</string>
     <string name="wake_for_backup_sub">Si le PC est en veille et qu’il y a de nouvelles photos, l’app le réveille d’abord (à la maison, au plus une fois par heure).</string>
+    <!-- Settings → How it works -->
+    <string name="how_section">Aide</string>
+    <string name="how_title">Comment ça marche</string>
+    <string name="how_row_sub">L’app en six parties, deux phrases chacune.</string>
+    <string name="how_lead">Ce que fait chaque partie d’ImageSorter sur ce téléphone.</string>
+    <string name="how_backup">Sauvegarde sur le PC</string>
+    <string name="how_backup_sub">Les nouvelles photos et vidéos vont sur le PC via Tailscale, par morceaux qui reprennent après une coupure. Sur le PC, elles arrivent dans un dossier Phone uploads.</string>
+    <string name="how_share">Partager</string>
+    <string name="how_share_sub">Dans n’importe quelle app, Partager → ImageSorter envoie une photo ou une vidéo au PC.</string>
+    <string name="how_phone">Sur ce téléphone</string>
+    <string name="how_phone_sub">Triez les photos de ce téléphone sans PC : types, étoiles, albums et lieux. Les étoiles et les albums vont au PC avec la prochaine sauvegarde.</string>
+    <string name="how_free">Libérer de l’espace</string>
+    <string name="how_free_sub">Le nettoyage ne liste que les photos que le PC a déjà : les supprimer du téléphone ne fait rien perdre.</string>
+    <string name="how_wake">Réveiller le PC</string>
+    <string name="how_wake_sub">À la maison, sur le même Wi-Fi, l’app allume un PC en veille. Le PC doit avoir Wake-on-LAN activé une fois (Réglages → Ce PC sur le PC montre comment).</string>
+    <string name="how_updates">Mises à jour</string>
+    <string name="how_updates_sub">L’app se met à jour seule depuis la page des versions ; « Rechercher des mises à jour » ci-dessous le fait tout de suite.</string>
+    <string name="how_more">Plus d’aide : le ? en haut de la page du téléphone, et Aide sur le PC.</string>
 </resources>

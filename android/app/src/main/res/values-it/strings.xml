@@ -204,4 +204,22 @@
     <string name="wake_no_wifi">Non inviato: la riattivazione funziona solo sulla Wi-Fi di casa.</string>
     <string name="wake_for_backup">Riattiva il PC per il backup</string>
     <string name="wake_for_backup_sub">Se il PC è in sospensione e ci sono foto nuove, l’app lo riattiva prima (a casa, al massimo una volta all’ora).</string>
+    <!-- Settings → How it works -->
+    <string name="how_section">Aiuto</string>
+    <string name="how_title">Come funziona</string>
+    <string name="how_row_sub">L’app in sei parti, due frasi ciascuna.</string>
+    <string name="how_lead">Cosa fa ogni parte di ImageSorter su questo telefono.</string>
+    <string name="how_backup">Backup sul PC</string>
+    <string name="how_backup_sub">Le nuove foto e i nuovi video vanno sul PC tramite Tailscale, a pezzi che riprendono dopo una pausa. Sul PC arrivano in una cartella Phone uploads.</string>
+    <string name="how_share">Condividi</string>
+    <string name="how_share_sub">In qualsiasi app, Condividi → ImageSorter invia una foto o un video al PC.</string>
+    <string name="how_phone">Su questo telefono</string>
+    <string name="how_phone_sub">Ordina le foto di questo telefono senza PC: tipi, stelle, album e luoghi. Stelle e album arrivano al PC con il backup successivo.</string>
+    <string name="how_free">Libera spazio</string>
+    <string name="how_free_sub">Pulizia elenca solo le foto che il PC ha già: eliminarle dal telefono non fa perdere nulla.</string>
+    <string name="how_wake">Riattiva il PC</string>
+    <string name="how_wake_sub">A casa, sulla stessa Wi-Fi, l’app accende un PC in sospensione. Sul PC va attivato una volta Wake-on-LAN (Impostazioni → Questo PC sul PC mostra come).</string>
+    <string name="how_updates">Aggiornamenti</string>
+    <string name="how_updates_sub">L’app si aggiorna da sola dalla pagina delle versioni; «Cerca aggiornamenti» qui sotto lo fa subito.</string>
+    <string name="how_more">Altro aiuto: il ? in alto nella pagina del telefono, e Aiuto sul PC.</string>
 </resources>

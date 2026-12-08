@@ -447,3 +447,14 @@ body.sheet-open { overflow: hidden; }
 #view-albums .btn.more { margin: 0 0 24px; }
 .clip-mark { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .clip-mark .btn { align-self: flex-start; }
+
+/* Help (mhelp.js) */
+.help-btn { font-weight: 700; font-size: 17px; color: var(--strong); }
+.help-find { width: 100%; box-sizing: border-box; margin: 10px 0 6px; padding: 10px 12px; min-height: 44px; border-radius: 10px;
+  border: 1px solid var(--edge); background: var(--field); color: var(--text); font: inherit; font-size: 16px; }
+.help-topics { display: flex; flex-direction: column; }
+.help-topic { min-height: 52px; font-size: 16px; color: var(--strong); background: none; cursor: pointer; }
+.help-topic .grow { white-space: normal; }
+.help-arrow { color: var(--muted); font-size: 20px; width: 24px; text-align: center; }
+.help-body { padding: 0 4px 14px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.help-body p { margin: 0; line-height: 1.5; color: var(--text); }

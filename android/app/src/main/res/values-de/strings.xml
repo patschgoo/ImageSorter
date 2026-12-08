@@ -204,4 +204,22 @@
     <string name="wake_no_wifi">Nicht gesendet: Aufwecken geht nur im WLAN zu Hause.</string>
     <string name="wake_for_backup">PC für die Sicherung aufwecken</string>
     <string name="wake_for_backup_sub">Schläft der PC und gibt es neue Fotos, weckt die App ihn zuerst auf (zu Hause, höchstens einmal pro Stunde).</string>
+    <!-- Settings → How it works -->
+    <string name="how_section">Hilfe</string>
+    <string name="how_title">So funktioniert es</string>
+    <string name="how_row_sub">Die App in sechs Teilen, je zwei Sätze.</string>
+    <string name="how_lead">Was jeder Teil von ImageSorter auf diesem Handy macht.</string>
+    <string name="how_backup">Sicherung auf den PC</string>
+    <string name="how_backup_sub">Neue Fotos und Videos gehen über Tailscale auf den PC, in Stücken, die nach einer Pause weiterlaufen. Auf dem PC landen sie im Ordner Phone uploads.</string>
+    <string name="how_share">Teilen</string>
+    <string name="how_share_sub">In jeder App schickt Teilen → ImageSorter ein Foto oder Video an den PC.</string>
+    <string name="how_phone">Auf diesem Handy</string>
+    <string name="how_phone_sub">Sortiere die Fotos dieses Handys ohne PC: Arten, Sterne, Alben und Orte. Sterne und Alben gehen mit der nächsten Sicherung an den PC.</string>
+    <string name="how_free">Platz schaffen</string>
+    <string name="how_free_sub">Aufräumen zeigt nur Fotos, die der PC schon hat. Löschen auf dem Handy verliert also nichts.</string>
+    <string name="how_wake">PC aufwecken</string>
+    <string name="how_wake_sub">Zu Hause im selben WLAN schaltet die App einen schlafenden PC ein. Am PC muss Wake-on-LAN einmal eingeschaltet werden (Einstellungen → Dieser PC am PC zeigt wie).</string>
+    <string name="how_updates">Updates</string>
+    <string name="how_updates_sub">Die App aktualisiert sich selbst von der Release-Seite; „Nach Updates suchen“ unten tut es sofort.</string>
+    <string name="how_more">Mehr Hilfe: das ? oben auf der Handy-Seite und Hilfe am PC.</string>
 </resources>

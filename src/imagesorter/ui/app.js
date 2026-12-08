@@ -245,6 +245,7 @@ function showView(view) {
   const VIEWS = ["library", "people", "places", "travel", "albums", "cleanup", "folders", "settings", "help"];
   if (!VIEWS.includes(view)) view = "library";
   if (view !== "places" && S.view === "places") stopMap();
+  if (typeof closeHelpPanel === "function") closeHelpPanel(false);
   S.view = view;
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   document.querySelectorAll(".nav-item").forEach((b) => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
@@ -486,7 +487,11 @@ function renderLibraryEmpty() {
       h("h2", {}, "Welcome to ImageSorter"),
       h("p", {}, "Pick the folders or drives where your photos and videos are. ImageSorter only reads them: it never moves, changes or uploads your files."),
       h("button", { type: "button", class: "btn primary big", onclick: addFolder }, icon("plus"), "Add a folder"),
-      h("p", { class: "sub" }, "USB drives work too. They stay in your library when unplugged.")));
+      h("p", { class: "sub" }, "USB drives work too. They stay in your library when unplugged."),
+      h("ol", { class: "welcome-next" },
+        h("li", {}, h("strong", {}, "Then: wait a moment"), h("span", {}, "ImageSorter reads dates, places and previews in the background. You can use the library while it works.")),
+        h("li", {}, h("strong", {}, "Then: turn on smart search"), h("span", {}, "Find photos with words like “dog in the snow”. The model downloads once; after that everything runs on this PC."))),
+      h("p", { class: "sub" }, "Help is always in the menu on the left, and the ? on each screen explains that screen.")));
   } else if (S.similar) {
     box.append(h("div", { class: "empty" }, h("h2", {}, "Nothing similar found"),
       h("p", {}, "Smart search may still be looking at your pictures. Try again later."),

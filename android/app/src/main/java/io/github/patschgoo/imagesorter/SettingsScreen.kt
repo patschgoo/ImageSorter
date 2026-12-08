@@ -50,6 +50,8 @@ fun SettingsScreen(paired: Boolean, onClose: () -> Unit, onBackup: () -> Unit, o
     BackHandler(onBack = onClose)
     val scope = rememberCoroutineScope()
     var wakeNote by remember { mutableStateOf<String?>(null) }
+    var howItWorks by remember { mutableStateOf(false) }
+    if (howItWorks) { HowItWorksScreen(onClose = { howItWorks = false }); return }
 
     key(tick) {
         Column(Modifier.fillMaxSize().background(C.bg)) {
@@ -87,6 +89,15 @@ fun SettingsScreen(paired: Boolean, onClose: () -> Unit, onBackup: () -> Unit, o
                             InfoRow(stringResource(R.string.set_not_connected), stringResource(R.string.set_not_connected_sub)) {
                                 OutlinedButton(onClick = onConnect) { Text(stringResource(R.string.set_connect), color = C.text) }
                             }
+                        }
+                    }
+                }
+
+                Column {
+                    SectionTitle(stringResource(R.string.how_section))
+                    Group {
+                        InfoRow(stringResource(R.string.how_title), stringResource(R.string.how_row_sub)) {
+                            OutlinedButton(onClick = { howItWorks = true }) { Text(stringResource(R.string.open), color = C.text) }
                         }
                     }
                 }

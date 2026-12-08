@@ -204,4 +204,22 @@
     <string name="wake_no_wifi">No enviado: despertar solo funciona con la Wi-Fi de casa.</string>
     <string name="wake_for_backup">Despertar el PC para la copia</string>
     <string name="wake_for_backup_sub">Si el PC está en reposo y hay fotos nuevas, la app lo despierta antes (en casa, como mucho una vez por hora).</string>
+    <!-- Settings → How it works -->
+    <string name="how_section">Ayuda</string>
+    <string name="how_title">Cómo funciona</string>
+    <string name="how_row_sub">La app en seis partes, dos frases cada una.</string>
+    <string name="how_lead">Qué hace cada parte de ImageSorter en este móvil.</string>
+    <string name="how_backup">Copia en el PC</string>
+    <string name="how_backup_sub">Las fotos y vídeos nuevos van al PC por Tailscale, en partes que siguen tras una pausa. En el PC llegan a una carpeta Phone uploads.</string>
+    <string name="how_share">Compartir</string>
+    <string name="how_share_sub">En cualquier app, Compartir → ImageSorter envía una foto o un vídeo al PC.</string>
+    <string name="how_phone">En este móvil</string>
+    <string name="how_phone_sub">Ordena las fotos de este móvil sin PC: tipos, estrellas, álbumes y lugares. Las estrellas y los álbumes llegan al PC con la siguiente copia.</string>
+    <string name="how_free">Liberar espacio</string>
+    <string name="how_free_sub">Limpiar solo muestra fotos que el PC ya tiene, así que borrarlas del móvil no pierde nada.</string>
+    <string name="how_wake">Despertar el PC</string>
+    <string name="how_wake_sub">En casa, en la misma Wi-Fi, la app enciende un PC en reposo. El PC necesita Wake-on-LAN activado una vez (Ajustes → Este PC en el PC muestra cómo).</string>
+    <string name="how_updates">Actualizaciones</string>
+    <string name="how_updates_sub">La app se actualiza sola desde la página de versiones; «Buscar actualizaciones» abajo lo hace ahora.</string>
+    <string name="how_more">Más ayuda: el ? arriba en la página del móvil, y Ayuda en el PC.</string>
 </resources>

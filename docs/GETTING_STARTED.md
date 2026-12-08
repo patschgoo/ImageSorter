@@ -396,10 +396,55 @@ filters **Only camera photos**, Screenshots, Screen recordings and Downloaded ar
 library; the viewer's **Kind** line says why. Downloaded pictures get no place and give none to
 other photos, and screenshots give none, so they cannot put your holiday in the wrong town.
 
+**Events and best shots.** **Albums → Events** shows your library sorted by itself into trips, days
+out, celebrations and times at home, by year. Birthdays, Christmas, weddings and parties are
+recognised from what the photos show (smart search) or from their descriptions; names come from
+People ("Birthday with Lena and Tom"). An event opens with its best shots, then its photos by moment;
+a burst shows as one photo with its count. Every photo gets a score from 0 to 100 (sharpness, light,
+and with People on: faces in focus, eyes open, nobody cut off). Open a burst to see each score and
+what holds a photo back, and pick another by hand; **Not a best shot** in the viewer keeps a photo out.
+**Keep as album** turns an event into a normal album.
+
+**Sort folders.** **Clean up → Sort folders** tidies the real folders on your drive so they make sense
+without ImageSorter too: by year and month with events (`2024\2024-08-02 Riva del Garda`), by year and
+month, or by country, town and year. Every run starts as a preview, and nothing moves until you start
+it; it can also copy into a new folder or build the tree out of links instead. Nothing is deleted or
+overwritten, RAW + JPEG, Live Photos, sidecars and edits stay together, and stars, albums, people and
+places follow each file. **History** undoes any run, does it again or finds where a file went;
+**Keep it sorted** sorts new photos as they arrive. Try it on a copy of a folder first.
+
+**Save a video moment.** In the viewer, **Save this moment…** on a video: drag the amber handles over
+the part you want and press **Save** to get an MP4 of just that part, which opens in any app. **Add to
+clip bin** collects moments from several videos (on the phone: **Mark for editing**); **Save all as one
+video…** joins them into one MP4. For DaVinci Resolve, Premiere Pro or Final Cut Pro, set **For** to
+that program to also get a timeline file to import (File → Import → Timeline in Resolve, File →
+Import in Premiere), pointing at the originals or at trimmed copies.
+
+**XMP sidecars** (Settings; off by default) write stars, albums, people and places into a small
+`.xmp` file next to each photo, so Lightroom, digiKam, darktable and other programs show them too. A
+favourite gets 5 stars; albums, people and places become keywords; named faces become face areas. The
+photos themselves are never written to, values set in another program stay, and **Remove…** takes out
+everything ImageSorter wrote. In Lightroom Classic use Metadata → Read Metadata from Files to bring
+changes in.
+
+**This PC** (Settings, Windows): **Keep the PC awake while indexing** (on by default) stops Windows
+from sleeping while ImageSorter indexes or sorts folders. **Pause for games** (on by default) makes the
+AI steps wait while a game runs full screen or the NVIDIA card is busy. **Wake the PC**: the Android
+app can switch a sleeping PC on at home over the Wi-Fi (Wake-on-LAN); this card shows whether Windows
+lets the network card wake the PC and how to allow it (also in the BIOS). A network cable works best.
+
+**When something outside fails** (the full list is in [FALLBACKS.md](FALLBACKS.md)): model downloads
+try a mirror you set (Settings → Downloads and space → **Mirror**), then Hugging Face, then
+ImageSorter's own copy on GitHub; **Add from a folder…** takes model files you downloaded yourself. If
+the graphics card fails, the AI steps switch to the processor (slower) and try the card again after
+15 minutes. Without ExifTool, dates and places are read the basic way and read again later.
+
 **Folders** lists your folders, how many files each has, and whether its drive is connected.
 Removing a folder only removes it from ImageSorter; your files are not touched.
 
-**Help** on the left explains every screen, with a box to find a topic.
+**Help** on the left explains every screen, with a box to find a topic, and the **?** at the top of each
+screen opens that screen's topics beside it. The phone page has its own **?** at the top, and the
+Android app has **Settings → How it works**.
 
 **Appearance** (Settings): **Theme** Light, Dark or *Like Windows*, and **Language** English,
 Deutsch, Français, Español, Italiano, Nederlands or *Automatic* (follows Windows). Both apply to the phone page too, where *Like Windows*
@@ -423,7 +468,8 @@ where ExifTool is, and smart search:
   specific things, but needs a graphics card and indexing takes about 4 times longer. Switching
   keeps the old results until the new ones are ready; **Remove** frees the space.
 - **Use the graphics card** (on by default) uses any DirectX 12 card: NVIDIA, AMD or Intel. Turn
-  it off if games or video editing need the card while ImageSorter indexes.
+  it off if video editing needs the card while ImageSorter indexes; games are handled by **Pause
+  for games** (Settings → This PC).
 
 **Look for new files every hour** (on by default): while ImageSorter is open, your folders are
 checked once an hour, and at every start.
@@ -459,7 +505,8 @@ start instead of opening.
 - **Where the index lives:** `%LOCALAPPDATA%\ImageSorter` (paste that into the Explorer address
   bar). Previews take roughly 20–40 KB per photo or video, smart search about 1.5 KB per photo
   plus the model in `models`. To start over, close the app and delete that folder.
-- **Smart search and face model downloads** come from Hugging Face (huggingface.co), once. Nothing about your
+- **Smart search and face model downloads** come from Hugging Face (huggingface.co), once (or from a
+  mirror you set, or ImageSorter's own copy on GitHub). Nothing about your
   photos is sent anywhere: the pictures and your searches are processed on this PC.
 - **Index on another drive** (for example a fast SSD): Settings → Your library index → **Move…**.
   For experts: the environment variable `IMAGESORTER_HOME`, or

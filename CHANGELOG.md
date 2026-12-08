@@ -10,6 +10,14 @@ how to install.
   Android home screen and in the browser: a grid of grey tiles with one amber photo lifted out of
   the middle, for the moment you were looking for. The Android app now also has a themed icon, so
   it takes the colour of your wallpaper when themed icons are on.
+- **Help everywhere:** every PC screen has a **?** at the top that opens its own help beside it,
+  with **More in Help** for the whole topic. The Help page has new topics for events and best shots,
+  Sort folders, saving a video moment, XMP sidecars, This PC (awake, games, waking it), the Android
+  app and what happens when a download or the graphics card fails, and no longer says models come
+  only from Hugging Face or that Syncthing is the way to get phone photos. The phone page has a
+  **?** at the top with a short help that takes you to each part, and the Android app has **Settings
+  → How it works**. The first start on the PC says what comes after adding a folder. The README and
+  the Getting started guide cover everything up to 0.16.0. In all six languages.
 
 ## 0.16.0
 

@@ -205,4 +205,22 @@
     <string name="wake_no_wifi">Not sent: waking works only on the home Wi-Fi.</string>
     <string name="wake_for_backup">Wake the PC for the backup</string>
     <string name="wake_for_backup_sub">When the PC is asleep and there are new photos, the app wakes it first (at home, at most once an hour).</string>
+    <!-- Settings → How it works -->
+    <string name="how_section">Help</string>
+    <string name="how_title">How it works</string>
+    <string name="how_row_sub">The app in six parts, two sentences each.</string>
+    <string name="how_lead">What each part of ImageSorter on this phone does.</string>
+    <string name="how_backup">Backup to PC</string>
+    <string name="how_backup_sub">New photos and videos go to the PC over Tailscale, in pieces that carry on after a break. On the PC they land in a Phone uploads folder.</string>
+    <string name="how_share">Share</string>
+    <string name="how_share_sub">In any app, Share → ImageSorter sends a photo or video to the PC.</string>
+    <string name="how_phone">On this phone</string>
+    <string name="how_phone_sub">Sort this phone’s own photos without a PC: kinds, stars, albums and places. Stars and albums go to the PC with the next backup.</string>
+    <string name="how_free">Free up space</string>
+    <string name="how_free_sub">Clean up lists only photos the PC already has, so deleting them on the phone loses nothing.</string>
+    <string name="how_wake">Wake the PC</string>
+    <string name="how_wake_sub">At home on the same Wi-Fi, the app switches a sleeping PC on. The PC needs Wake-on-LAN turned on once (Settings → This PC on the PC shows how).</string>
+    <string name="how_updates">Updates</string>
+    <string name="how_updates_sub">The app updates itself from the release page; Check for updates below does it now.</string>
+    <string name="how_more">More help: the ? at the top of the phone page, and Help on the PC.</string>
 </resources>

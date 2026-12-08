@@ -204,4 +204,22 @@
     <string name="wake_no_wifi">Niet verstuurd: wekken werkt alleen op het wifi thuis.</string>
     <string name="wake_for_backup">Pc wekken voor de back-up</string>
     <string name="wake_for_backup_sub">Slaapt de pc en zijn er nieuwe foto’s, dan wekt de app hem eerst (thuis, hoogstens één keer per uur).</string>
+    <!-- Settings → How it works -->
+    <string name="how_section">Help</string>
+    <string name="how_title">Zo werkt het</string>
+    <string name="how_row_sub">De app in zes delen, twee zinnen per deel.</string>
+    <string name="how_lead">Wat elk deel van ImageSorter op deze telefoon doet.</string>
+    <string name="how_backup">Back-up naar pc</string>
+    <string name="how_backup_sub">Nieuwe foto’s en video’s gaan via Tailscale naar de pc, in stukken die na een onderbreking verdergaan. Op de pc komen ze in een map Phone uploads.</string>
+    <string name="how_share">Delen</string>
+    <string name="how_share_sub">In elke app stuurt Delen → ImageSorter een foto of video naar de pc.</string>
+    <string name="how_phone">Op deze telefoon</string>
+    <string name="how_phone_sub">Sorteer de foto’s van deze telefoon zonder pc: soorten, sterren, albums en plaatsen. Sterren en albums gaan met de volgende back-up naar de pc.</string>
+    <string name="how_free">Ruimte vrijmaken</string>
+    <string name="how_free_sub">Opruimen toont alleen foto’s die de pc al heeft, dus wissen op de telefoon kost niets.</string>
+    <string name="how_wake">Pc wekken</string>
+    <string name="how_wake_sub">Thuis op dezelfde wifi zet de app een slapende pc aan. Op de pc moet Wake-on-LAN één keer aan (Instellingen → Deze pc op de pc laat zien hoe).</string>
+    <string name="how_updates">Updates</string>
+    <string name="how_updates_sub">De app werkt zichzelf bij vanaf de releasepagina; ‘Naar updates zoeken’ hieronder doet het meteen.</string>
+    <string name="how_more">Meer hulp: het ? bovenaan de telefoonpagina, en Help op de pc.</string>
 </resources>

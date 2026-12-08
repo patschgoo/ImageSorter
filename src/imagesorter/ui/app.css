@@ -894,3 +894,21 @@ body.selecting .tile .made { display: none; }
   .clip-strip { grid-template-columns: repeat(4, 1fr); }
   .clip-strip .clip-frame:nth-child(even) { display: none; }
 }
+
+/* Help: the "?" on each screen and the panel it opens (help.js) */
+.help-q { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--raised);
+  color: var(--accent-text); font-weight: 700; font-size: 16px; cursor: pointer; display: inline-grid; place-items: center; margin-left: auto; }
+.help-q:hover { border-color: var(--accent); }
+.help-q:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.help-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; width: min(400px, 100vw); overflow-y: auto; background: var(--card);
+  border-left: 1px solid var(--accent-line); box-shadow: -12px 0 32px rgba(0, 0, 0, .35); padding: 18px 20px 28px; box-sizing: border-box; }
+.help-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.help-panel-head h2 { margin: 0; font-size: 18px; color: var(--accent-text); }
+.help-x { width: 40px; min-height: 40px; padding: 0; justify-content: center; }
+.help-x span { font-size: 22px; line-height: 1; }
+.help-panel-topic { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.help-panel-topic h3 { margin: 0 0 8px; font-size: 15px; color: var(--text-strong); }
+.help-panel-topic p { margin: 0 0 10px; color: var(--text); line-height: 1.5; font-size: 14px; }
+.welcome-next { text-align: left; max-width: 520px; margin: 18px auto 6px; padding-left: 22px; display: grid; gap: 10px; }
+.welcome-next li strong { display: block; color: var(--text-strong); }
+.welcome-next li span { color: var(--muted); }
