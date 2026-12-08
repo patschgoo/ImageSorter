@@ -6,6 +6,22 @@ how to install.
 
 ## Unreleased
 
+- **Events:** Albums has a new **Events | My albums** switch, on the PC and the phone page. Events
+  are your library sorted by itself into trips (from Travel), days out, celebrations and times at
+  home, by year, with filters. Birthdays, Christmas, weddings, New Year's Eve, Halloween and parties
+  are recognised from what the photos show (smart search) or from their descriptions; Christmas,
+  New Year's Eve and Halloween only near their dates. Names come from People ("Birthday with Lena
+  and Tom"). An event opens with its best shots, then its photos by moment (by day on a trip), and
+  a burst shows as one photo with its count. **Keep as album** turns an event into a normal album,
+  and events can be renamed or hidden. New photos join their event by themselves
+- **Best shots:** a new indexing step, "Finding the best shots", scores every photo from 0 to 100:
+  how sharp its sharpest parts are and how well it is lit, and with People on, whether faces are in
+  focus, look at the camera, have their eyes open and are not cut off. Each event picks its best
+  shots from it, and Clean up → Series now suggests the best photo of a burst the same way. Open a
+  burst to see every photo's score and what holds it back ("Eyes closed", "Blurred"), and pick
+  another one by hand. The viewer's details show a photo's score; **Not a best shot** keeps a photo
+  out of the picks. Best shots picked by hand and events renamed or hidden are in the backup.
+  "Eyes open" is worked out from the face itself and is surest between the photos of one burst
 - **Plain error messages:** when something unexpected goes wrong, the app, the phone page and the
   NAS show "Something went wrong" with a short code instead of the program's internal error. The
   details (with file paths) go only to ImageSorter's log, where the code finds them

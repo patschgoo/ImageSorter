@@ -8,11 +8,13 @@
 // ---------------------------------------------------------------------------
 async function renderAlbums() {
   const view = $("#view-albums");
+  if (typeof renderEvents === "function" && EV.part === "events") { renderEvents(); return; }
   let r;
   try { r = await api("GET", "/albums"); } catch (e) { toast(e.message); return; }
   if (S.view !== "albums") return;
   S.albums = r.albums;
   view.innerHTML = "";
+  if (typeof albumsSwitch === "function") view.append(albumsSwitch());
   view.append(h("div", { class: "page-head" },
     h("div", {}, h("h1", {}, "Albums"),
       h("p", {}, "Your favourites and the albums you made. Photos stay where they are; an album only remembers which ones belong to it, also when files move.")),

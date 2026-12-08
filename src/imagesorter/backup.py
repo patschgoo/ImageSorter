@@ -81,10 +81,13 @@ def export(conn: sqlite3.Connection) -> dict:
             "SELECT content_id FROM album_items WHERE album_id=? ORDER BY added_at", (a["album_id"],))]
         albums.append({"name": a["name"], "items": items})
     settings = {k: v for k in SETTINGS if (v := get_setting(conn, k)) is not None}
+    best = [{"c": _hex(r[0]), "pick": r[1]} for r in conn.execute("SELECT content_id, pick FROM best_hand ORDER BY set_at")]
+    events = [{"c": _hex(r[0]), "name": r[1], "hidden": bool(r[2])} for r in conn.execute(
+        "SELECT anchor, name, hidden FROM event_hand WHERE name IS NOT NULL OR hidden=1 ORDER BY set_at")]
     return {"imagesorter_backup": FORMAT, "app_version": __version__,
             "made_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "people": out_people, "places": places, "favorites": favorites, "albums": albums, "kinds": kinds,
-            "pins": pins_mod.export(conn), "settings": settings}
+            "pins": pins_mod.export(conn), "best": best, "events": events, "settings": settings}
 
 
 def summary(data: dict) -> dict:
@@ -101,7 +104,7 @@ def parse(raw: bytes | str) -> dict:
         raise BackupError("This is not an ImageSorter backup file.") from e
     if not isinstance(data, dict) or data.get("imagesorter_backup") != FORMAT:
         raise BackupError("This is not an ImageSorter backup file (or one from a newer version).")
-    for key in ("people", "places", "favorites", "albums", "kinds", "pins"):
+    for key in ("people", "places", "favorites", "albums", "kinds", "pins", "best", "events"):
         if not isinstance(data.get(key, []), list):
             raise BackupError("The backup file is damaged.")
     return data
@@ -111,9 +114,21 @@ def restore(conn: sqlite3.Connection, data: dict) -> dict:
     """Add the backup to this index. Returns what was restored and how many faces wait for the faces step."""
     from imagesorter import places as places_mod
 
-    done = {"favorites": 0, "albums": 0, "places": 0, "kinds": 0, "pins": 0, "settings": 0}
+    done = {"favorites": 0, "albums": 0, "places": 0, "kinds": 0, "pins": 0, "settings": 0, "best": 0, "events": 0}
     now = time.time()
     with transaction(conn):
+        for b in data.get("best", []):     # best shots picked by hand (quality.py)
+            cid = _cid(b.get("c")) if isinstance(b, dict) else None
+            if cid and b.get("pick") in (1, -1):
+                conn.execute("INSERT OR REPLACE INTO best_hand(content_id, pick, set_at) VALUES (?,?,?)", (cid, b["pick"], now))
+                done["best"] += 1
+        for e in data.get("events", []):   # events renamed or hidden (events.py)
+            cid = _cid(e.get("c")) if isinstance(e, dict) else None
+            if cid:
+                name = " ".join(str(e.get("name") or "").split())[:80] or None
+                conn.execute("INSERT OR REPLACE INTO event_hand(anchor, name, hidden, album_id, set_at) VALUES (?,?,?,NULL,?)",
+                             (cid, name, int(bool(e.get("hidden"))), now))
+                done["events"] += 1
         for h in data.get("favorites", []):
             cid = _cid(h)
             if cid:
@@ -244,7 +259,7 @@ def _apply_people(conn: sqlite3.Connection, pending: list[dict]) -> list[dict]:
 
 
 def has_work(data: dict) -> bool:
-    return any(data.get(k) for k in ("people", "places", "favorites", "albums", "kinds", "pins"))
+    return any(data.get(k) for k in ("people", "places", "favorites", "albums", "kinds", "pins", "best", "events"))
 
 
 def auto(conn: sqlite3.Connection, data_dir: Path, now: float | None = None) -> Path | None:

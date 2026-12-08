@@ -756,6 +756,8 @@ function renderPanel(panel, it, d) {
   panel.append(h("dl", {}, rows));
   if (d.faces && d.faces.length) panel.append(peopleInPanel(d, it, panel));
   panel.append(collectInPanel(d, it));       // collect.js: favourite and albums
+  const best = typeof qualityInPanel === "function" ? qualityInPanel(d, it) : null;   // events.js: best-shot score
+  if (best) panel.append(best);
 
   if (S.state?.search?.ready) {
     panel.append(h("div", { class: "row", style: "display:flex;gap:8px;flex-wrap:wrap" },
@@ -820,6 +822,7 @@ function closeViewer() {
   viewer.innerHTML = "";
   const tile = grid.querySelector(`.tile[data-i="${S.viewer}"]`);
   S.viewer = -1;
+  if (S.evSaved) { Object.assign(S, S.evSaved); S.evSaved = null; }   // the viewer went through an event's photos (events.js)
   tile?.focus();
 }
 

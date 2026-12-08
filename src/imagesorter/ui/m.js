@@ -601,7 +601,7 @@ $("ask-btn").addEventListener("click", askQuestion);
 
 // -- people and places ----------------------------------------------------------------------------
 // On People and Places the search box finds a name in the list; the library search is kept for later.
-const lists = { people: null, places: null, travel: null };
+const lists = { people: null, places: null, travel: null, events: null };
 const nameFilter = () => $("q").value.trim().toLocaleLowerCase();
 const matches = (...names) => { const f = nameFilter(); return !f || names.some((n) => n && n.toLocaleLowerCase().includes(f)); };
 const noneFound = (v) => v.append(h("div", { class: "empty" }, h("strong", {}, `Nothing called “${nm($("q").value.trim())}”`),
@@ -934,12 +934,14 @@ function tapMap(x, y) {
 
 async function renderAlbums(cached = false) {
   const v = $("view-albums");
+  if (ev.part === "events") { renderEvents(cached); return; }
   let r = cached && lists.albums;
   if (!r) {
-    v.innerHTML = "";
+    v.replaceChildren(albumSwitch());
     try { r = lists.albums = await api("/api/albums"); } catch (e) { v.append(h("p", { class: "empty" }, e.message)); return; }
   }
-  v.innerHTML = "";
+  if (state.view !== "albums" || ev.part !== "albums") return;
+  v.replaceChildren(albumSwitch());
   const pick = (album) => { state.album = album; state.person = state.place = state.country = state.area = null; show("library"); reload(); };
   const list = h("div", { class: "list" });
   if (matches("Favourites")) {
@@ -951,10 +953,302 @@ async function renderAlbums(cached = false) {
       h("span", { class: "grow" }, nm(a.name)), h("span", { class: "n" }, a.count.toLocaleString(UI.locale))));
   }
   if (!list.children.length) { noneFound(v); return; }
-  v.append(h("h2", {}, "Albums"), list,
+  v.append(list,
     h("p", { class: "sub", style: "margin: 8px 16px" }, state.me && state.me.edit
       ? "Star a photo or add it to an album with the buttons at the top of a photo. Albums are renamed and deleted on your PC."
       : "Albums and favourites are made in ImageSorter on your PC."));
+}
+
+
+// -- Events (events.py): in Albums, the library sorted into trips, days out, celebrations and times at home ---
+// Three pages: the events by year, one event (its best shots, then its photos by moment) and one burst.
+const ev = { part: "events", page: "list", event: null, kind: "", bestOnly: false, burst: null, sel: null, gen: 0 };
+const EVENT_KINDS = [["", "All"], ["trip", "Trips"], ["out", "Days out"], ["party", "Celebrations"], ["home", "At home"]];
+const KIND_LABEL = { trip: "Trip", out: "Day out", party: "Celebration", home: "At home" };
+const OCCASION = { birthday: "Birthday", christmas: "Christmas", wedding: "Wedding", new_year: "New Year's Eve",
+  halloween: "Halloween", party: "Party" };
+const STAR = '<path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.9z"/>';
+const BURST = '<rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>';
+
+function albumSwitch() {
+  const b = (part, label) => h("button", { type: "button", "aria-pressed": String(ev.part === part),
+    onclick: () => { if (ev.part !== part) { ev.part = part; renderAlbums(true); } } }, label);
+  return h("div", { class: "segmented album-switch", role: "group", "aria-label": "Albums" }, b("events", "Events"), b("albums", "My albums"));
+}
+
+const joinNames = (names) => { try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names); } catch { return names.join(", "); } };
+
+// The event's name in the language in use; names people gave stay as they are.
+function eventTitle(e) {
+  if (e.named) return nm(e.title);
+  if (e.kind === "trip" || (e.trip && !e.occasion)) return tripTitle(e);
+  const who = e.people && e.people.length ? joinNames(e.people.map(nm)) : "";
+  if (e.occasion) {
+    const what = OCCASION[e.occasion] || "Celebration";
+    return who ? `${what} with ${who}` : what;      // "Birthday with {0}" and so on are each in the dictionaries
+  }
+  if (e.kind === "out") return e.town ? nm(e.town) : "Day out";
+  return who ? `At home with ${who}` : "At home";
+}
+
+// "Saturday 14 September 2024 · afternoon", or the days of a longer event.
+function eventWhen(e) {
+  if (e.days > 1) return `${tripDates({ start: e.start.slice(0, 10), end: e.end.slice(0, 10) })} · ${plural(e.days, "day")}`;
+  const d = dayOf(e.start), h0 = +e.start.slice(11, 13), h1 = +e.end.slice(11, 13);
+  const part = h1 - h0 >= 8 ? "all day" : h0 < 12 ? "morning" : h0 < 17 ? "afternoon" : "evening";
+  return `${d.toLocaleDateString(UI.locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${tr(part)}`;
+}
+
+function eventWhere(e) {
+  if (e.kind === "home" || (e.kind === "party" && (e.km === null || e.km <= 3))) return tr("At home");
+  return [e.town, e.country].filter(Boolean).map(nm).filter((x, i, a) => a.indexOf(x) === i).join(", ");
+}
+
+function eventsPage(page, extra = {}) {
+  history.pushState({ events: page }, "");
+  Object.assign(ev, { page }, extra);
+  renderEvents(true);
+  scrollTo(0, 0);
+}
+const eventsBack = () => (history.state && history.state.events ? history.back() : eventsPage("list"));
+addEventListener("popstate", () => {
+  const page = history.state && history.state.events;
+  if (ev.page === "burst" && page === "event") { ev.page = "event"; ev.burst = null; if (state.view === "albums") renderEvents(true); return; }
+  if (ev.page !== "list" && !page) {
+    Object.assign(ev, { page: "list", event: null, burst: null });
+    if (state.view === "albums") renderEvents(true);
+  }
+});
+
+async function renderEvents(cached = false) {
+  const v = $("view-albums");
+  let r = cached && lists.events;
+  if (!r) {
+    v.replaceChildren(albumSwitch(), h("p", { class: "sub events-loading" }, "Loading…"));
+    try { r = lists.events = await api("/api/events"); } catch (e) { v.replaceChildren(albumSwitch(), h("p", { class: "empty" }, e.message)); return; }
+  }
+  if (state.view !== "albums" || ev.part !== "events") return;
+  if (ev.page === "event" && ev.event) renderEvent(v, ev.event);
+  else if (ev.page === "burst" && ev.burst) renderBurst(v);
+  else renderEventList(v, r);
+}
+
+function renderEventList(v, r) {
+  v.replaceChildren(albumSwitch(), h("div", { class: "travel-head" }, h("div", { class: "grow" }, h("h1", {}, "Events"),
+    h("p", { class: "sub" }, "ImageSorter groups your photos into events by when and where they were taken. New photos join by themselves."))));
+  if (r.scored < r.photos) {
+    v.append(h("p", { class: "sub events-note" }, `Best shots are still being worked out: ${r.scored.toLocaleString(UI.locale)} of ${plural(r.photos, "photo")} so far.`));
+  }
+  if (!r.events.length) {
+    v.append(h("div", { class: "empty" }, h("strong", {}, "No events yet"),
+      "Events show up once photos have dates. A trip needs places; an afternoon at home needs about a dozen photos."));
+    return;
+  }
+  const kinds = EVENT_KINDS.filter(([k]) => !k || r.counts[k]);
+  if (kinds.length > 2 && !nameFilter()) {
+    v.append(h("div", { class: "event-chips" }, kinds.map(([k, label]) => h("button", { type: "button", class: "chip",
+      "aria-pressed": String(ev.kind === k), onclick: () => { ev.kind = k; renderEvents(true); } }, label))));
+  }
+  const shown = r.events.filter((e) => (!ev.kind || e.kind === ev.kind || nameFilter()) &&
+    matches(eventTitle(e), e.town || "", e.country || "", ...(e.people || [])));
+  if (!shown.length) { noneFound(v); return; }
+  const years = new Map();
+  for (const e of shown) {
+    const y = e.start.slice(0, 4);
+    if (!years.has(y)) years.set(y, []);
+    years.get(y).push(e);
+  }
+  for (const [y, list] of years) {
+    v.append(h("div", { class: "travel-year" }, h("strong", {}, y), h("span", { class: "sub" }, plural(list.length, "event"))),
+      h("div", { class: "trip-grid" }, list.map(eventCard)));
+  }
+}
+
+function eventCard(e) {
+  return h("button", { type: "button", class: "trip-card event-card", onclick: () => openEvent(e) },
+    h("span", { class: "trip-cover n1 event-cover" },
+      h("img", { src: withKey(`/thumb/${e.cover}`), alt: "", loading: "lazy", onerror: (x) => { x.target.style.visibility = "hidden"; } }),
+      h("span", { class: "ev-kind" }, e.occasion ? OCCASION[e.occasion] : KIND_LABEL[e.kind]),
+      e.best ? h("span", { class: "ev-best" }, svgIcon(STAR), plural(e.best, "best shot")) : null),
+    h("strong", {}, eventTitle(e)),
+    h("span", { class: "trip-when" }, eventWhen(e)),
+    h("span", { class: "trip-n" }, [eventWhere(e), tripCounts(e.photos, e.videos)].filter(Boolean).join(" · ")));
+}
+
+async function openEvent(e) {
+  eventsPage("event", { event: { ...e, detail: null } });
+}
+
+async function renderEvent(v, e) {
+  const gen = ++ev.gen;
+  const canEdit = !!(state.me && state.me.edit);
+  const who = e.people && e.people.length ? tr(`with ${joinNames(e.people.map(nm))}`) : "";
+  const head = h("div", { class: "trip-head" },
+    h("button", { type: "button", class: "travel-back", onclick: eventsBack }, svgIcon('<path d="M15 5l-7 7 7 7"/>'), "Events"),
+    h("div", { class: "event-title" }, h("h1", {}, eventTitle(e)),
+      canEdit ? h("button", { type: "button", class: "icon-btn", "aria-label": "Rename", onclick: () => renameEvent(e) },
+        svgIcon('<path d="M4 20h4L19 9l-4-4L4 16v4z"/>')) : null),
+    h("p", {}, eventWhen(e)),
+    h("p", { class: "sub" }, [eventWhere(e), tripCounts(e.photos, e.videos), who].filter(Boolean).join(" · ")),
+    h("div", { class: "trip-actions" },
+      canEdit ? h("button", { type: "button", class: "btn primary", onclick: () => keepEvent(e) },
+        svgIcon('<rect x="4" y="6" width="16" height="14" rx="2.5"/><path d="M7 3.5h10M12 10v6M9 13h6"/>'),
+        e.album ? "Update the album" : "Keep as album") : null,
+      h("button", { type: "button", class: "btn", "aria-pressed": String(ev.bestOnly),
+        onclick: () => { ev.bestOnly = !ev.bestOnly; renderEvent(v, e); } },
+      ev.bestOnly ? `Show all ${(e.photos + e.videos).toLocaleString(UI.locale)}` : "Best shots only")));
+  const body = h("div", { class: "trip-days" });
+  v.replaceChildren(albumSwitch(), head, body);
+  let d = e.detail;
+  if (!d) {
+    body.append(h("p", { class: "sub" }, "Loading…"));
+    try { d = e.detail = await api(`/api/events/${e.id}`); } catch (err) { body.replaceChildren(h("p", { class: "warn" }, err.message)); return; }
+    if (gen !== ev.gen || state.view !== "albums" || ev.page !== "event") return;
+  }
+  body.replaceChildren();
+  const all = d.moments.flatMap((m) => m.items);
+  if (d.best_items.length) {
+    body.append(h("div", { class: "trip-day-head event-best-head" }, h("strong", {}, "Best shots"),
+      h("span", { class: "sub" }, `${d.best_items.length.toLocaleString(UI.locale)} of ${(e.photos + e.videos).toLocaleString(UI.locale)}, one per moment`)),
+    h("div", { class: "best-grid" }, d.best_items.map((it, i) => h("button", { type: "button", class: "tile" + (i === 0 ? " wide" : ""),
+      "aria-label": "Photo", onclick: () => openFromEvent(e, d.best_items, it.id) },
+    h("img", { src: withKey(i === 0 ? `/preview/${it.id}` : `/thumb/${it.id}`), alt: "", loading: "lazy", decoding: "async" }),
+    it.score !== null ? h("span", { class: "badge score" }, svgIcon(STAR), String(it.score)) : null))));
+  }
+  if (ev.bestOnly) return;
+  for (const m of d.moments) {
+    const t0 = parseLocal(m.start);
+    const bursts = m.items.filter((it) => it.burst).length;
+    const videos = m.items.filter((it) => it.kind === "video").length;
+    const label = e.kind === "trip"
+      ? t0.toLocaleDateString(UI.locale, { weekday: "long", day: "numeric", month: "long" })
+      : t0.toLocaleTimeString(UI.locale, { hour: "2-digit", minute: "2-digit" });
+    body.append(h("section", { class: "trip-day" },
+      h("div", { class: "trip-day-head" }, h("strong", {}, label),
+        h("span", { class: "sub" }, [m.towns.map(nm).join(", "), tripCounts(m.items.length - videos, videos),
+          bursts ? plural(bursts, "burst") : ""].filter(Boolean).join(" · "))),
+      h("div", { class: "grid" }, m.items.map((it) => h("button", { type: "button", class: "tile",
+        "aria-label": it.burst ? `Burst of ${it.burst} photos` : it.kind === "video" ? "Video" : "Photo",
+        onclick: () => (it.burst ? eventsPage("burst", { burst: it, sel: null }) : openFromEvent(e, all, it.id)) },
+      it.thumb ? h("img", { src: withKey(`/thumb/${it.id}`), alt: "", loading: "lazy", decoding: "async" }) : null,
+      it.burst ? h("span", { class: "badge burst" }, svgIcon(BURST), String(it.burst)) : null,
+      it.best ? h("span", { class: "best-dot", title: "Best shot" }, svgIcon(STAR)) : null,
+      it.kind === "video" ? h("span", { class: "badge" }, "▶ " + fmtDuration(it.duration)) : null)))));
+  }
+}
+
+// The viewer goes through these items (the event's photos, or its best shots).
+function openFromEvent(e, items, id) {
+  clearFilters();
+  state.dates = { from: e.start.slice(0, 10), to: e.end.slice(0, 10) };
+  state.gen++;
+  clearAnswer();
+  Object.assign(state, { items: [...items], total: items.length, offset: items.length, done: true, loading: false, lastMonth: null, mode: "timeline" });
+  $("grid").innerHTML = "";
+  $("more").textContent = "";
+  renderScope();
+  renderCount({ mode: "timeline", total: items.length });
+  renderTiles(state.items, 0);
+  const at = state.items.findIndex((x) => x.id === id);
+  if (at >= 0) openViewer(at);
+}
+
+function renameEvent(e) {
+  const sheet = $("pick-sheet");
+  $("pick").hidden = false;
+  document.body.classList.add("sheet-open");
+  const name = h("input", { type: "text", value: e.named ? e.title : plainText(tr(eventTitle(e))), "aria-label": "Name of the event", maxlength: "80", enterkeyhint: "done" });
+  const save = async (value) => {
+    try { await api(`/api/events/${e.id}`, { method: "POST", body: { name: value } }); } catch (err) { toast(err.message); return; }
+    closePick();
+    lists.events = null;
+    const r = lists.events = await api("/api/events").catch(() => null);
+    const again = r && r.events.find((x) => x.id === e.id);
+    if (again) { ev.event = { ...again, detail: e.detail }; renderEvents(true); }
+  };
+  sheet.replaceChildren(
+    h("div", { class: "sheet-head" }, h("strong", {}, "Rename the event"),
+      h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closePick }, h("span", { "aria-hidden": "true" }, "×"))),
+    h("form", { class: "rename-form", onsubmit: (x) => { x.preventDefault(); if (name.value.trim()) save(name.value.trim()); } },
+      name, h("button", { type: "submit", class: "btn primary" }, "Save")),
+    e.named ? h("button", { type: "button", class: "btn", onclick: () => save(null) }, "Back to the name ImageSorter gave it") : null);
+  name.focus();
+}
+
+async function keepEvent(e) {
+  let r;
+  try { r = await api(`/api/events/${e.id}/album`, { method: "POST" }); } catch (err) { toast(err.message); return; }
+  lists.albums = null;
+  lists.events = null;
+  e.album = r.album.id;
+  toast(`Kept as the album ${nm(r.album.name)}.`);
+  renderEvent($("view-albums"), e);
+}
+
+async function renderBurst(v) {
+  const gen = ++ev.gen;
+  const canEdit = !!(state.me && state.me.edit);
+  const back = h("button", { type: "button", class: "travel-back", onclick: eventsBack }, svgIcon('<path d="M15 5l-7 7 7 7"/>'),
+    ev.event ? eventTitle(ev.event) : "Events");
+  v.replaceChildren(albumSwitch(), back, h("p", { class: "sub" }, "Loading…"));
+  let b;
+  try { b = await api(`/api/burst/${ev.burst.id}`); } catch (err) { v.replaceChildren(albumSwitch(), back, h("p", { class: "warn" }, err.message)); return; }
+  if (gen !== ev.gen || ev.page !== "burst") return;
+  const sel = b.items.find((x) => x.id === ev.sel) || b.items.find((x) => x.id === b.best) || b.items[0];
+  const t0 = parseLocal(b.items[0].taken);
+  const secs = b.seconds !== null ? Math.max(1, Math.round(b.seconds)) : null;
+  const isBest = sel.id === b.best;
+  v.replaceChildren(albumSwitch(), back,
+    h("div", { class: "trip-head" }, h("h1", {}, "Burst"),
+      h("p", { class: "sub" }, [secs !== null ? `${plural(b.items.length, "photo")} within ${plural(secs, "second")}` : plural(b.items.length, "photo"),
+        t0 ? t0.toLocaleTimeString(UI.locale, { hour: "2-digit", minute: "2-digit" }) : ""].filter(Boolean).join(" · "))),
+    h("div", { class: "burst-pick" + (isBest ? " best" : "") },
+      h("img", { src: withKey(`/preview/${sel.id}`), alt: "" }),
+      h("span", { class: "ev-best" }, isBest ? "Best shot" : sel.score !== null ? `Score ${sel.score}` : "Not scored yet",
+        isBest && sel.score !== null ? ` · ${sel.score}` : "")),
+    h("p", { class: "burst-why" }, isBest ? (sel.pick === 1 ? "You picked this one." : "The sharpest and best lit of the burst, with eyes open where there are faces.")
+      : sel.why || "Good, but the best one scores higher."),
+    h("div", { class: "burst-grid" }, b.items.map((it) => h("button", { type: "button", class: "tile",
+      "aria-pressed": String(it.id === sel.id), "aria-label": it.score !== null ? `Photo, score ${it.score}` : "Photo",
+      onclick: () => { ev.sel = it.id; renderBurst(v); } },
+    h("img", { src: withKey(`/thumb/${it.id}`), alt: "", loading: "lazy" }),
+    it.score !== null ? h("span", { class: "badge" + (it.id === b.best ? " score" : "") }, String(it.score)) : null))),
+    h("div", { class: "trip-actions" },
+      canEdit && !isBest ? h("button", { type: "button", class: "btn primary", onclick: () => pickBest(sel.id, v) }, "Use this one as the best") : null,
+      h("button", { type: "button", class: "btn", onclick: () => openFromEvent(ev.event, b.items, sel.id) }, "Open in the viewer")),
+    h("p", { class: "sub" }, "Nothing is deleted here. In the event, the burst shows as one photo with its count."));
+}
+
+async function pickBest(id, v) {
+  try { await api(`/api/best/${id}`, { method: "POST", body: { pick: 1 } }); } catch (err) { toast(err.message); return; }
+  toast("This is now the best shot of the burst.");
+  lists.events = null;
+  if (ev.event) ev.event.detail = null;
+  renderBurst(v);
+}
+
+// In the viewer's Info: why a photo is (or is not) a best shot.
+const PART_LABEL = { sharp: "Sharpness", light: "Exposure", eyes: "Eyes open", frontal: "Facing the camera", framing: "No face cut off" };
+function qualityInfo(d, id) {
+  const q = d.quality;
+  if (!q) return null;
+  const canEdit = !!(state.me && state.me.edit);
+  const rows = Object.entries(q.parts).filter(([, val]) => val !== null).map(([k, val]) =>
+    h("div", { class: "q-row" }, h("span", {}, PART_LABEL[k]),
+      h("span", { class: "q-bar", role: "img", "aria-label": `${Math.round(val * 100)} %` }, h("span", { style: `width:${Math.round(val * 100)}%` }))));
+  return h("div", { class: "q-box" },
+    h("div", { class: "q-head" }, h("strong", {}, "Best-shot score"), h("span", { class: "q-score" }, String(q.score))),
+    rows,
+    h("p", { class: "sub" }, q.faces ? "Worked out on your PC from the photo itself." :
+      "Worked out on your PC from the photo itself. Eyes and faces count when People is on."),
+    canEdit ? h("button", { type: "button", class: "btn", onclick: async () => {
+      const pick = q.hand === -1 ? 0 : -1;
+      try { d.quality = (await api(`/api/best/${id}`, { method: "POST", body: { pick } })).quality; } catch (err) { toast(err.message); return; }
+      lists.events = null;
+      toast(pick === -1 ? "This photo is no longer picked as a best shot." : "This photo can be a best shot again.");
+      const box = qualityInfo(d, id);
+      document.querySelector(".q-box").replaceWith(box);
+    } }, q.hand === -1 ? "Can be a best shot again" : "Not a best shot") : null);
 }
 
 // -- Travel: the trips worked out from where and when photos were taken (trips.py), and the places pinned to visit ---
@@ -1250,7 +1544,7 @@ const TRAVEL_ICONS = {
   photo: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 15l4.5-4 4 3.5 2.5-2 6 4"/>',
 };
 
-const PLACEHOLDER = { people: "Find a person", places: "Find a place", albums: "Find an album", travel: "Find a trip" };
+const PLACEHOLDER = { people: "Find a person", places: "Find a place", albums: "Find an album or event", travel: "Find a trip" };
 
 function show(view, cached = false) {
   const was = state.view;
@@ -1275,6 +1569,7 @@ for (const b of document.querySelectorAll(".tabs button")) {
   b.addEventListener("click", () => {
     // Travel again while on a trip or the pins: back to the trips.
     if (b.dataset.view === "travel" && state.view === "travel" && travel.page !== "list") { travelBack(); return; }
+    if (b.dataset.view === "albums" && state.view === "albums" && ev.part === "events" && ev.page !== "list") { eventsPage("list", { event: null, burst: null }); return; }
     show(b.dataset.view);
   });
 }
@@ -1402,6 +1697,8 @@ async function fillViewer(version = null) {
       h("time", {}, fmtDuration(l.t0)), h("span", {}, l.text))))));
   }
   if (d.text) info.append(h("h3", {}, "Text in the picture"), h("p", { class: "sub" }, d.text.slice(0, 400)));
+  const best = qualityInfo(d, it.id);
+  if (best) info.append(best);
   if (path) info.append(h("div", { class: "file" }, path));
 }
 

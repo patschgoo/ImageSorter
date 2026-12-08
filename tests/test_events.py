@@ -164,3 +164,25 @@ def test_events_api(server, gaz):  # noqa: F811
     assert status == 200 and q["quality"]["hand"] == -1
     assert call(server, "POST", f"/api/best/{hexid}", {"pick": 5})[0] == 400
     assert call(server, "GET", f"/api/burst/{hexid}")[0] == 404
+
+
+def test_best_picks_and_event_names_are_in_the_backup(conn, gaz):
+    from imagesorter import backup
+
+    party, _, _ = _library(conn, gaz)
+    quality.set_hand(conn, party[3], -1)
+    e = next(e for e in events.find(conn) if e["start"].startswith("2024-06-01"))
+    events.rename(conn, e, "Summer party")
+    data = backup.parse(json_dumps(backup.export(conn)))
+    assert data["best"] == [{"c": party[3][3:], "pick": -1}] and data["events"][0]["name"] == "Summer party"
+    conn.execute("DELETE FROM best_hand")
+    conn.execute("DELETE FROM event_hand")
+    done = backup.restore(conn, data)
+    assert done["best"] == 1 and done["events"] == 1
+    assert next(e for e in events.find(conn) if e["start"].startswith("2024-06-01"))["title"] == "Summer party"
+
+
+def json_dumps(d):
+    import json
+
+    return json.dumps(d)
