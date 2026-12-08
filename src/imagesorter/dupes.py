@@ -172,6 +172,20 @@ def _score(sharp: float | None, bright: float | None) -> float:
     return math.log1p(sharp or 0.0) - abs((bright if bright is not None else 128.0) - 128.0) / 64.0
 
 
+def best_of(rows, ids):
+    """The id of the best photo of a burst: one picked by hand, else the best score of the
+    "quality" step (quality.burst_key) when every photo has one, else the sharpest and best lit."""
+    from imagesorter import quality
+
+    for r, i in zip(rows, ids, strict=True):
+        if r["pick"] == 1:
+            return i
+    keep = [(r, i) for r, i in zip(rows, ids, strict=True) if r["pick"] != -1] or list(zip(rows, ids, strict=True))
+    if all(r["q_score"] is not None for r, _ in keep):
+        return max(keep, key=lambda ri: quality.burst_key(quality.QRow(ri[0])))[1]
+    return max(keep, key=lambda ri: _score(ri[0]["sharp"], ri[0]["bright"]))[1]
+
+
 def _hex(cid: str) -> str:
     return cid.split(":", 1)[1]
 
@@ -191,8 +205,10 @@ def find_groups(conn: sqlite3.Connection) -> dict:
     """{"similar": [...], "series": [...]}; each group: {"items": [hex, ...], "best": hex}."""
     rows = conn.execute(
         f"""SELECT m.content_id, m.taken_sort, m.make, m.model, m.width, m.height, m.size, m.time_source,
-                   h.dhash, h.sharp, h.bright
+                   h.dhash, h.sharp, h.bright, q.score AS q_score, q.sharp AS q_sharp, q.bright AS q_bright,
+                   q.clip_hi, q.clip_lo, q.contrast, q.faces, q.face_sharp, q.eyes, q.frontal, q.cut, bh.pick
             FROM media m JOIN media_hash h USING (content_id)
+            LEFT JOIN media_quality q USING (content_id) LEFT JOIN best_hand bh USING (content_id)
             WHERE m.kind='photo' AND {PRESENT} ORDER BY m.taken_sort, m.content_id"""
     ).fetchall()
     # An original stacked behind its edit is not offered here (the "Edited" tab is for that), and
@@ -236,7 +252,7 @@ def find_groups(conn: sqlite3.Connection) -> dict:
         return max(g, key=lambda i: ((usable[i]["width"] or 0) * (usable[i]["height"] or 0), usable[i]["size"] or 0))
 
     def best_shot(g: list[int]) -> int:
-        return max(g, key=lambda i: _score(usable[i]["sharp"], usable[i]["bright"]))
+        return best_of([usable[i] for i in g], g)
 
     def out(g: list[int], best: int) -> dict:
         return {"items": [_hex(usable[i]["content_id"]) for i in g], "best": _hex(usable[best]["content_id"]),
@@ -310,7 +326,8 @@ class Finder:
         key = conn.execute(
             "SELECT (SELECT COUNT(*) FROM media_hash), (SELECT COUNT(*) FROM files WHERE status='present'),"
             " (SELECT COALESCE(MAX(updated_at), 0) FROM files),"
-            " (SELECT COUNT(*) FROM edit_pairs), (SELECT COUNT(*) FROM video_twins)").fetchone()
+            " (SELECT COUNT(*) FROM edit_pairs), (SELECT COUNT(*) FROM video_twins),"
+            " (SELECT COUNT(*) FROM media_quality), (SELECT COUNT(*) || ':' || COALESCE(MAX(set_at), 0) FROM best_hand)").fetchone()
         key = tuple(key)
         with self._lock:
             if self._groups is not None and key == self._key and time.time() - self._at < 3600:

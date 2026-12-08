@@ -44,6 +44,7 @@ from imagesorter import (
     dates,
     dupes,
     edits,
+    events,
     gpslog,
     kinds,
     library,
@@ -57,6 +58,7 @@ from imagesorter import (
     tailscale,
     tools,
     trash,
+    quality,
     trips,
     updates,
 )
@@ -159,6 +161,7 @@ class AppServer:
         self.mover = relocate.Mover()
         self.copier = copyout.Copier()
         self.dupes = dupes.Finder()
+        self.events = events.Events()
         self._zips: dict[str, tuple[float, list[str], str]] = {}   # NAS: prepared zip downloads
         self.httpd = ThreadingHTTPServer((host, port), _Handler)
         self.httpd.daemon_threads = True
@@ -1096,6 +1099,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         made = conn.execute("SELECT origin, why, host, how FROM media_kind WHERE content_id=?", (m["content_id"],)).fetchone()
         in_albums = albums.albums_of(conn, m["content_id"])
         stack = edits.versions(conn, m["content_id"])
+        best = quality.info(conn, m["content_id"]) if m["kind"] == "photo" else None
     if primary is None:
         preview = {"type": "offline"}
     elif m["kind"] == "video":
@@ -1112,6 +1116,7 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
         "faces": faces, "place": place, "favorite": favorite, "albums": in_albums, "versions": stack,
+        "quality": best,
         # A JPEG copy for Download / Share on the phone, when the file itself may not open there.
         "jpeg_copy": bool(primary and m["kind"] == "photo" and os.path.splitext(primary)[1].lower() not in BROWSER_IMAGE_EXTS),
         "made": dict(made) if made and (made["origin"] or made["how"] == "hand") else None,
@@ -1831,6 +1836,94 @@ def api_travel_home(h: _Handler) -> None:
         except ValueError as e:
             raise ApiError(400, str(e)) from None
         h._json({"home": trips.get_home(conn)})
+
+
+# -- events and best shots (events.py, quality.py) -------------------------------------------
+
+def _events(h: _Handler, conn) -> list[dict]:
+    return h.app.events.all(conn, h.app.dupes.groups(conn)["series"])
+
+
+def _event(h: _Handler, conn, event_id: str) -> dict:
+    e = events.find_event(_events(h, conn), event_id)
+    if e is None:
+        raise ApiError(404, "This event is no longer there (the library changed). Go back and open it again.")
+    return e
+
+
+def api_events(h: _Handler) -> None:
+    """Every event, newest first. ?hidden=1 lists the hidden ones too."""
+    with h.app.db() as conn:
+        evs = _events(h, conn)
+        shown = [events.summary(e) for e in evs if not e["hidden"] or h.query.get("hidden") == "1"]
+        photos = conn.execute(f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT}").fetchone()[0]
+        scored = conn.execute("SELECT COUNT(*) FROM media_quality").fetchone()[0]
+        h._json({"events": shown, "counts": events.counts(evs), "photos": photos, "scored": min(scored, photos),
+                 "hidden": sum(1 for e in evs if e["hidden"])})
+
+
+def api_event(h: _Handler, event_id: str) -> None:
+    with h.app.db() as conn:
+        h._json(events.detail(conn, _event(h, conn, event_id)))
+
+
+def api_event_change(h: _Handler, event_id: str) -> None:
+    """{"name": "..." or null (back to the worked-out name)} and/or {"hidden": true|false}."""
+    body = h.body()
+    with h.app.db() as conn:
+        e = _event(h, conn, event_id)
+        if "name" in body:
+            events.rename(conn, e, body.get("name"))
+        if "hidden" in body:
+            events.hide(conn, e, bool(body.get("hidden")))
+        h._json({"ok": True})
+
+
+def api_event_album(h: _Handler, event_id: str) -> None:
+    """Keep the event as a normal album (new photos of the event are added when done again)."""
+    with h.app.db() as conn:
+        album_id = events.keep_as_album(conn, _event(h, conn, event_id))
+        h._json({"album": albums.album(conn, album_id)})
+
+
+def api_burst(h: _Handler, hexid: str) -> None:
+    with h.app.db() as conn:
+        b = events.burst(conn, h.app.dupes.groups(conn)["series"], "c1:" + hexid)
+        if b is None:
+            raise ApiError(404, "This photo is not part of a burst.")
+        h._json(b)
+
+
+def api_best(h: _Handler, hexid: str) -> None:
+    """{"pick": 1} the best of its burst, {"pick": -1} not a best shot, {"pick": 0} back to the score."""
+    pick = h.body().get("pick")
+    if pick not in (1, -1, 0):
+        raise ApiError(400, "pick must be 1, -1 or 0")
+    cid = "c1:" + hexid
+    with h.app.db() as conn:
+        others = []
+        if pick == 1:
+            for g in h.app.dupes.groups(conn)["series"]:
+                if hexid in g["items"]:
+                    others = ["c1:" + x for x in g["items"]]
+                    break
+        quality.set_hand(conn, cid, pick, others)
+        h._json({"quality": quality.info(conn, cid)})
+
+
+def phone_event_change(h: _Handler, event_id: str) -> None:
+    _phone_may_edit(h)
+    api_event_change(h, event_id)
+
+
+def phone_event_album(h: _Handler, event_id: str) -> None:
+    _phone_may_edit(h)
+    api_event_album(h, event_id)
+
+
+def phone_best(h: _Handler, hexid: str) -> None:
+    _phone_may_edit(h)
+    api_best(h, hexid)
 
 
 def _place_scope(conn, cid: str, scope: str) -> list[str]:
@@ -3098,6 +3191,12 @@ ROUTES = [
     ("GET", r"/api/places/find", api_places_find),
     ("GET", r"/api/travel", api_travel),
     ("POST", r"/api/travel/home", api_travel_home),
+    ("GET", r"/api/events", api_events),
+    ("GET", r"/api/events/(\d{4}-\d{2}-\d{2}-[0-9a-f]{8})", api_event),
+    ("POST", r"/api/events/(\d{4}-\d{2}-\d{2}-[0-9a-f]{8})", api_event_change),
+    ("POST", r"/api/events/(\d{4}-\d{2}-\d{2}-[0-9a-f]{8})/album", api_event_album),
+    ("GET", rf"/api/burst/{HEX}", api_burst),
+    ("POST", rf"/api/best/{HEX}", api_best),
     ("GET", r"/api/places/near", api_places_near),
     ("GET", r"/api/pins", api_pins),
     ("POST", r"/api/pins", api_pin_add),
@@ -3169,6 +3268,12 @@ PHONE_ROUTES = [
     ("DELETE", r"/api/pins/(\d+)", phone_pin_remove),
     ("GET", r"/api/travel", api_travel),
     ("POST", r"/api/travel/home", phone_travel_home),
+    ("GET", r"/api/events", api_events),
+    ("GET", r"/api/events/(\d{4}-\d{2}-\d{2}-[0-9a-f]{8})", api_event),
+    ("POST", r"/api/events/(\d{4}-\d{2}-\d{2}-[0-9a-f]{8})", phone_event_change),
+    ("POST", r"/api/events/(\d{4}-\d{2}-\d{2}-[0-9a-f]{8})/album", phone_event_album),
+    ("GET", rf"/api/burst/{HEX}", api_burst),
+    ("POST", rf"/api/best/{HEX}", phone_best),
     ("GET", r"/api/albums", api_albums),
     ("GET", r"/api/ask", api_ask_state),
     ("POST", r"/api/ask", api_ask),        # only reads the library, like the rest

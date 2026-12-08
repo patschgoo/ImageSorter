@@ -449,6 +449,38 @@ CREATE TABLE IF NOT EXISTS media_hash (
     sharp       REAL,
     bright      REAL
 );
+-- Best shots (quality.py): what the "quality" step measured in each photo, and its score (0-100).
+-- faces: how many were judged (0 when none or People is off); faces_checked 0: scored without faces.
+CREATE TABLE IF NOT EXISTS media_quality (
+    content_id    TEXT PRIMARY KEY,
+    sharp         REAL,
+    bright        REAL,
+    clip_hi       REAL,
+    clip_lo       REAL,
+    contrast      REAL,
+    faces         INTEGER NOT NULL DEFAULT 0,
+    face_sharp    REAL,
+    eyes          REAL,
+    frontal       REAL,
+    cut           INTEGER NOT NULL DEFAULT 0,
+    faces_checked INTEGER NOT NULL DEFAULT 0,
+    score         INTEGER NOT NULL
+);
+-- Best shots set by hand: pick 1 = the best of its burst, -1 = not a best shot.
+CREATE TABLE IF NOT EXISTS best_hand (
+    content_id  TEXT PRIMARY KEY,
+    pick        INTEGER NOT NULL,
+    set_at      REAL NOT NULL
+);
+-- Events (events.py) named or hidden by hand. An event is found again by any of its photos
+-- (anchor), so a name stays when new photos join the event.
+CREATE TABLE IF NOT EXISTS event_hand (
+    anchor      TEXT PRIMARY KEY,
+    name        TEXT,
+    hidden      INTEGER NOT NULL DEFAULT 0,
+    album_id    INTEGER,
+    set_at      REAL NOT NULL
+);
 """
 
 
