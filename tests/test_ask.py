@@ -109,3 +109,45 @@ def test_a_plan_keeps_only_what_the_question_says(server):  # noqa: F811
             {"tool": "search", "person": "Anna", "place": "Zurich", "from": "2024", "to": "2024"}
     assert ask._clean_answer("We were in **Zurich** [1].", 1) == "We were in Zurich [1]."
     assert ask._clean_answer("Based on the library's records, Mia was in Baikonur [1].", 1) == "Mia was in Baikonur [1]."
+
+
+def test_one_question_at_a_time(server, lm, monkeypatch):  # noqa: F811
+    """A phone sending many questions at once: they take turns, and beyond a few the PC says it is busy."""
+    import threading
+
+    gate, running, most = threading.Event(), [0], [0]
+    real = lm.generate
+
+    def slow(*a, **k):
+        running[0] += 1
+        most[0] = max(most[0], running[0])
+        gate.wait(5)
+        running[0] -= 1
+        return real(*a, **k)
+
+    monkeypatch.setattr(lm, "generate", slow)
+    results, errors = [], []
+
+    def one():
+        try:
+            results.append(ask.ask(server, "When was Anna on a boat?"))
+        except ask.AskError as e:
+            errors.append(str(e))
+
+    threads = [threading.Thread(target=one) for _ in range(1 + ask.MAX_WAITING + 2)]
+    threads[0].start()
+    for _ in range(100):           # the first one is answering
+        if running[0]:
+            break
+        threading.Event().wait(0.02)
+    for t in threads[1:]:
+        t.start()
+    for _ in range(100):
+        if len(errors) == 2:
+            break
+        threading.Event().wait(0.02)
+    gate.set()
+    for t in threads:
+        t.join(10)
+    assert most[0] == 1
+    assert len(results) == 1 + ask.MAX_WAITING and len(errors) == 2 and "Try again" in errors[0]

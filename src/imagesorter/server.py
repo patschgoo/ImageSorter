@@ -2214,8 +2214,8 @@ def phone_marks(h: _Handler) -> None:
 
     {"star": [ids], "unstar": [ids], "albums": [{"pc": id or null, "name": …, "was": name last sent or null,
     "add": [ids], "remove": [ids]}]}. Only what changed on the phone is sent, so stars and albums set on the PC
-    stay. An album is found by its number on the PC, else by its name (made when there is none); a phone
-    rename renames it on the PC only while the PC still has the old name. Answers each album's PC number.
+    stay. An album is found by its number on the PC, else by its name (made when there is none); it is never
+    renamed from a phone ("was" is ignored), like on the phone page. Answers each album's PC number and name.
     """
     _phone_may_edit(h)
     body = h.body()
@@ -2299,7 +2299,7 @@ def server_info(h: _Handler) -> None:
 
 def server_login(h: _Handler) -> None:
     mode: nas.ServerMode = h.app.server
-    who = h.client_address[0]
+    who = mode.client(h.client_address[0], h.headers.get("X-Forwarded-For"))
     if mode.too_many_fails(who):
         raise ApiError(429, "Too many wrong tries. Wait 10 minutes and try again.")
     b = h.body()

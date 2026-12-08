@@ -152,7 +152,10 @@ switched on there too. A VPN to your home network works as well.
 
 If you put ImageSorter behind your NAS's reverse proxy with HTTPS (Synology: Control Panel →
 Login Portal → Advanced → Reverse Proxy), the login cookie is sent over HTTPS only, as long as
-the proxy passes on `X-Forwarded-Proto` (Synology's does).
+the proxy passes on `X-Forwarded-Proto` (Synology's does). Also set `IMAGESORTER_TRUSTED_PROXIES`
+to the address the proxy connects from (often the Docker gateway, such as `172.17.0.1`, or a network
+like `172.16.0.0/12`). Then ten wrong passwords lock out only the visitor who typed them, not everyone
+coming through the proxy; without it, ImageSorter sees every visitor as the proxy.
 
 ## Updating
 
@@ -183,6 +186,7 @@ so they can be left out to save space: `thumbs`, `previews`, `frames`, `kept_fra
 |---|---|---|
 | `IMAGESORTER_PASSWORD` | (chosen in the browser) | The password; when set, it cannot be changed in the browser |
 | `IMAGESORTER_FOLDERS` | `/photos` | The folders that may be added, separated by `:` |
+| `IMAGESORTER_TRUSTED_PROXIES` | (none) | Reverse proxies in front of ImageSorter, as addresses or networks separated by `,`. Only from these is `X-Forwarded-For` believed, to count wrong passwords per visitor. Leave it empty when nothing sits in front |
 | `IMAGESORTER_PORT` | `8642` | The port inside the container |
 | `IMAGESORTER_HOST` | `0.0.0.0` | The address to listen on inside the container |
 | `PUID`, `PGID` | the owner of the photo folder | The user and group ImageSorter runs as. From 0.11.1 it no longer runs as root: it takes the owner of the first photo folder, hands the index in `/data` over to that user once, and writes phone uploads as that user. If that user cannot read your photos, it says so in the log and runs as root as before; then set these to a user who can (on Synology, `id <your user>` over SSH shows the numbers). `PUID=0` keeps root |

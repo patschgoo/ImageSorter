@@ -82,17 +82,15 @@ def create(conn: sqlite3.Connection, name: str) -> int:
 def find_or_make(conn: sqlite3.Connection, album_id, name, was, may_make: bool) -> int | None:
     """The PC album for an album the phone app keeps (phone_marks in server.py).
 
-    By its number when it still exists: renamed to `name` when the phone renamed it and the PC still has
-    the name the phone had (`was`), so a rename on the PC wins. Otherwise by name, made new when
-    `may_make` (there are photos to put in); None when it is gone and there is nothing to put in.
+    By its number when it still exists, with its name on the PC: albums are renamed on the PC only,
+    as on the phone page (a rename on the phone stays on the phone; `was` is not used any more).
+    Otherwise by name, made new when `may_make` (there are photos to put in); None when it is gone
+    and there is nothing to put in.
     """
     name = _clean_name(name)
-    if isinstance(album_id, int) and not isinstance(album_id, bool):
-        r = conn.execute("SELECT name FROM albums WHERE album_id=?", (album_id,)).fetchone()
-        if r is not None:
-            if was and r["name"] == " ".join(str(was).split())[:NAME_MAX] and r["name"] != name:
-                rename(conn, album_id, name)
-            return album_id
+    if (isinstance(album_id, int) and not isinstance(album_id, bool)
+            and conn.execute("SELECT 1 FROM albums WHERE album_id=?", (album_id,)).fetchone() is not None):
+        return album_id
     if may_make:
         return create(conn, name)
     same = conn.execute("SELECT album_id FROM albums WHERE name=? COLLATE NOCASE", (name,)).fetchone()

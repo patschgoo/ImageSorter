@@ -20,11 +20,15 @@ how to install.
 - **Android, stars and albums go to the PC:** stars and albums you set in the app's phone-only mode
   now reach the PC with the backup, for every photo the PC has. Only what you change on the phone
   is sent, so stars and albums set on the PC stay. A phone album goes into the PC album with the
-  same name (made when there is none), and renaming it on the phone renames it on the PC unless it
-  was renamed there too. Taking a star or a photo out of an album on the phone takes it out on the
+  same name (made when there is none). Albums are renamed on the PC only, as on the phone page: a
+  rename on the phone stays on the phone. Taking a star or a photo out of an album on the phone takes it out on the
   PC, but a photo deleted from the phone (Free up space) keeps its star and albums on the PC, and
   deleting an album on the phone leaves the PC's album alone. Turning off **Stars and albums from the
   phone** in Settings → Phone on the PC holds them back until it is on again
+- **Safer phone page and NAS:** a phone asks **Ask** one question at a time (a second one waits
+  for the first instead of slowing the PC down). On a NAS behind a reverse proxy, set
+  `IMAGESORTER_TRUSTED_PROXIES` to the proxy's address so wrong passwords are counted per visitor,
+  not for everyone coming through the proxy at once (see docs/NAS.md)
 - **Download and Share on the phone page:** the photo view has a row of buttons under the photo:
   **Share**, **Download**, **Star** and **Albums**. Download saves the photo or video to the phone's
   Downloads. For HEIC, RAW and TIFF photos you pick the **Original** or a **JPEG copy** that opens in

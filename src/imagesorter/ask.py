@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import time
 from datetime import date
 
@@ -80,13 +81,41 @@ def spec_and_ready(app, conn) -> tuple[ai_vlm.VlmSpec, bool]:
     return spec, ai_models.is_ready(app.data_dir, spec)
 
 
+# One question at a time: each one runs the model for up to half a minute, and several at once (a paired
+# phone sending many) would only slow the PC down. A few more wait their turn; beyond that, "busy".
+_turn = threading.Lock()
+_waiting = 0
+_waiting_lock = threading.Lock()
+MAX_WAITING = 3
+WAIT_S = 180.0
+
+
 def ask(app, question: str, gpu: bool | None = None) -> dict:
     """Answer one question. Returns {answer, plan, items (tiles), total, took_s}."""
-    from imagesorter.stages import understand
-
+    global _waiting
     question = " ".join((question or "").split())[:MAX_QUESTION]
     if not question:
         raise AskError("Type a question.")
+    with _waiting_lock:
+        if _waiting >= MAX_WAITING:
+            raise AskError("Other questions are being answered right now. Try again in a minute.")
+        _waiting += 1
+    try:
+        got = _turn.acquire(timeout=WAIT_S)
+    finally:
+        with _waiting_lock:
+            _waiting -= 1
+    if not got:
+        raise AskError("Other questions are being answered right now. Try again in a minute.")
+    try:
+        return _ask(app, question, gpu)
+    finally:
+        _turn.release()
+
+
+def _ask(app, question: str, gpu: bool | None) -> dict:
+    from imagesorter.stages import understand
+
     t0 = time.time()
     with app.db() as conn:
         spec, ready = spec_and_ready(app, conn)

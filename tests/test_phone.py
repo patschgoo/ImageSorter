@@ -506,11 +506,11 @@ def test_the_app_sends_stars_and_albums_set_on_the_phone(srv):
         assert conn.execute("SELECT 1 FROM favorites WHERE content_id=?", ("c1:" + later,)).fetchone()
         assert conn.execute("SELECT COUNT(*) FROM album_items WHERE album_id=?", (holiday,)).fetchone()[0] == 2
 
-    # Renamed on the phone: renamed on the PC. Renamed on the PC as well: the PC's name stays.
+    # Renamed on the phone: the PC's name stays (albums are renamed on the PC only, as on the phone page).
     r = ask(srv, "POST", "/api/phone/marks", {"albums": [{"pc": holiday, "name": "Lisbon", "was": "Holiday"}]}, key=key)[1]
-    assert r["albums"] == [{"pc": holiday, "name": "Lisbon"}]
+    assert r["albums"] == [{"pc": holiday, "name": "Holiday"}]
     call(srv, "POST", f"/api/albums/{holiday}", {"name": "Lisbon 2024"})
-    r = ask(srv, "POST", "/api/phone/marks", {"albums": [{"pc": holiday, "name": "Porto", "was": "Lisbon",
+    r = ask(srv, "POST", "/api/phone/marks", {"albums": [{"pc": holiday, "name": "Porto", "was": "Holiday",
                                                           "remove": [later]}]}, key=key)[1]
     assert r["albums"] == [{"pc": holiday, "name": "Lisbon 2024"}]
     # A phone album with the name of one on the PC goes into that one.

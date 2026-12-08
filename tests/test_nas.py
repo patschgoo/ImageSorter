@@ -243,3 +243,32 @@ def test_a_pc_connects_claude_desktop_to_the_nas(nas_server, server, tmp_path, m
     # Back to the library on this PC.
     r = call(server, "POST", "/api/claude/desktop", {})[1]
     assert r["desktop"]["nas"] is None and r["desktop"]["added"]
+
+
+def test_behind_a_trusted_proxy_wrong_passwords_count_per_visitor(tmp_path, resolver, monkeypatch):
+    monkeypatch.setattr(nas, "MAX_FAILS", 2)
+    monkeypatch.setattr("imagesorter.server.time.sleep", lambda s: None)
+    mode = nas.ServerMode(folders=[tmp_path], password="right one", proxies=nas.parse_proxies("127.0.0.1"))
+    s = AppServer(tmp_path / "data", resolver_factory=lambda: resolver, server=mode)
+    s.start()
+    try:
+        b = Browser(s)
+        stranger = {"X-Forwarded-For": "203.0.113.9"}
+        assert [b.go("POST", "/api/login", {"password": "x"}, stranger)[0] for _ in range(3)] == [403, 403, 429]
+        # The owner, through the same proxy from another address, is not locked out.
+        assert b.go("POST", "/api/login", {"password": "right one"}, {"X-Forwarded-For": "198.51.100.4"})[0] == 200
+        # A made-up address in front of the real one does not get the stranger more tries.
+        assert b.go("POST", "/api/login", {"password": "x"}, {"X-Forwarded-For": "1.2.3.4, 203.0.113.9"})[0] == 429
+    finally:
+        s.stop()
+
+
+def test_forwarded_for_is_believed_only_from_a_trusted_proxy():
+    mode = nas.ServerMode(folders=[], proxies=nas.parse_proxies("172.16.0.0/12, 10.0.0.1"))
+    assert mode.client("172.17.0.1", "203.0.113.9") == "203.0.113.9"
+    assert mode.client("172.17.0.1", "203.0.113.9, 10.0.0.1") == "203.0.113.9"     # two proxies
+    assert mode.client("192.168.1.5", "203.0.113.9") == "192.168.1.5"               # not a proxy: ignored
+    assert mode.client("172.17.0.1", None) == "172.17.0.1"
+    assert nas.ServerMode(folders=[]).client("172.17.0.1", "203.0.113.9") == "172.17.0.1"   # none set
+    with pytest.raises(ValueError):
+        nas.parse_proxies("my-proxy")

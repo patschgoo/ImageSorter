@@ -15,5 +15,6 @@ services:
     environment:
       TZ: Europe/Berlin                     # dates of videos are in UTC; this is used to show local times
       # IMAGESORTER_PASSWORD: "…"           # optional: set the password here instead of in the browser
+      # IMAGESORTER_TRUSTED_PROXIES: "172.17.0.1"   # optional: behind a reverse proxy, its address (docs/NAS.md)
     security_opt:
       - no-new-privileges:true

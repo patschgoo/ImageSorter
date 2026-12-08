@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import hmac
 import http.cookies
+import ipaddress
 import logging
 import os
 import secrets
@@ -49,6 +50,7 @@ DEFAULT_PORT = 8642
 class ServerMode:
     folders: list[Path]
     password: str | None = None                 # from the environment; else the one chosen in the browser
+    proxies: list = field(default_factory=list)  # IMAGESORTER_TRUSTED_PROXIES: reverse proxies in front of it
     setup_code: str = field(default_factory=lambda: "-".join(secrets.token_hex(2).upper() for _ in range(3)))
     _fails: dict[str, list[float]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -70,6 +72,26 @@ class ServerMode:
             raise ValueError(f"Use at least {MIN_PASSWORD} characters.")
         with transaction(conn):
             set_setting(conn, "server_password", hash_password(password))
+
+    def client(self, peer: str, forwarded_for: str | None) -> str:
+        """Who is logging in: the connecting address, or, when that is a trusted reverse proxy, the address
+        the proxy says it got the request from (the last one in X-Forwarded-For that is not a proxy itself).
+        Without this, everyone coming through the proxy would share one count of wrong passwords."""
+        if not self.proxies or not self._is_proxy(peer):
+            return peer
+        for hop in reversed([a.strip() for a in (forwarded_for or "").split(",") if a.strip()]):
+            if not self._is_proxy(hop):
+                return hop
+        return peer
+
+    def _is_proxy(self, address: str) -> bool:
+        try:
+            ip = ipaddress.ip_address(address.split("%", 1)[0])
+        except ValueError:
+            return False
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        return any(ip in net for net in self.proxies)
 
     def too_many_fails(self, who: str) -> bool:
         with self._lock:
@@ -108,6 +130,19 @@ class ServerMode:
 
 
 # -- passwords and logins ------------------------------------------------------------------------
+def parse_proxies(text: str) -> list:
+    """'172.17.0.1, 10.0.0.0/8' → the networks; a ValueError names the one that is not an address."""
+    out = []
+    for part in text.replace(";", ",").split(","):
+        part = part.strip()
+        if part:
+            try:
+                out.append(ipaddress.ip_network(part, strict=False))
+            except ValueError:
+                raise ValueError(f"{part!r} is not an address or a network like 172.17.0.0/16") from None
+    return out
+
+
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
@@ -213,7 +248,12 @@ def main(argv: list[str] | None = None) -> int:
     for f in folders:
         if not f.is_dir():
             log.warning("The folder %s does not exist (is it mounted?)", f)
-    mode = ServerMode(folders=folders, password=os.environ.get("IMAGESORTER_PASSWORD") or None)
+    try:
+        proxies = parse_proxies(os.environ.get("IMAGESORTER_TRUSTED_PROXIES") or "")
+    except ValueError as e:
+        print(f"IMAGESORTER_TRUSTED_PROXIES: {e}", file=sys.stderr)
+        return 1
+    mode = ServerMode(folders=folders, password=os.environ.get("IMAGESORTER_PASSWORD") or None, proxies=proxies)
     srv = AppServer(data, host=args.host, port=args.port, server=mode)
     srv.start()
     with srv.db() as conn:
