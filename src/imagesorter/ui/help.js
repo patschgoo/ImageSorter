@@ -105,7 +105,7 @@ const HELP = [
     "Install (Settings → Downloads and space, or Phone) installs Tailscale or Syncthing for you with winget, Windows’ own installer; For the phone… shows QR codes to the phone apps.",
   ]],
   ["android", "The Android app", [
-    "Download ImageSorter-android.apk from the release page (Settings → Phone shows a QR code for it) and pair it with this PC like the phone page.",
+    "Download ImageSorter-<version>-android.apk from the release page (Settings → Phone shows a QR code for it) and pair it with this PC like the phone page.",
     "Backup to PC sends new photos and videos to this PC by itself, over Tailscale, into a “Phone uploads” folder. Share → ImageSorter sends any photo from another app. The app also shows the phone page.",
     "On this phone sorts the phone’s own photos without a PC: kinds, stars, albums, places and Clean up. Free up space lists only what this PC already has. Stars and albums reach the PC with the next backup.",
     "The app updates itself (Settings in the app) and can wake this PC at home (see This PC).",

@@ -1,6 +1,6 @@
 name: android
 
-# Builds the Android app (android/): its unit tests, then ImageSorter-android.apk, offered under
+# Builds the Android app (android/): its unit tests, then ImageSorter-<version>-android.apk, offered under
 # Artifacts. Signed with the release key from the repository's secrets when they are set
 # (ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD);
 # otherwise with a throwaway debug key, good for trying it out but not for updates.
@@ -59,11 +59,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ImageSorter-android.apk"
+          version=$(sed -nE 's/^version *= *"([^"]+)".*/\1/p' ../pyproject.toml | head -n 1)
+          [ -n "$version" ] || { echo "::error::No version in pyproject.toml"; exit 1; }
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ImageSorter-$version-android.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ImageSorter-android
-          path: ${{ runner.temp }}/ImageSorter-android.apk
+          path: ${{ runner.temp }}/ImageSorter-*-android.apk
           if-no-files-found: error
       - name: Remove the release key
         if: always()

@@ -52,8 +52,6 @@ object AppUpdate {
     const val NEEDS_PERMISSION = "needs_permission"
     const val FAILED = "failed"
 
-    fun apkUrl(version: String) = "https://github.com/patschgoo/ImageSorter/releases/download/v$version/ImageSorter-android.apk"
-
     /** Turn the twice-a-day check on or off to match the setting. */
     fun schedule(context: Context) {
         val wm = WorkManager.getInstance(context)
@@ -95,16 +93,24 @@ object AppUpdate {
         val target = File(dir, "ImageSorter-$version.apk")
         if (target.exists() && target.length() > 0) return target
         val part = File(dir, "ImageSorter-$version.apk.part")
-        val c = URL(apkUrl(version)).openConnection() as HttpURLConnection
-        c.connectTimeout = 15_000; c.readTimeout = 60_000
-        c.instanceFollowRedirects = true
-        c.setRequestProperty("User-Agent", "ImageSorter-Android")
-        try {
-            if (c.responseCode != 200) throw java.io.IOException("HTTP " + c.responseCode)
-            c.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
-        } finally {
-            c.disconnect()
+        // The name with the version first; older releases have the APK without it.
+        var failure: java.io.IOException? = null
+        for (url in Updates.apkUrls(version)) {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 15_000; c.readTimeout = 60_000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "ImageSorter-Android")
+            try {
+                if (c.responseCode == 404) { failure = java.io.IOException("HTTP 404"); continue }
+                if (c.responseCode != 200) throw java.io.IOException("HTTP " + c.responseCode)
+                c.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+                failure = null
+                break
+            } finally {
+                c.disconnect()
+            }
         }
+        failure?.let { throw it }
         if (!part.renameTo(target)) throw java.io.IOException("Cannot save the update")
         return target
     }

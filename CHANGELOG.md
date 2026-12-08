@@ -4,6 +4,14 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Android app with its version in the name:** the release page now offers the Android app as
+  `ImageSorter-<version>-android.apk`, like the Windows setup and zip. The app's own updates and
+  the QR code in Settings → Phone use the new name. A copy under the old name
+  `ImageSorter-android.apk` stays on the release, so phones with ImageSorter 0.16.1 or older still
+  find the update. The QR code now leads to the app of the same version as the PC.
+
 ## 0.16.1
 
 - **New icon:** ImageSorter has a new icon on Windows (taskbar, desktop, tray, setup), on the

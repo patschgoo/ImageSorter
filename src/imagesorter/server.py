@@ -2223,7 +2223,7 @@ def api_phone(h: _Handler) -> None:
         "devices": devices,
         "upload": upload,
         "synced": synced,
-        "android": {"url": phone.APK_URL, "qr": phone.qr_svg(phone.APK_URL)},
+        "android": {"url": (apk := phone.apk_url()), "qr": phone.qr_svg(apk)},
         "pairing": {"code": pairing.code, "expires": pairing.expires} if pairing.code and pairing.expires > time.time()
         else None,
     })

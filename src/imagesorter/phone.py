@@ -43,7 +43,9 @@ import threading
 import time
 from pathlib import Path
 
+from imagesorter import __version__
 from imagesorter.db import get_setting, set_setting, setting_bool, transaction
+from imagesorter.updates import version_key
 
 DEFAULT_PORT = 47380
 PAIR_MINUTES = 10
@@ -54,8 +56,17 @@ UPLOAD_DIR = "Phone uploads"
 MAX_UPLOAD = 32 * 1024 ** 3  # bytes in one file (a long 4K video fits)
 KEEP_FREE = 1024 ** 3       # an upload never fills the drive to the last gigabyte
 BAD_NAME_CHARS = '<>:"/\\|?*'
-APK_URL = "https://github.com/patschgoo/ImageSorter/releases/latest/download/ImageSorter-android.apk"
+APK_DOWNLOADS = "https://github.com/patschgoo/ImageSorter/releases/download/"
+LAST_UNVERSIONED_APK = (0, 16, 1)   # releases up to this one have the APK as "ImageSorter-android.apk"
 
+
+def apk_url(version: str | None = None) -> str:
+    """The Android app of this PC's version on the release page (the QR code in Settings → Phone).
+    The same version fits this PC; the app then updates itself to newer ones."""
+    version = version or __version__
+    name = "ImageSorter-android.apk" if version_key(version) <= LAST_UNVERSIONED_APK \
+        else f"ImageSorter-{version}-android.apk"
+    return f"{APK_DOWNLOADS}v{version}/{name}"
 
 
 def enabled(conn: sqlite3.Connection) -> bool:

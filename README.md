@@ -25,7 +25,7 @@ towns) comes with it; the AI models are downloaded once, inside the app, when yo
 | Windows 10 or 11 PC or laptop | `ImageSorter-<version>-setup.exe` | below |
 | Windows PC, photos on a NAS | the same setup on the PC; nothing on the NAS | below |
 | NAS (Synology, QNAP, TrueNAS, Unraid, any Docker) | the Docker container | [docs/NAS.md](docs/NAS.md) |
-| Android phone | `ImageSorter-android.apk` from the release (or the QR code in Settings → Phone) | below |
+| Android phone | `ImageSorter-<version>-android.apk` from the release (or the QR code in Settings → Phone) | below |
 | iPhone (or any phone) | nothing to install: a page in the browser | below |
 | Linux or macOS | from the source code (for the technically minded) | below |
 
@@ -79,7 +79,7 @@ log. Step by step, with the paths to change: [docs/NAS.md](docs/NAS.md).
 
 ### Phone (Android or iPhone)
 
-**Android:** install `ImageSorter-android.apk` from the
+**Android:** install `ImageSorter-<version>-android.apk` from the
 [newest release](https://github.com/patschgoo/ImageSorter/releases/latest) (Settings → Phone on
 the PC shows a QR code for it; Android asks once to allow apps from this source). It works on its
 own (**On this phone**: your photos sorted by kind, stars, albums, places, Clean up) or paired
@@ -385,8 +385,9 @@ pass, the release with the setup, the zip, the Android app and the notes appears
 [releases page](https://github.com/patschgoo/ImageSorter/releases). The Android app is signed with
 the release key from the repository secrets `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. The same key signs `ImageSorter-<version>-SHA256SUMS.txt`
-(the `.sig` next to it), which the Windows app checks before it installs an update; keep the asset name `ImageSorter-android.apk`,
-because the app updates itself from it. The NAS image is published separately: **docker** → Run
+(the `.sig` next to it), which the Windows app checks before it installs an update. The Android app
+is `ImageSorter-<version>-android.apk`; the release also gets a copy named `ImageSorter-android.apk`,
+because apps and PCs up to 0.16.1 look for that name to update and for the QR code. The NAS image is published separately: **docker** → Run
 workflow → *Publish the image*.
 
 ## Licence

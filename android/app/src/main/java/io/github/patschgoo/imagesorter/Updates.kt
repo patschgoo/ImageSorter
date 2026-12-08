@@ -7,7 +7,7 @@ import java.net.URL
 
 /** A newer app on GitHub: looked for twice a day; installing it opens the download in the browser. */
 object Updates {
-    const val APK = "https://github.com/patschgoo/ImageSorter/releases/latest/download/ImageSorter-android.apk"
+    private const val DOWNLOADS = "https://github.com/patschgoo/ImageSorter/releases/download/"
     private const val LATEST = "https://api.github.com/repos/patschgoo/ImageSorter/releases/latest"
 
     /** The newer version, or null. Runs on a background thread. */
@@ -22,8 +22,9 @@ object Updates {
                 val r = JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
                 c.disconnect()
                 val assets = r.optJSONArray("assets")
-                val hasApk = assets != null && (0 until assets.length()).any { assets.getJSONObject(it).optString("name") == "ImageSorter-android.apk" }
-                store.updateVersion = if (hasApk) r.optString("tag_name").removePrefix("v") else null
+                val version = r.optString("tag_name").removePrefix("v")
+                val names = if (assets == null) emptyList() else (0 until assets.length()).map { assets.getJSONObject(it).optString("name") }
+                store.updateVersion = if (apkName(version, names) != null) version else null
                 store.updateChecked = System.currentTimeMillis()
             } catch (e: Exception) {
                 return null
@@ -32,6 +33,17 @@ object Updates {
         val v = store.updateVersion ?: return null
         return if (newer(v, BuildConfig.VERSION_NAME)) v else null
     }
+
+    /** The APK file on a release: "ImageSorter-<version>-android.apk"; releases before that name was
+     *  used have "ImageSorter-android.apk". Null when the release has no Android app. */
+    fun apkName(version: String, assets: Collection<String>): String? =
+        apkNames(version).firstOrNull { it in assets }
+
+    /** The names an APK of this version may have, the current one first. */
+    fun apkNames(version: String) = listOf("ImageSorter-$version-android.apk", "ImageSorter-android.apk")
+
+    /** Where the APK of this version may be, the current name first. */
+    fun apkUrls(version: String) = apkNames(version).map { "${DOWNLOADS}v$version/$it" }
 
     fun newer(a: String, b: String): Boolean {
         val x = a.split(".").map { p -> p.takeWhile { it.isDigit() }.toIntOrNull() ?: 0 }

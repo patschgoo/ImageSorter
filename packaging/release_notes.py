@@ -22,7 +22,7 @@ Installing a newer version keeps your library index, the people you named and th
 downloaded models. To try it without installing, use the zip: unpack it anywhere
 and open `ImageSorter.exe`.
 
-On an Android phone, download **ImageSorter-android.apk** below (or scan the QR code in
+On an Android phone, download **ImageSorter-{v}-android.apk** below (or scan the QR code in
 ImageSorter, Settings → Phone) and open it; Android asks once whether your browser may
 install apps. Then pair it with the PC like the phone page. iPhones use the phone page.
 

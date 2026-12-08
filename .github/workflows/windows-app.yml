@@ -150,6 +150,10 @@ jobs:
           setup=$(ls release/ImageSorter-*-setup.exe)
           version=$(basename "$setup" | sed -E 's/^ImageSorter-(.+)-setup\.exe$/\1/')
           sums="ImageSorter-$version-SHA256SUMS.txt"
+          [ -f "release/ImageSorter-$version-android.apk" ] || { echo "::error::No ImageSorter-$version-android.apk"; exit 1; }
+          # Apps and PCs up to 0.16.1 look for the APK as ImageSorter-android.apk: a copy under that
+          # name keeps their updates and QR code working. Listed in the sums like every other file.
+          cp "release/ImageSorter-$version-android.apk" release/ImageSorter-android.apk
           [ -n "$KEYSTORE_B64" ] || { echo "::error::The release key is missing (ANDROID_KEYSTORE_B64)"; exit 1; }
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
           openssl pkcs12 -in "$RUNNER_TEMP/release.p12" -nocerts -nodes -passin env:KEYSTORE_PASSWORD -out "$RUNNER_TEMP/key.pem"

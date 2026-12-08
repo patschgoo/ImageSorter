@@ -65,6 +65,15 @@ def pair(srv, name="Pixel 8"):
     return got["key"]
 
 
+def test_apk_link_has_the_version_in_its_name():
+    # The QR code leads to the app of this PC's version; releases up to 0.16.1 named it without one.
+    assert phone.apk_url("0.17.0") == \
+        "https://github.com/patschgoo/ImageSorter/releases/download/v0.17.0/ImageSorter-0.17.0-android.apk"
+    assert phone.apk_url("0.16.1") == \
+        "https://github.com/patschgoo/ImageSorter/releases/download/v0.16.1/ImageSorter-android.apk"
+    assert phone.apk_url().startswith(phone.APK_DOWNLOADS + "v")
+
+
 def test_phone_page_is_off_until_turned_on(srv):
     status, st, _ = call(srv, "GET", "/api/phone")
     assert status == 200 and not st["enabled"] and st["url"] is None and srv.phone_address is None

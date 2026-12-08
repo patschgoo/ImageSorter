@@ -240,7 +240,7 @@ on and ImageSorter open (or waiting in the tray with *Start with Windows*). Each
 no longer use. If the phone cannot open the page, check that Tailscale is on, on both, and that
 Windows allows ImageSorter on the network (Windows Security → Firewall → Allow an app).
 
-**The Android app.** Download `ImageSorter-android.apk` from the release page (Settings → Phone
+**The Android app.** Download `ImageSorter-<version>-android.apk` from the release page (Settings → Phone
 shows a QR code for it) and open it; Android asks once to allow apps from this source. Choose
 **On this phone** to sort the phone's own photos without a PC (kinds, stars, albums, places, Clean
 up), or **With my PC** and scan the pairing QR code from Settings → Phone. Paired, **Backup to PC**
