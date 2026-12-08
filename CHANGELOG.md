@@ -4,7 +4,10 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.13.0
+
+Stars and albums from the Android app reach the PC, Download and Share on the phone page, drives
+unplugged in the middle of a run are handled, and a lighter globe on phones.
 
 - **A drive unplugged during indexing:** when a USB drive is pulled out or a NAS share drops away
   in the middle of a long run, its files are no longer marked as failed, missing or unreadable.
