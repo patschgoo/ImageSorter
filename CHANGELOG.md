@@ -6,6 +6,24 @@ how to install.
 
 ## Unreleased
 
+- **Sort folders:** Clean up has a new **Sort folders** tab that tidies the real folders on your
+  drive, so they make sense without ImageSorter too (Explorer, a NAS, a USB drive). Three ways:
+  by year and month with events (trips, days out and parties get their own folder, like
+  `2024\2024-08-02 Riva del Garda`), by year and month, or by country, town and year. Screenshots and
+  chat pictures can go into folders of their own, files can be renamed to their date and time, and
+  **Keep it sorted** sorts new photos as they arrive. Instead of moving, the sorted tree can also be
+  **copied** into a new folder or made of **links** (no extra space). Every run starts as a preview
+  (counts, the folders before and after, examples) and nothing moves until you start it. Safety:
+  files are only renamed on the same drive (never re-saved), nothing is deleted or overwritten (a
+  taken name gets "(2)"), every step is written down before it happens (also in
+  `sort-history/run-<n>.jsonl` next to the index), each move is checked, copies are compared byte
+  for byte, RAW + JPEG, Live Photo videos, .xmp/.aae/.json sidecars and edits with their originals
+  stay together, and the index follows each move so stars, albums, people and places stay. The
+  phone upload folder, the bin folders, Lightroom/Capture One/Photos library folders, cloud-only
+  files and read-only shares are left alone. After a crash or an unplugged drive the next start
+  checks the drive and finishes the bookkeeping. **History** keeps every run with every file:
+  undo any run (only files still exactly where it left them go back), do it again, find where a
+  file went, export a run as CSV. In all six languages.
 - **Events:** Albums has a new **Events | My albums** switch, on the PC and the phone page. Events
   are your library sorted by itself into trips (from Travel), days out, celebrations and times at
   home, by year, with filters. Birthdays, Christmas, weddings, New Year's Eve, Halloween and parties

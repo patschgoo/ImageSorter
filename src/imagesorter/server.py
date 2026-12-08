@@ -27,7 +27,7 @@ import sys
 import threading
 import time
 import webbrowser
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
@@ -55,6 +55,7 @@ from imagesorter import (
     places,
     programs,
     relocate,
+    sortfolders,
     tailscale,
     tools,
     trash,
@@ -160,6 +161,13 @@ class AppServer:
         self.tray_stop = None
         self.mover = relocate.Mover()
         self.copier = copyout.Copier()
+        self.sorter = sortfolders.Sorter(self.db_path, rescan=lambda root_id: self.indexer.start([root_id]))
+        self._sort_plans: dict[str, tuple[float, dict]] = {}   # previews that can be started
+        try:
+            with closing(connect(self.db_path)) as conn:
+                self.sorter.recover(conn)
+        except Exception:  # noqa: BLE001 - the history page shows the run as it is; tried again there
+            log.warning("could not look at a sort run that was cut off", exc_info=True)
         self.dupes = dupes.Finder()
         self.events = events.Events()
         self._zips: dict[str, tuple[float, list[str], str]] = {}   # NAS: prepared zip downloads
@@ -198,9 +206,12 @@ class AppServer:
                     last_update = get_setting(conn, "update_last_check")
                     has_roots = conn.execute("SELECT 1 FROM roots LIMIT 1").fetchone() is not None
                 if (hourly and has_roots and time.time() - last_scan >= HOUR and not self.mover.busy
-                        and not self.indexer.snapshot().get("running")):
+                        and not self.sorter.busy() and not self.indexer.snapshot().get("running")):
                     last_scan = time.time()
                     self.indexer.start()
+                if not self.indexer.snapshot().get("running") and not self.mover.busy:
+                    with self.db() as conn:
+                        sortfolders.keep_sorted(conn, self.sorter)
                 if weekly and updates.due(last_update):
                     self.check_update_now()
                 if not self.mover.busy:
@@ -827,6 +838,7 @@ def api_state(h: _Handler) -> None:
                    "can_install": app.can_update_here(info), "install": app.updater.snapshot()},
         "move": app.mover.snapshot(),
         "copy": app.copier.snapshot(),
+        "sort": app.sorter.snapshot(),
         "search": search,
         "people": people_state,
         "audio": audio_state,
@@ -2976,6 +2988,151 @@ def api_drive_bin_delete(h: _Handler) -> None:
     h._json({"deleted": len(done), "failed": failed})
 
 
+# -- sort folders ---------------------------------------------------------------------------------
+
+def api_sort(h: _Handler) -> None:
+    """The library folders that can be sorted, the history of runs, and what is running now."""
+    with h.app.db() as conn:
+        h.app.sorter.recover(conn)
+        roots = []
+        for r in conn.execute("SELECT r.root_id, r.rel_path, r.volume_id, v.last_mount, v.is_online"
+                              " FROM roots r JOIN volumes v USING (volume_id) ORDER BY r.root_id").fetchall():
+            prefix = rel_key(r["rel_path"])
+            n = conn.execute("SELECT COUNT(*) FROM files WHERE volume_id=? AND status='present'"
+                             " AND (?='' OR rel_key=? OR substr(rel_key, 1, ?)=?)",
+                             (r["volume_id"], prefix, prefix, len(prefix) + 1, prefix + "/")).fetchone()[0]
+            online = bool(r["is_online"] and r["last_mount"])
+            path = join_rel(r["last_mount"] or "", r["rel_path"])
+            roots.append({"id": r["root_id"], "path": path, "online": online, "files": n,
+                          "writable": online and sortfolders.writable(path)})
+        h._json({"roots": roots, "runs": sortfolders.runs(conn), "state": h.app.sorter.snapshot(),
+                 "keep": sortfolders.get_keep(conn), "server": h.app.server is not None})
+
+
+def api_sort_preview(h: _Handler) -> None:
+    """A dry run: what sorting this library folder would do. Nothing is touched."""
+    body = h.body()
+    if h.app.indexer.snapshot().get("phase") == "scan":
+        raise ApiError(409, "ImageSorter is looking for new files right now. Try again when that is done.")
+    try:
+        o = sortfolders.Options.from_body(body)
+        with h.app.db() as conn:
+            p = sortfolders.plan(conn, int(body.get("root_id") or 0), o)
+    except sortfolders.SortError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(400, f"Could not look at the folder: {e.strerror or e}") from None
+    key = secrets.token_urlsafe(12)
+    now = time.time()
+    h.app._sort_plans = {k: v for k, v in h.app._sort_plans.items() if now - v[0] < 1800}
+    h.app._sort_plans[key] = (now, p)
+    h._json({**sortfolders.preview(p), "key": key})
+
+
+def api_sort_run(h: _Handler) -> None:
+    """Start the run of a preview."""
+    body = h.body()
+    entry = h.app._sort_plans.pop(str(body.get("key") or ""), None)
+    if entry is None:
+        raise ApiError(400, "This preview is too old. Look at the preview again.")
+    if h.app.indexer.snapshot().get("phase") == "scan":
+        h.app._sort_plans[str(body.get("key"))] = entry
+        raise ApiError(409, "ImageSorter is looking for new files right now. Try again when that is done.")
+    p = entry[1]
+    try:
+        with h.app.db() as conn:
+            run_id = h.app.sorter.run(conn, p)
+            if body.get("keep") and p["options"]["mode"] == "move":
+                sortfolders.set_keep(conn, p["root_id"], p["options"])
+    except sortfolders.SortError as e:
+        raise ApiError(400, str(e)) from None
+    h._json({"ok": True, "run_id": run_id, "state": h.app.sorter.snapshot()})
+
+
+def api_sort_cancel(h: _Handler) -> None:
+    h.app.sorter.cancel()
+    h._json({"ok": True})
+
+
+def api_sort_keep(h: _Handler) -> None:
+    """Keep sorted on (with a folder and options) or off."""
+    body = h.body()
+    with h.app.db() as conn:
+        if body.get("root_id"):
+            try:
+                o = sortfolders.Options.from_body({**(body.get("options") or {}), "mode": "move"})
+            except sortfolders.SortError as e:
+                raise ApiError(400, str(e)) from None
+            sortfolders.set_keep(conn, int(body["root_id"]), o.to_json())
+        else:
+            sortfolders.set_keep(conn, None, None)
+        h._json({"keep": sortfolders.get_keep(conn)})
+
+
+def api_sort_run_detail(h: _Handler, run_id: str) -> None:
+    show = h.query.get("show") or "all"
+    try:
+        offset = max(0, int(h.query.get("offset") or 0))
+    except ValueError:
+        offset = 0
+    try:
+        with h.app.db() as conn:
+            h._json(sortfolders.run_detail(conn, int(run_id), show, offset))
+    except sortfolders.SortError as e:
+        raise ApiError(404, str(e)) from None
+
+
+def _sort_change(h: _Handler, run_id: str, what: str) -> None:
+    if h.app.indexer.snapshot().get("phase") == "scan":
+        raise ApiError(409, "ImageSorter is looking for new files right now. Try again when that is done.")
+    try:
+        with h.app.db() as conn:
+            getattr(h.app.sorter, what)(conn, int(run_id))
+    except sortfolders.SortError as e:
+        raise ApiError(400, str(e)) from None
+    h._json({"ok": True, "state": h.app.sorter.snapshot()})
+
+
+def api_sort_undo(h: _Handler, run_id: str) -> None:
+    _sort_change(h, run_id, "undo")
+
+
+def api_sort_redo(h: _Handler, run_id: str) -> None:
+    _sort_change(h, run_id, "redo")
+
+
+def api_sort_csv(h: _Handler, run_id: str) -> None:
+    try:
+        with h.app.db() as conn:
+            data = sortfolders.csv_of(conn, int(run_id)).encode("utf-8-sig")
+    except sortfolders.SortError as e:
+        raise ApiError(404, str(e)) from None
+    h.send_response(200)
+    h.send_header("Content-Type", "text/csv; charset=utf-8")
+    h.send_header("Content-Disposition", f"attachment; filename=ImageSorter-sort-run-{int(run_id)}.csv")
+    h.send_header("Content-Length", str(len(data)))
+    h.end_headers()
+    h.wfile.write(data)
+
+
+def api_sort_find(h: _Handler) -> None:
+    with h.app.db() as conn:
+        h._json({"items": sortfolders.find_file(conn, h.query.get("q") or "")})
+
+
+def api_sort_open(h: _Handler) -> None:
+    """Show a sorted folder in Explorer."""
+    if h.app.server is not None:
+        raise ApiError(400, "Not on a NAS.")
+    path = str(h.body().get("path") or "")
+    with h.app.db() as conn:
+        known = {r["root"] for r in sortfolders.runs(conn)} | {r["target"] for r in sortfolders.runs(conn) if r["target"]}
+    if path not in known or not os.path.isdir(path):
+        raise ApiError(400, "That folder is not there.")
+    _open_with_system(path)
+    h._json({"ok": True})
+
+
 # -- copy out -------------------------------------------------------------------------------------
 
 def _query_cids(app: AppServer, conn, q: dict) -> list[str]:
@@ -3162,6 +3319,17 @@ ROUTES = [
     ("GET", r"/api/space", api_space),
     ("POST", r"/api/programs/(tailscale|syncthing)/install", api_program_install),
     ("POST", r"/api/programs/(tailscale|syncthing)/open", api_program_open),
+    ("GET", r"/api/sort", api_sort),
+    ("POST", r"/api/sort/preview", api_sort_preview),
+    ("POST", r"/api/sort/run", api_sort_run),
+    ("POST", r"/api/sort/cancel", api_sort_cancel),
+    ("POST", r"/api/sort/keep", api_sort_keep),
+    ("POST", r"/api/sort/open", api_sort_open),
+    ("GET", r"/api/sort/find", api_sort_find),
+    ("GET", r"/api/sort/runs/(\d+)", api_sort_run_detail),
+    ("POST", r"/api/sort/runs/(\d+)/undo", api_sort_undo),
+    ("POST", r"/api/sort/runs/(\d+)/redo", api_sort_redo),
+    ("GET", r"/api/sort/runs/(\d+)/csv", api_sort_csv),
     ("POST", r"/api/copyout", api_copyout),
     ("POST", r"/api/copyout/cancel", api_copyout_cancel),
     ("POST", r"/api/copyout/open", api_copyout_open),

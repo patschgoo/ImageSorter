@@ -795,3 +795,56 @@ body.selecting .tile .made { display: none; }
 .q-bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
 .q-box .sub { margin: 0; font-size: 12.5px; color: var(--muted); }
 .q-box .btn { align-self: flex-start; }
+
+/* -- Clean up → Sort folders (sortfolders.js) ------------------------------------------------ */
+.sort { display: flex; flex-direction: column; gap: 14px; max-width: 980px; min-width: 0; }
+.sort > * { min-width: 0; }
+.sort h2 { margin: 10px 0 0; font-size: 17px; color: var(--text-strong); }
+.sort-nav { align-self: flex-start; flex-wrap: wrap; }
+.sort-intro { margin: 0; max-width: 720px; }
+.sort-start, .sort-preview, .sort-history, .sort-run { display: flex; flex-direction: column; gap: 10px; }
+.sort-run > .btn, .sort-run > p, .sort-run > h2 { align-self: flex-start; margin: 0; }
+.sort a.btn { text-decoration: none; }
+.sort .radio-row { align-items: flex-start; padding: 10px 12px; min-height: 44px; }
+.sort .radio-row input { margin-top: 3px; flex: none; }
+.sort .radio-row[hidden] { display: none; }
+.sort .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sort .row[hidden] { display: none; }
+.sort .field { min-height: 42px; width: min(520px, 100%); padding: 0 14px; border-radius: 11px; background: var(--field); border: 1px solid var(--line-strong); color: var(--text-strong); }
+.sort .field:focus { border-color: var(--accent); outline: 0; }
+.sort-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+.sort-go .btn { min-height: 44px; }
+.sort-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(140px, 40%), 1fr)); gap: 8px; }
+.sort-stats .stat { padding: 12px 14px; gap: 2px; }
+.sort-stats .stat strong { font-size: 22px; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.sort-stats .stat.strong strong { color: var(--accent); }
+.sort-stats .stat span { font-size: 13px; color: var(--soft); }
+.sort-trees { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.sort-tree { gap: 2px; padding: 14px; }
+.sort-tree h3 { margin: 0 0 6px; font-size: 15px; color: var(--muted); }
+.sort-tree.after h3 { color: var(--accent); }
+.tree-row { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 14px; }
+.tree-row svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; color: var(--faint); }
+.sort-tree.after .tree-row svg { color: var(--accent); }
+.tree-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tree-row .n { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sort-moves { display: flex; flex-direction: column; gap: 8px; }
+.sort .move { padding: 10px 12px; gap: 2px; }
+.sort .move .mono { font-size: 13px; overflow-wrap: anywhere; }
+.sort .move .from { color: var(--muted); }
+.sort-runs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 10px; }
+.sort .run { text-align: left; gap: 4px; cursor: pointer; color: inherit; font: inherit; }
+.sort .run:hover { border-color: var(--accent); }
+.sort .state { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--field); color: var(--soft); }
+.sort .state.done { background: var(--accent-bg); color: var(--accent-text); }
+.sort .state.skipped { color: var(--bad); }
+.sort .state.auto { background: var(--info-bg); color: var(--info-text); }
+.sort-skipped summary { cursor: pointer; color: var(--soft); min-height: 32px; }
+.sort-skipped p { margin: 4px 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.sort .ok-dot { display: inline-flex; width: 28px; height: 28px; border-radius: 14px; align-items: center; justify-content: center; background: var(--accent-bg); color: var(--accent); flex: none; }
+.sort .ok-dot svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+.sort-safe { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
+.sort-safe .rule { flex-direction: row; align-items: flex-start; gap: 12px; }
+.sort-safe .rule > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.sort-progress .bar, .sort-result .bar { max-width: 520px; }
+.cleanup-tabs { flex-wrap: wrap; }

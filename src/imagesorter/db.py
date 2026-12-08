@@ -472,6 +472,43 @@ CREATE TABLE IF NOT EXISTS best_hand (
     pick        INTEGER NOT NULL,
     set_at      REAL NOT NULL
 );
+-- Sort folders (sortfolders.py): every run, every step of it, and the folders it made or removed.
+CREATE TABLE IF NOT EXISTS sort_runs (
+    run_id      INTEGER PRIMARY KEY,
+    started_at  REAL NOT NULL,
+    finished_at REAL,
+    undone_at   REAL,
+    layout      TEXT NOT NULL,           -- event | month | place
+    mode        TEXT NOT NULL,           -- move | copy | link
+    options     TEXT NOT NULL,           -- JSON
+    root_id     INTEGER,
+    volume_id   INTEGER NOT NULL REFERENCES volumes(volume_id),
+    root_rel    TEXT NOT NULL,
+    target      TEXT,                    -- copy / link: the folder the sorted tree went into
+    auto        INTEGER NOT NULL DEFAULT 0,
+    state       TEXT NOT NULL,           -- running | done | stopped | undoing | undone | redoing
+    counts      TEXT
+);
+CREATE TABLE IF NOT EXISTS sort_moves (
+    move_id     INTEGER PRIMARY KEY,
+    run_id      INTEGER NOT NULL REFERENCES sort_runs(run_id) ON DELETE CASCADE,
+    seq         INTEGER NOT NULL,        -- order of the steps; -1 for files left out
+    src         TEXT NOT NULL,           -- rel path on the run's drive
+    dst         TEXT NOT NULL,           -- move: rel path on the same drive; copy / link: under target
+    content_id  TEXT,                    -- NULL for a sidecar (.xmp, .aae, ...)
+    size        INTEGER NOT NULL,
+    mtime_ns    INTEGER NOT NULL,
+    state       TEXT NOT NULL,           -- planned | done | skipped | undone
+    note        TEXT,
+    at          REAL
+);
+CREATE INDEX IF NOT EXISTS sort_moves_run ON sort_moves(run_id, seq);
+CREATE TABLE IF NOT EXISTS sort_dirs (
+    run_id      INTEGER NOT NULL REFERENCES sort_runs(run_id) ON DELETE CASCADE,
+    path        TEXT NOT NULL,
+    what        TEXT NOT NULL            -- made | removed
+);
+
 -- Events (events.py) named or hidden by hand. An event is found again by any of its photos
 -- (anchor), so a name stays when new photos join the event.
 CREATE TABLE IF NOT EXISTS event_hand (

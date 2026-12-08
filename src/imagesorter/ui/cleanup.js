@@ -11,6 +11,7 @@ const CLEANUP_KINDS = [
   ["edited", "Edited", "Photos and videos you edited, with the original they were made from. The library shows the edit with the original behind it, so keeping both is fine; nothing here is offered as a duplicate in the other tabs."],
   ["copies", "Copies", "The very same file in more than one place. ImageSorter shows it once; here is where each copy is. Pick a drive to tidy it, also a backup drive that is not connected now."],
   ["old", "Old screenshots and downloads", "Screenshots, screen recordings and pictures from the internet from more than a year ago. Favourites are left out."],
+  ["sort", "Sort folders", "Tidy the real folders on your drive by date, event or place, with a full history and undo."],
   ["bin", "Bin on drives", "USB sticks and memory cards have no Recycle Bin, so what you put away there waits in a folder named “bin” on that drive. Put it back, or delete it for good."],
 ];
 let cleanupKind = "series";
@@ -20,7 +21,7 @@ let cleanupDrive = "";
 async function renderCleanup(more = false) {
   const view = $("#view-cleanup");
   let r;
-  const kind = cleanupKind === "bin" ? "old" : cleanupKind;
+  const kind = cleanupKind === "bin" || cleanupKind === "sort" ? "old" : cleanupKind;
   const drive = cleanupKind === "copies" && cleanupDrive ? `&drive=${cleanupDrive}` : "";
   try { r = await api("GET", `/cleanup?kind=${kind}&offset=${more ? cleanupGroups.length : 0}&limit=30${drive}`); } catch (e) { toast(e.message); return; }
   if (S.view !== "cleanup") return;
@@ -34,11 +35,12 @@ async function renderCleanup(more = false) {
   const tabs = CLEANUP_KINDS.filter(([key]) => key !== "bin" || r.counts.bin || cleanupKind === "bin");
   view.append(h("div", { class: "segmented cleanup-tabs", role: "tablist" }, tabs.map(([key, title]) =>
     h("button", { type: "button", role: "tab", "aria-selected": String(key === cleanupKind), "aria-pressed": String(key === cleanupKind),
-      onclick: () => { cleanupKind = key; cleanupDrive = ""; renderCleanup(); } }, `${tr(title)} (${fmtNum(r.counts[key])})`))));
+      onclick: () => { cleanupKind = key; cleanupDrive = ""; renderCleanup(); } }, key === "sort" ? tr(title) : `${tr(title)} (${fmtNum(r.counts[key])})`))));
   const about = CLEANUP_KINDS.find((k) => k[0] === cleanupKind)[2];
   view.append(h("p", { class: "sub cleanup-about" }, about));
   if (cleanupKind === "old") { renderOld(view, r.groups); return; }
   if (cleanupKind === "bin") { renderDriveBin(view); return; }
+  if (cleanupKind === "sort") { await renderSortFolders(view); return; }
   if (cleanupKind === "copies" && r.drives && r.drives.length > 1) view.append(copyDrives(r));
   if (!cleanupGroups.length) {
     view.append(h("div", { class: "empty" }, h("h2", {}, "Nothing found"),

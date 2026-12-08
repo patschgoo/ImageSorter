@@ -1,0 +1,201 @@
+"""Sort folders: preview, moves with sidecars and families, the index following, undo, redo, copies,
+links, crash recovery and what is left alone."""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from imagesorter import sortfolders as sf
+from imagesorter.scanner import add_root, scan_all
+
+from test_app import call, make_photo, server, wait_idle  # noqa: F401 - the server fixture
+
+
+def _date(conn, name, when, source="exif"):
+    for (cid,) in conn.execute("SELECT content_id FROM files WHERE name=?", (name,)).fetchall():
+        conn.execute("UPDATE media SET taken_sort=?, taken_local=?, time_source=? WHERE content_id=?",
+                     (when, when, source, cid))
+
+
+class _Lib:
+    """The index connection, with the library folder and its root id."""
+
+    def __init__(self, conn, lib, root_id):
+        self.conn, self.lib, self.root_id = conn, lib, root_id
+
+    def __getattr__(self, name):
+        return getattr(self.conn, name)
+
+
+@pytest.fixture
+def lib(tmp_path, resolver, conn):
+    lib = tmp_path / "lib"
+    make_photo(lib / "Handy 2023" / "IMG_1.jpg", color=(1, 2, 3))
+    (lib / "Handy 2023" / "IMG_1.xmp").write_text("<x/>")
+    (lib / "Handy 2023" / "IMG_1.jpg.json").write_text("{}")
+    make_photo(lib / "Handy 2023" / "IMG_1.png", color=(1, 2, 4))        # same stem: stays with IMG_1.jpg
+    make_photo(lib / "Neuer Ordner" / "DSC_0012.jpg", color=(5, 6, 7))
+    make_photo(lib / "misc" / "scan.jpg", color=(9, 9, 9))
+    make_photo(lib / "2024" / "2024-09" / "ok.jpg", color=(3, 3, 3))      # already in place
+    make_photo(lib / "2024" / "2024-09" / "DSC_0012.jpg", color=(8, 8, 1))  # takes the name
+    make_photo(lib / "Phone uploads" / "Pixel" / "up.jpg", color=(4, 4, 4))
+    make_photo(lib / "LR" / "old.jpg", color=(7, 7, 7))
+    (lib / "LR" / "Catalog.lrcat").write_text("x")
+    resolver.plug("vol", lib)
+    root_id, _ = add_root(conn, resolver, str(lib))
+    scan_all(conn, resolver)
+    _date(conn, "IMG_1.jpg", "2023-04-05T10:00:00")
+    _date(conn, "IMG_1.png", "2023-04-05T10:00:01")
+    _date(conn, "DSC_0012.jpg", "2024-09-14T16:30:00")   # both DSC_0012: same date
+    _date(conn, "ok.jpg", "2024-09-01T08:00:00")
+    _date(conn, "up.jpg", "2024-09-02T08:00:00")
+    _date(conn, "old.jpg", "2024-09-02T08:00:00")
+    return _Lib(conn, lib, root_id)
+
+
+def _files(lib):
+    return sorted(p.relative_to(lib).as_posix() for p in lib.rglob("*") if p.is_file())
+
+
+def test_preview_changes_nothing_and_plans_well(lib):
+    before = _files(lib.lib)
+    p = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month"}))
+    assert _files(lib.lib) == before
+    by_src = {m["src"]: m["dst"] for m in p["moves"]}
+    assert by_src["Handy 2023/IMG_1.jpg"] == "2023/2023-04/IMG_1.jpg"
+    assert by_src["Handy 2023/IMG_1.png"] == "2023/2023-04/IMG_1.png"
+    assert by_src["Handy 2023/IMG_1.xmp"] == "2023/2023-04/IMG_1.xmp"            # sidecars go along
+    assert by_src["Handy 2023/IMG_1.jpg.json"] == "2023/2023-04/IMG_1.jpg.json"
+    assert by_src["Neuer Ordner/DSC_0012.jpg"] == "2024/2024-09/DSC_0012 (2).jpg"  # never over another file
+    assert by_src["misc/scan.jpg"] == "No date/scan.jpg"
+    assert not any(s.startswith(("Phone uploads/", "LR/", "2024/2024-09/ok")) for s in by_src)
+    c = p["counts"]
+    assert c["move"] == 4 and c["sidecars"] == 2 and c["renamed"] == 1 and c["left_alone"] == 2
+    assert sf.preview(p)["after"]
+
+
+def test_run_undo_redo_keep_the_index(lib, tmp_path):
+    p = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month", "words": {"no_date": "Ohne Datum"}}))
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    run_id = s.run(lib, p, wait=True)
+    assert s.snapshot()["phase"] == "done"
+    after = _files(lib.lib)
+    assert "2023/2023-04/IMG_1.xmp" in after and "Ohne Datum/scan.jpg" in after
+    assert not (lib.lib / "Handy 2023").exists() and not (lib.lib / "misc").exists()   # empty folders went
+    assert "Phone uploads/Pixel/up.jpg" in after and "LR/old.jpg" in after
+    row = lib.execute("SELECT rel_path, status FROM files WHERE name='IMG_1.jpg'").fetchone()
+    assert tuple(row) == ("2023/2023-04/IMG_1.jpg", "present")
+    journal = (tmp_path / "data" / "sort-history" / f"run-{run_id}.jsonl").read_text().splitlines()
+    assert json.loads(journal[0])["op"] == "run" and any('"op": "done"' in line for line in journal)
+    assert sf.runs(lib)[0]["state"] == "done"
+
+    s.undo(lib, run_id, wait=True)
+    assert s.snapshot()["phase"] == "undone"
+    assert "Handy 2023/IMG_1.xmp" in _files(lib.lib) and "misc/scan.jpg" in _files(lib.lib)
+    assert not (lib.lib / "2023").exists()                   # the folders it made are gone again
+    assert lib.execute("SELECT rel_path FROM files WHERE name='IMG_1.jpg'").fetchone()[0] == "Handy 2023/IMG_1.jpg"
+
+    s.redo(lib, run_id, wait=True)
+    assert "2023/2023-04/IMG_1.jpg" in _files(lib.lib)
+    d = sf.run_detail(lib, run_id)
+    assert d["run"]["state"] == "done" and d["total"] >= 6
+    assert sf.find_file(lib, "DSC_0012")[0]["dst"].endswith("DSC_0012 (2).jpg")
+    assert "from,to" in sf.csv_of(lib, run_id).splitlines()[0].replace("run,", "")
+
+
+def test_undo_leaves_what_changed_since(lib, tmp_path):
+    p = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month"}))
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    run_id = s.run(lib, p, wait=True)
+    moved = lib.lib / "No date" / "scan.jpg"
+    os.rename(moved, lib.lib / "mine.jpg")                    # the user moved it after the run
+    s.undo(lib, run_id, wait=True)
+    assert s.snapshot()["kept"] == 1
+    assert (lib.lib / "mine.jpg").is_file() and not (lib.lib / "misc" / "scan.jpg").exists()
+    assert (lib.lib / "Handy 2023" / "IMG_1.jpg").is_file()
+
+
+def test_copy_and_links(lib, tmp_path):
+    out = tmp_path / "sorted"
+    with pytest.raises(sf.SortError):
+        sf.plan(lib, lib.root_id, sf.Options.from_body({"mode": "copy", "target": str(lib.lib / "x")}))
+    p = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month", "mode": "copy", "target": str(out)}))
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    before = _files(lib.lib)
+    run_id = s.run(lib, p, wait=True)
+    assert _files(lib.lib) == before                           # the library is as it was
+    assert (out / "2023" / "2023-04" / "IMG_1.xmp").is_file() and (out / "2024" / "2024-09" / "ok.jpg").is_file()
+    assert not list(out.rglob("*" + sf.PART))
+    # The same again adds nothing: everything is there already.
+    p2 = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month", "mode": "copy", "target": str(out)}))
+    assert p2["moves"] == []
+    (out / "2024" / "2024-09" / "ok.jpg").write_bytes(b"changed")     # a copy changed since: kept on undo
+    s.undo(lib, run_id, wait=True)
+    assert _files(out) == ["2024/2024-09/ok.jpg"] and _files(lib.lib) == before
+
+    links = tmp_path / "links"
+    p = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month", "mode": "link", "target": str(links)}))
+    run_id = s.run(lib, p, wait=True)
+    assert os.path.samefile(links / "2023" / "2023-04" / "IMG_1.jpg", lib.lib / "Handy 2023" / "IMG_1.jpg")
+    s.undo(lib, run_id, wait=True)
+    assert _files(links) == [] and _files(lib.lib) == before
+
+
+def test_recover_after_a_crash(lib, tmp_path):
+    p = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month"}))
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    s._start = lambda *a, **k: None                           # the power goes before the thread starts...
+    run_id = s.run(lib, p)
+    first = lib.execute("SELECT * FROM sort_moves WHERE run_id=? AND seq=0", (run_id,)).fetchone()
+    (lib.lib / first["dst"]).parent.mkdir(parents=True, exist_ok=True)
+    os.rename(lib.lib / first["src"], lib.lib / first["dst"])   # ...right after the first file moved
+    assert sf.recover(lib) == 1
+    states = dict(lib.execute("SELECT seq, state FROM sort_moves WHERE run_id=? AND seq>=0", (run_id,)).fetchall())
+    assert states[0] == "done" and set(list(states.values())[1:]) == {"skipped"}
+    assert sf.runs(lib)[0]["state"] == "stopped"
+    s2 = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    s2.undo(lib, run_id, wait=True)
+    assert (lib.lib / first["src"]).is_file()
+
+
+def test_events_and_rename(lib, monkeypatch):
+    monkeypatch.setattr(sf.events_mod, "find", lambda conn: [{
+        "kind": "trip", "hidden": False, "start": "2023-04-03T09:00:00", "title": "Lisbon: and Porto",
+        "_items": [lib.execute("SELECT content_id FROM files WHERE name='IMG_1.jpg'").fetchone()[0]]}])
+    p = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "event", "rename": True}))
+    by_src = {m["src"]: m["dst"] for m in p["moves"]}
+    assert by_src["Handy 2023/IMG_1.jpg"] == "2023/2023-04-03 Lisbon_ and Porto/2023-04-05 10.00.00.jpg"
+    assert by_src["Handy 2023/IMG_1.xmp"] == "2023/2023-04-03 Lisbon_ and Porto/2023-04-05 10.00.00.xmp"
+    assert by_src["Handy 2023/IMG_1.jpg.json"].endswith("/2023-04-05 10.00.00.jpg.json")
+
+
+def test_api(server):
+    call(server, "POST", "/api/roots", {"path": str(server.lib)})
+    wait_idle(server.indexer)
+    st = call(server, "GET", "/api/sort")[1]
+    assert st["roots"][0]["writable"] is True and st["runs"] == []
+    root_id = st["roots"][0]["id"]
+    pv = call(server, "POST", "/api/sort/preview", {"root_id": root_id, "layout": "month"})[1]
+    assert pv["counts"]["move"] == 2 and pv["key"]
+    r = call(server, "POST", "/api/sort/run", {"key": pv["key"]})[1]
+    run_id = r["run_id"]
+    for _ in range(100):
+        if call(server, "GET", "/api/sort")[1]["state"]["phase"] == "done":
+            break
+        import time
+        time.sleep(0.05)
+    assert (server.lib / "No date").is_dir()
+    d = call(server, "GET", f"/api/sort/runs/{run_id}")[1]
+    assert d["run"]["state"] == "done" and len(d["moves"]) == 2
+    assert call(server, "POST", f"/api/sort/runs/{run_id}/undo", {})[0] == 200
+    for _ in range(100):
+        if call(server, "GET", "/api/sort")[1]["state"]["phase"] == "undone":
+            break
+        import time
+        time.sleep(0.05)
+    assert (server.lib / "DCIM" / "Camera" / "IMG_20240501_123045.jpg").is_file()
+    status, body, _ = call(server, "GET", f"/api/sort/runs/{run_id}/csv")
+    assert status == 200 and b"IMG_20240501_123045" in body
