@@ -147,7 +147,17 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         if (!store.backupOn || store.paused || !Media.canRead(ctx)) return@withContext Result.success()
         val sent = Sent(ctx)
         try {
-            val me = api.me()
+            val me = try {
+                api.me()
+            } catch (e: IOException) {
+                // The PC may be asleep: at home, wake it when there is something to send (Wake.kt).
+                if (e is Api.HttpError || !store.wakeForBackup || !Wake.known(store) || !Wake.onWifi(ctx)) throw e
+                val sentBefore = sent.all()
+                val pending = Media.items(ctx, store.folders, store.videos).any { sentBefore[it.key] != it.size }
+                if (!pending || !Wake.andWait(ctx, store, api)) throw e
+                api.me()
+            }
+            Wake.remember(store, me)
             if (!me.optBoolean("upload")) {
                 store.lastError = ctx.getString(R.string.err_upload_off)
                 return@withContext Result.success()

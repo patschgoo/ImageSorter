@@ -197,4 +197,11 @@
     <string name="free_up_no_pc">Der PC war nicht erreichbar, deshalb wurde nichts entfernt. Verbinde dich mit dem PC (Tailscale an) und versuche es noch einmal.</string>
     <string name="free_up_kept">%d wurden behalten: Der PC hat sie gerade nicht.</string>
     <string name="save_failed">Der PC konnte die Datei nicht schicken. Prüfe, ob das Handy ihn erreicht, und versuche es noch einmal.</string>
+    <string name="wake_pc">PC aufwecken</string>
+    <string name="wake_pc_sub">Schaltet den PC ein, wenn er schläft – zu Hause im selben WLAN (Wake-on-LAN).</string>
+    <string name="wake_send">Aufwecken</string>
+    <string name="wake_sent">Gesendet. Der PC braucht ein, zwei Minuten zum Starten.</string>
+    <string name="wake_no_wifi">Nicht gesendet: Aufwecken geht nur im WLAN zu Hause.</string>
+    <string name="wake_for_backup">PC für die Sicherung aufwecken</string>
+    <string name="wake_for_backup_sub">Schläft der PC und gibt es neue Fotos, weckt die App ihn zuerst auf (zu Hause, höchstens einmal pro Stunde).</string>
 </resources>

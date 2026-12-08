@@ -249,6 +249,7 @@ def run_stage(
     progress: Callable[[Stage, RunStats], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     resolver: VolumeResolver | None = None,
+    hold: Callable[[Stage], None] | None = None,
 ) -> RunStats:
     """Run one stage until nothing reachable is left (or `limit` items are processed).
 
@@ -256,18 +257,21 @@ def run_stage(
     With a resolver, an item that fails is first checked against its drive: if the drive
     is no longer connected, the drive is marked offline and the item is handed back
     untouched (no attempt counted), so it runs when the drive is back.
+    hold is called before each batch of a graphics-card step: it may wait (a game is running).
     """
     stats = RunStats()
     _local.should_stop = should_stop
     try:
-        _run_batches(conn, stage, stats, limit, progress, resolver)
+        _run_batches(conn, stage, stats, limit, progress, resolver, hold)
     finally:
         _local.should_stop = None
     return stats
 
 
-def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progress, resolver=None) -> None:
+def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progress, resolver=None, hold=None) -> None:
     while limit is None or stats.done + stats.failed < limit:
+        if hold is not None and stage.lane == "gpu":
+            hold(stage)
         size = stage.batch_size if limit is None else min(stage.batch_size, limit - stats.done - stats.failed)
         batch = claim(conn, stage, size)
         if not batch:

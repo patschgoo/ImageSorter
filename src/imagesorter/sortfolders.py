@@ -55,7 +55,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from imagesorter import events as events_mod
-from imagesorter.db import data_dir_of, get_setting, set_setting, transaction
+from imagesorter import power
+from imagesorter.db import data_dir_of, get_setting, set_setting, setting_bool, transaction
 from imagesorter.filenames import MESSAGING_APPS
 from imagesorter.mediatypes import kind_of
 from imagesorter.paths import IS_WINDOWS, join_rel, long_path, rel_key, to_rel
@@ -781,7 +782,16 @@ class Sorter:
 
     def _guard(self, fn, run_id: int, *args) -> None:
         try:
-            fn(run_id, *args)
+            conn = self._conn()
+            try:
+                awake = setting_bool(conn, "keep_awake", True)
+            finally:
+                conn.close()
+        except Exception:                  # noqa: BLE001 - only whether to keep the PC awake
+            awake = True
+        try:
+            with power.awake(awake):
+                fn(run_id, *args)
         except Exception as e:             # noqa: BLE001 - the page gets a plain message; the log has the rest
             log.exception("sort run %s failed", run_id)
             try:

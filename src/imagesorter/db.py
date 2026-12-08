@@ -518,6 +518,21 @@ CREATE TABLE IF NOT EXISTS event_hand (
     album_id    INTEGER,
     set_at      REAL NOT NULL
 );
+
+-- XMP sidecars (xmp.py): what ImageSorter put into the sidecar next to each file, so it changes only
+-- its own values and leaves what other programs wrote.
+CREATE TABLE IF NOT EXISTS xmp_state (
+    file_id     INTEGER PRIMARY KEY,
+    volume_id   INTEGER NOT NULL,
+    sidecar     TEXT NOT NULL,           -- the sidecar's path on its drive
+    hash        TEXT NOT NULL,           -- what was wanted the last time (changes when stars, albums ... do)
+    written     TEXT,                    -- JSON: ImageSorter's values in the sidecar now
+    created     INTEGER NOT NULL DEFAULT 0,  -- 1: ImageSorter made the file and nothing else changed it
+    size        INTEGER,
+    mtime_ns    INTEGER,
+    error       TEXT,
+    at          REAL NOT NULL
+);
 """
 
 

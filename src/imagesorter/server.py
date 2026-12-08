@@ -53,6 +53,7 @@ from imagesorter import (
     phone,
     pins,
     places,
+    power,
     programs,
     relocate,
     sortfolders,
@@ -62,6 +63,7 @@ from imagesorter import (
     quality,
     trips,
     updates,
+    xmp,
 )
 from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
@@ -95,7 +97,8 @@ VIDEO_MIME = {".mts": "video/mp2t", ".m2ts": "video/mp2t", ".mkv": "video/x-matr
 # Switches in Settings, with what they are until changed.
 CHOICE_SETTINGS = {"theme": ("system", "light", "dark"), "language": ("auto", "en", "de", "fr", "es", "it", "nl")}   # the first is the default
 BOOL_SETTINGS = {"honor_nomedia": True, "skip_cloud_only": True, "search_gpu": True,
-                 "check_hourly": True, "update_weekly": False, "show_originals": False, "online_map": True}
+                 "check_hourly": True, "update_weekly": False, "show_originals": False, "online_map": True,
+                 "keep_awake": True, "pause_for_games": True}
 # The online map of the globe (ui/globe.js): close up, the browser asks this map service for map pieces.
 # OpenTopoMap: OpenStreetMap streets on shaded terrain, free, no key. "map_tiles" in Settings takes another.
 MAP_TILES = "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
@@ -163,6 +166,7 @@ class AppServer:
         self.copier = copyout.Copier()
         self.sorter = sortfolders.Sorter(self.db_path, rescan=lambda root_id: self.indexer.start([root_id]))
         self._sort_plans: dict[str, tuple[float, dict]] = {}   # previews that can be started
+        self.xmp = xmp.Writer(self.db_path)
         try:
             with closing(connect(self.db_path)) as conn:
                 self.sorter.recover(conn)
@@ -190,6 +194,7 @@ class AppServer:
         threading.Thread(target=self._check_hardware, name="hardware", daemon=True).start()
         threading.Thread(target=self._phone_loop, name="phone", daemon=True).start()
         threading.Thread(target=self._keep_sorted_loop, name="keep-sorted", daemon=True).start()
+        threading.Thread(target=self._xmp_loop, name="xmp-loop", daemon=True).start()
         if not self.server:   # on a NAS, nas.py looks for new files every hour, and updates come with the image
             threading.Thread(target=self._background_loop, name="background", daemon=True).start()
 
@@ -231,6 +236,19 @@ class AppServer:
                     sortfolders.keep_sorted(conn, self.sorter)
             except Exception:  # noqa: BLE001 - tried again next round
                 log.warning("keeping the folders sorted failed", exc_info=True)
+
+    def _xmp_loop(self) -> None:
+        """Settings → XMP sidecars: every few minutes, the sidecars of what changed are written."""
+        while not self._closing.wait(xmp.EVERY_S):
+            try:
+                if self.sorter.busy() or self.mover.busy or self.xmp.busy():
+                    continue
+                with self.db() as conn:
+                    on = setting_bool(conn, xmp.SETTING, False)
+                if on:
+                    self.xmp.start(wait=True)
+            except Exception:  # noqa: BLE001 - tried again next round
+                log.warning("writing XMP sidecars failed", exc_info=True)
 
     def check_update_now(self) -> dict:
         info = updates.check()
@@ -849,6 +867,7 @@ def api_state(h: _Handler) -> None:
         "move": app.mover.snapshot(),
         "copy": app.copier.snapshot(),
         "sort": app.sorter.snapshot(),
+        "xmp": app.xmp.snapshot(),
         "search": search,
         "people": people_state,
         "audio": audio_state,
@@ -2228,7 +2247,15 @@ def phone_me(h: _Handler) -> None:
         upload = phone.can_upload(conn) and phone.upload_root(conn) is not None
     url = h.app.phone_url() if getattr(h, "device", None) else None
     h._json({"https_url": url if url and url.startswith("https:") else None,"device": getattr(h, "device", None) or h.login, "version": __version__, "total": total, "people": named, "with_gps": with_gps,
-             "smart": smart, "ask": can_ask, "edit": edit, "upload": upload})
+             "smart": smart, "ask": can_ask, "edit": edit, "upload": upload,
+             "wake": _wake_info(h)})
+
+
+def _wake_info(h: _Handler) -> list[dict]:
+    """For the Android app: the PC's network cards, so it can wake the PC on the home Wi-Fi (Wake-on-LAN)."""
+    if h.app.server or not getattr(h, "device", None):
+        return []
+    return [{"mac": a["mac"], "broadcast": a["broadcast"], "ip": a["ip"]} for a in power.lan_adapters_cached()]
 
 
 def _upload_state(conn) -> dict:
@@ -3049,6 +3076,12 @@ def api_sort_run(h: _Handler) -> None:
         h.app._sort_plans[str(body.get("key"))] = entry
         raise ApiError(409, "ImageSorter is looking for new files right now. Try again when that is done.")
     p = entry[1]
+    if h.app.xmp.busy():            # sidecars are written next to the files: let that stop first
+        h.app.xmp.cancel()
+        for _ in range(100):
+            if not h.app.xmp.busy():
+                break
+            time.sleep(0.1)
     try:
         with h.app.db() as conn:
             run_id = h.app.sorter.run(conn, p)
@@ -3077,6 +3110,61 @@ def api_sort_keep(h: _Handler) -> None:
         else:
             sortfolders.set_keep(conn, None, None)
         h._json({"keep": sortfolders.get_keep(conn)})
+
+
+def api_xmp(h: _Handler) -> None:
+    """Settings → XMP sidecars: on or off, what goes in, and how many there are."""
+    with h.app.db() as conn:
+        h._json({**xmp.status(conn), "state": h.app.xmp.snapshot()})
+
+
+def api_xmp_set(h: _Handler) -> None:
+    b = h.body()
+    with h.app.db() as conn, transaction(conn):
+        if "what" in b:
+            if not isinstance(b["what"], list):
+                raise ApiError(400, "what must be a list.")
+            xmp.set_what(conn, [str(w) for w in b["what"]])
+        if "on" in b:
+            set_setting(conn, xmp.SETTING, "yes" if b["on"] else "no")
+    with h.app.db() as conn:
+        on = setting_bool(conn, xmp.SETTING, False)
+    if on:
+        h.app.xmp.start()
+    api_xmp(h)
+
+
+def api_xmp_write(h: _Handler) -> None:
+    """Write now: also tries again the sidecars that could not be written."""
+    with h.app.db() as conn:
+        if not setting_bool(conn, xmp.SETTING, False):
+            raise ApiError(400, "Turn on XMP sidecars first.")
+    if not h.app.xmp.start(force=True):
+        raise ApiError(409, "The sidecars are being written right now.")
+    api_xmp(h)
+
+
+def api_xmp_remove(h: _Handler) -> None:
+    """Turn it off and take ImageSorter's values out of every sidecar again."""
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, xmp.SETTING, "no")
+    h.app.xmp.cancel()
+    for _ in range(100):
+        if not h.app.xmp.busy():
+            break
+        time.sleep(0.1)
+    if not h.app.xmp.start(remove=True):
+        raise ApiError(409, "The sidecars are being written right now. Try again in a moment.")
+    api_xmp(h)
+
+
+def api_power(h: _Handler) -> None:
+    """Settings → While indexing: keeping awake, games, and waking the PC from the phone."""
+    with h.app.db() as conn:
+        values = {k: setting_bool(conn, k, BOOL_SETTINGS[k]) for k in ("keep_awake", "pause_for_games")}
+    h._json({**values, "windows": IS_WINDOWS, "awake_now": power.awake_now(),
+             "game": h.app.indexer.snapshot().get("game"),
+             "adapters": power.lan_adapters_cached(max_age=60), "wake_armed": power.wake_armed()})
 
 
 def api_sort_run_detail(h: _Handler, run_id: str) -> None:
@@ -3347,6 +3435,11 @@ ROUTES = [
     ("POST", r"/api/programs/(tailscale|syncthing)/install", api_program_install),
     ("POST", r"/api/programs/(tailscale|syncthing)/open", api_program_open),
     ("GET", r"/api/sort", api_sort),
+    ("GET", r"/api/xmp", api_xmp),
+    ("POST", r"/api/xmp", api_xmp_set),
+    ("POST", r"/api/xmp/write", api_xmp_write),
+    ("POST", r"/api/xmp/remove", api_xmp_remove),
+    ("GET", r"/api/power", api_power),
     ("POST", r"/api/sort/preview", api_sort_preview),
     ("POST", r"/api/sort/run", api_sort_run),
     ("POST", r"/api/sort/cancel", api_sort_cancel),

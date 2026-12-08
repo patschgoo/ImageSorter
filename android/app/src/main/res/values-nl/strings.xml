@@ -197,4 +197,11 @@
     <string name="free_up_no_pc">De pc kon niet worden gevraagd, dus er is niets verwijderd. Maak verbinding met de pc (Tailscale aan) en probeer het opnieuw.</string>
     <string name="free_up_kept">%d zijn bewaard: de pc heeft ze nu niet.</string>
     <string name="save_failed">De pc kon het bestand niet sturen. Controleer of de telefoon hem bereikt en probeer het opnieuw.</string>
+    <string name="wake_pc">Pc wekken</string>
+    <string name="wake_pc_sub">Zet de pc aan als hij slaapt, thuis op hetzelfde wifi (Wake-on-LAN).</string>
+    <string name="wake_send">Wekken</string>
+    <string name="wake_sent">Verstuurd. De pc heeft een minuut of twee nodig om op te starten.</string>
+    <string name="wake_no_wifi">Niet verstuurd: wekken werkt alleen op het wifi thuis.</string>
+    <string name="wake_for_backup">Pc wekken voor de back-up</string>
+    <string name="wake_for_backup_sub">Slaapt de pc en zijn er nieuwe foto’s, dan wekt de app hem eerst (thuis, hoogstens één keer per uur).</string>
 </resources>

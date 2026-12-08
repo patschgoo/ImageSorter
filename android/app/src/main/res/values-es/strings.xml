@@ -197,4 +197,11 @@
     <string name="free_up_no_pc">No se pudo consultar al PC, así que no se ha quitado nada. Conéctate al PC (Tailscale activado) y vuelve a intentarlo.</string>
     <string name="free_up_kept">Se han conservado %d: el PC no las tiene ahora.</string>
     <string name="save_failed">El PC no pudo enviar el archivo. Comprueba que el móvil lo alcanza y vuelve a intentarlo.</string>
+    <string name="wake_pc">Despertar el PC</string>
+    <string name="wake_pc_sub">Enciende el PC cuando está en reposo, en casa con la misma Wi-Fi (Wake-on-LAN).</string>
+    <string name="wake_send">Despertar</string>
+    <string name="wake_sent">Enviado. El PC necesita uno o dos minutos para arrancar.</string>
+    <string name="wake_no_wifi">No enviado: despertar solo funciona con la Wi-Fi de casa.</string>
+    <string name="wake_for_backup">Despertar el PC para la copia</string>
+    <string name="wake_for_backup_sub">Si el PC está en reposo y hay fotos nuevas, la app lo despierta antes (en casa, como mucho una vez por hora).</string>
 </resources>

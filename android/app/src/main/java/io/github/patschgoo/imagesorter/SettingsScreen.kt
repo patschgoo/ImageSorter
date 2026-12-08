@@ -25,6 +25,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Settings: the PC this phone is connected to, and app updates. */
 @Composable
@@ -44,6 +48,8 @@ fun SettingsScreen(paired: Boolean, onClose: () -> Unit, onBackup: () -> Unit, o
     var canInstall by remember { mutableStateOf(AppUpdate.canInstall(ctx)) }
     LifecycleResumeEffect(Unit) { canInstall = AppUpdate.canInstall(ctx); onPauseOrDispose { } }
     BackHandler(onBack = onClose)
+    val scope = rememberCoroutineScope()
+    var wakeNote by remember { mutableStateOf<String?>(null) }
 
     key(tick) {
         Column(Modifier.fillMaxSize().background(C.bg)) {
@@ -57,6 +63,21 @@ fun SettingsScreen(paired: Boolean, onClose: () -> Unit, onBackup: () -> Unit, o
                             Divider()
                             InfoRow(stringResource(R.string.backup_title), Backup.summary(ctx, store)) {
                                 OutlinedButton(onClick = onBackup) { Text(stringResource(R.string.open), color = C.text) }
+                            }
+                            if (Wake.known(store)) {
+                                Divider()
+                                InfoRow(stringResource(R.string.wake_pc), wakeNote ?: stringResource(R.string.wake_pc_sub)) {
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            val ok = withContext(Dispatchers.IO) { Wake.send(ctx, store) }
+                                            wakeNote = ctx.getString(if (ok) R.string.wake_sent else R.string.wake_no_wifi)
+                                        }
+                                    }) { Text(stringResource(R.string.wake_send), color = C.text) }
+                                }
+                                Divider()
+                                ToggleRow(stringResource(R.string.wake_for_backup), stringResource(R.string.wake_for_backup_sub), store.wakeForBackup) {
+                                    store.wakeForBackup = it
+                                }
                             }
                             Divider()
                             InfoRow(stringResource(R.string.unpair), null) {

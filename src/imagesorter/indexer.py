@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from imagesorter import jobs
+from imagesorter import jobs, power
 from imagesorter.db import connect, setting_bool
 from imagesorter.scanner import UNPLUGGED_NOTE, ScanOptions, ScanStats, scan_all
 from imagesorter.volumes import VolumeResolver, describe, refresh_volumes
@@ -83,7 +83,7 @@ class Indexer:
             "running": False, "phase": "idle", "label": PHASE_LABELS["idle"],
             "done": 0, "total": 0, "found": 0, "failed": 0,
             "started_at": None, "finished_at": None, "summary": None,
-            "problems": [], "skipped_steps": [], "generation": 0,
+            "problems": [], "skipped_steps": [], "generation": 0, "game": None,
         }
 
     # -- public API ----------------------------------------------------------
@@ -138,18 +138,53 @@ class Indexer:
             prev.join()
             self._set(running=True)
         try:
-            while True:
-                self._run_once()
-                with self._lock:   # decided under the lock, so a start() now is not lost
-                    if self._stop.is_set() or not self._again.is_set():
-                        self._finishing = True
-                        break
-                    self._again.clear()
+            conn = connect(self.db_path)
+            try:
+                keep_awake = setting_bool(conn, "keep_awake", True)
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001 - the run itself shows what is wrong with the index
+            keep_awake = True
+        try:
+            with power.awake(keep_awake):
+                self._runs()
         finally:
             with self._lock:
                 last = self._thread is threading.current_thread()
             if last:
-                self._set(running=False, phase="idle", done=0, total=0, finished_at=time.time())
+                self._set(running=False, phase="idle", done=0, total=0, finished_at=time.time(), game=None)
+
+    def _runs(self) -> None:
+        while True:
+            self._run_once()
+            with self._lock:   # decided under the lock, so a start() now is not lost
+                if self._stop.is_set() or not self._again.is_set():
+                    self._finishing = True
+                    break
+                self._again.clear()
+
+    def _hold_for_games(self, stage: jobs.Stage) -> None:
+        """Settings → Pause for games: before a graphics-card batch, wait while a game runs."""
+        why = power.game_running()
+        if not why:
+            return
+        log.info("a game is running (%s): %s waits", why, stage.name)
+        _free_indexing_models()
+        try:
+            from imagesorter.ai import runtime
+
+            runtime.release_all()      # the smart-search model too: the game gets the card's memory
+        except Exception:  # noqa: BLE001 - freeing memory must never stop indexing
+            log.debug("could not release the models", exc_info=True)
+        self._set(game=why)
+        try:
+            while why:
+                if self._stop.wait(power.GAME_CHECK_EVERY_S):
+                    raise Stopped
+                why = power.game_running()
+        finally:
+            self._set(game=None)
+        log.info("the game is closed: %s goes on", stage.name)
 
     def _run_once(self) -> None:
         conn = connect(self.db_path)
@@ -175,6 +210,7 @@ class Indexer:
             summary.update(found=stats.seen, added=stats.added, missing=stats.missing, offline=stats.roots_offline)
 
             jobs.sync_versions(conn)
+            for_games = setting_bool(conn, "pause_for_games", True)
             skipped = []
             for stage in jobs.stages().values():
                 if self._stop.is_set():
@@ -196,7 +232,7 @@ class Indexer:
                             raise Stopped
 
                     rs = jobs.run_stage(conn, stage, progress=progress, should_stop=self._stop.is_set,
-                                        resolver=resolver)
+                                        resolver=resolver, hold=self._hold_for_games if for_games else None)
                     summary[stage.name] = {"done": rs.done, "failed": rs.failed}
                     if rs.waiting:
                         summary[stage.name]["waiting"] = rs.waiting

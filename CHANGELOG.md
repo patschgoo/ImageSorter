@@ -4,6 +4,37 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **XMP sidecars:** Settings → XMP sidecars (off at first) writes stars, albums, people and places
+  into a small `.xmp` file next to each photo, so Lightroom, digiKam, darktable and other photo
+  programs show them too and they stay with the photos without ImageSorter. A favourite gets 5 stars;
+  albums, named people and places become keywords (also as a tree: `Albums|Holiday`,
+  `People|Mia`, `Places|Italy|Rome`); named faces become face areas; dates ImageSorter worked out
+  and positions from a GPS log are added for files without their own. Descriptions and their tags
+  can go in too (off at first). The photos themselves are never written to. RAW files get
+  `IMG_1234.xmp` (Lightroom, Capture One), everything else `IMG_1234.JPG.xmp` (digiKam, darktable).
+  A sidecar another program made is changed with ExifTool, only in ImageSorter's own values: a
+  rating or keyword set in Lightroom stays, and a value you remove there is not put back. Photos
+  with nothing to say get no sidecar, changes follow within 5 minutes, read-only folders are listed,
+  and **Remove…** takes everything ImageSorter wrote out again (deleting the sidecars it made that
+  nothing else changed). Sort folders moves sidecars with their photo, as before.
+- **This PC** (Settings, Windows): **Keep the PC awake while indexing** (on at first) stops Windows
+  from going to sleep while ImageSorter indexes or sorts folders; the screen can still turn off,
+  and on battery a laptop sleeps as usual. **Pause for games** (on at first): while a game runs in
+  full screen, or the NVIDIA graphics card is busy with something else, smart search, speech,
+  sounds and descriptions wait and give the graphics card's memory back; they go on when the game
+  is closed. The progress card says "Waiting: a game is running".
+- **Wake the PC from the phone:** the Android app can switch the PC on at home over the Wi-Fi
+  (Wake-on-LAN): Settings → Wake the PC, and the backup wakes a sleeping PC first when there are new
+  photos (at most once an hour; a switch). The PC tells its paired phones its network card's
+  address; Settings → This PC shows it, whether Windows lets the card wake the PC, and the steps to
+  allow it. Away from home this cannot work: a sleeping PC is not on Tailscale.
+- **Long videos** take much less memory in smart search: only the frames it keeps leave FFmpeg
+  (at most 240 per video), and only a few videos are decoded ahead.
+- **Releases** are made only from commits on the default branch, and every GitHub Action the
+  builds use is pinned to a fixed version (commit), so a changed tag cannot slip into a release.
+
 ## 0.14.0
 
 - **Sort folders:** Clean up has a new **Sort folders** tab that tidies the real folders on your

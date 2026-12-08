@@ -77,6 +77,7 @@ fun BackupScreen(onClose: () -> Unit, onUnpair: () -> Unit) {
             try {
                 val me = withContext(Dispatchers.IO) { store.api()!!.me() }
                 pcOk = true; pcUpload = me.optBoolean("upload")
+                Wake.remember(store, me)
             } catch (e: Exception) {
                 pcOk = false
             }

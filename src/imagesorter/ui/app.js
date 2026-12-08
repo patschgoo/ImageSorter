@@ -981,7 +981,9 @@ async function renderSettings() {
       h("span", {}, s.map_tiles ? document.createTextNode(s.map_tiles) : "OpenTopoMap: OpenStreetMap streets on shaded terrain.")),
       s.map_tiles ? h("button", { type: "button", class: "btn small", onclick: () => setMapService("") }, "Use OpenTopoMap") : null,
       h("button", { type: "button", class: "btn small", onclick: chooseMapService }, "Change…"))));
+  view.append(renderXmpCard());
   if (!st.server) view.append(renderStartCard(s));
+  if (!st.server && st.setup.windows) view.append(renderPowerCard(s));
   view.append(renderAppearanceCard(s));
   view.append(renderSearchSettings(st, toggle));
   view.append(renderPeopleSettings(st));
@@ -1169,7 +1171,7 @@ function renderIndexCard(st) {
     const pct = ix.total ? Math.min(100, (100 * ix.done) / ix.total) : 0;
     const scanning = ix.phase === "scan" || !ix.total;
     card.append(
-      h("h3", {}, h("span", { class: "dot busy" }), ix.label),
+      h("h3", {}, h("span", { class: "dot busy" }), ix.game ? tr("Waiting: a game is running") : ix.label),
       h("div", { class: `bar ${scanning ? "indeterminate" : ""}`, role: "progressbar", "aria-label": ix.label, ...(scanning ? {} : { "aria-valuenow": Math.round(pct), "aria-valuemin": 0, "aria-valuemax": 100 }) },
         h("span", { style: scanning ? "" : `width:${pct}%` })),
       h("p", {}, ix.phase === "scan" ? `${fmtNum(ix.found)} files found` : `${fmtNum(ix.done)} of ${fmtNum(ix.total)}`),

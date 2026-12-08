@@ -197,4 +197,11 @@
     <string name="free_up_no_pc">Le PC n’a pas pu être interrogé, rien n’a donc été supprimé. Connectez-vous au PC (Tailscale activé) et réessayez.</string>
     <string name="free_up_kept">%d ont été gardées : le PC ne les a pas en ce moment.</string>
     <string name="save_failed">Le PC n’a pas pu envoyer le fichier. Vérifie que le téléphone peut le joindre et réessaie.</string>
+    <string name="wake_pc">Réveiller le PC</string>
+    <string name="wake_pc_sub">Allume le PC quand il est en veille, à la maison sur le même Wi-Fi (Wake-on-LAN).</string>
+    <string name="wake_send">Réveiller</string>
+    <string name="wake_sent">Envoyé. Le PC a besoin d’une ou deux minutes pour démarrer.</string>
+    <string name="wake_no_wifi">Non envoyé : le réveil ne marche que sur le Wi-Fi de la maison.</string>
+    <string name="wake_for_backup">Réveiller le PC pour la sauvegarde</string>
+    <string name="wake_for_backup_sub">Si le PC est en veille et qu’il y a de nouvelles photos, l’app le réveille d’abord (à la maison, au plus une fois par heure).</string>
 </resources>

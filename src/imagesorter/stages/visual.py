@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -76,6 +77,23 @@ def _drop_repeats(times: list[float], vecs: np.ndarray) -> list[int]:
     return keep
 
 
+def _bounded_map(pool: ThreadPoolExecutor, fn, items: list, ahead: int):
+    """Like pool.map, in order, but with at most `ahead` items loaded and waiting: pool.map would
+    decode every video of the batch at once, and long videos take a lot of memory as pixels."""
+    pending: deque = deque()
+    it = iter(items)
+    for x in it:
+        pending.append(pool.submit(fn, x))
+        if len(pending) >= ahead:
+            break
+    while pending:
+        done = pending.popleft().result()
+        nxt = next(it, None)
+        if nxt is not None:
+            pending.append(pool.submit(fn, nxt))
+        yield done
+
+
 def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None]:
     emb = embedder_for(conn)
     spec = emb.spec
@@ -130,7 +148,7 @@ def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None
             pending_times.clear()
             pending_arrays.clear()
 
-        for item, times, arrays in pool.map(load, todo):
+        for item, times, arrays in _bounded_map(pool, load, todo, workers + 1):
             if arrays is None:
                 results[item.content_id] = times
                 continue

@@ -197,4 +197,11 @@
     <string name="free_up_no_pc">Non è stato possibile chiedere al PC, quindi non è stato rimosso nulla. Collegati al PC (Tailscale attivo) e riprova.</string>
     <string name="free_up_kept">%d sono state tenute: il PC ora non le ha.</string>
     <string name="save_failed">Il PC non è riuscito a inviare il file. Controlla che il telefono lo raggiunga e riprova.</string>
+    <string name="wake_pc">Riattiva il PC</string>
+    <string name="wake_pc_sub">Accende il PC quando è in sospensione, a casa sulla stessa Wi-Fi (Wake-on-LAN).</string>
+    <string name="wake_send">Riattiva</string>
+    <string name="wake_sent">Inviato. Il PC ha bisogno di un paio di minuti per avviarsi.</string>
+    <string name="wake_no_wifi">Non inviato: la riattivazione funziona solo sulla Wi-Fi di casa.</string>
+    <string name="wake_for_backup">Riattiva il PC per il backup</string>
+    <string name="wake_for_backup_sub">Se il PC è in sospensione e ci sono foto nuove, l’app lo riattiva prima (a casa, al massimo una volta all’ora).</string>
 </resources>

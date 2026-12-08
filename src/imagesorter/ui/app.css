@@ -848,3 +848,10 @@ body.selecting .tile .made { display: none; }
 .sort-safe .rule > span:last-child { display: flex; flex-direction: column; gap: 2px; }
 .sort-progress .bar, .sort-result .bar { max-width: 520px; }
 .cleanup-tabs { flex-wrap: wrap; }
+
+/* Settings → XMP sidecars: what goes in */
+.xmp-whats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 8px; margin: 4px 0 10px; }
+.xmp-what { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; min-height: 44px; }
+.xmp-what input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.xmp-what .txt { display: grid; gap: 2px; }
+.xmp-what .txt span { color: var(--muted); font-size: 13px; }

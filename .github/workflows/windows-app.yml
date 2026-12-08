@@ -29,11 +29,11 @@ jobs:
       # and then kept in the Actions cache.
       IMAGESORTER_MODELS: ${{ github.workspace }}/.models
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:
           path: .models
           key: models-${{ runner.os }}-siglip2-base-256-d1114256-faces-yunet-sface-whisper-small-36050c46-clap-d78c3994-qwen3.5-2b-315216e8
@@ -88,13 +88,13 @@ jobs:
           if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ImageSorter.lnk") { throw "The Start menu entry is still there" }
           if (-not (Test-Path (Join-Path $keep "keep.txt"))) { throw "Uninstalling deleted the library index" }
           Write-Host "Install, update and uninstall work."
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ImageSorter-windows-x64
           path: dist/ImageSorter/
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ImageSorter-setup
           path: |
@@ -119,14 +119,22 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
+          fetch-depth: 0                  # to check the commit is on the default branch
           persist-credentials: false      # gh uses GH_TOKEN below; no write token left in .git/config
-      - uses: actions/download-artifact@v4
+      - name: Only from the default branch
+        # A release is made only from a commit that is on the default branch, never from a side branch.
+        env:
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT" || {
+            echo "::error::$GITHUB_SHA is not on the default branch ($DEFAULT): releases are made only from there"; exit 1; }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: ImageSorter-setup
           path: release
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: ImageSorter-android
           path: release

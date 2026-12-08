@@ -79,6 +79,21 @@ class Store(context: Context) {
         get() = p.getString("update_error", null)
         set(v) = p.edit().putString("update_error", v).apply()
 
+    /** The PC's network cards, for waking it (Wake.kt): MAC addresses and broadcast addresses. */
+    var wakeMacs: String
+        get() = p.getString("wake_macs", null) ?: ""
+        set(v) = p.edit().putString("wake_macs", v).apply()
+    var wakeBroadcasts: String
+        get() = p.getString("wake_broadcasts", null) ?: ""
+        set(v) = p.edit().putString("wake_broadcasts", v).apply()
+    /** Wake the PC before a backup when it is asleep and there are new photos (at home only). */
+    var wakeForBackup: Boolean
+        get() = p.getBoolean("wake_for_backup", true)
+        set(v) = p.edit().putBoolean("wake_for_backup", v).apply()
+    var wakeTried: Long
+        get() = p.getLong("wake_tried", 0)
+        set(v) = p.edit().putLong("wake_tried", v).apply()
+
     fun api(): Api? = if (paired) Api(base!!, key) else null
 
     fun forget() {

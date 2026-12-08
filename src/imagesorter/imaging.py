@@ -6,6 +6,7 @@ import io
 import os
 import re
 import subprocess
+import threading
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -97,13 +98,13 @@ def video_frames(
         raise PreviewError("FFmpeg not found")
     if duration and duration / gap > max_frames:
         gap = duration / max_frames
-    frames, found = _frames(path, ffmpeg, size, keyframes=True, gap=gap)
+    frames, found = _frames(path, ffmpeg, size, keyframes=True, gap=gap, max_frames=max_frames)
     duration = duration or found
     expected = min(max_frames, int((duration or 0) / (gap * 4)))
     if duration and duration > 4 and len(frames) < expected:
         if duration / gap > max_frames:
             gap = duration / max_frames
-        frames = _frames(path, ffmpeg, size, keyframes=False, gap=gap)[0] or frames
+        frames = _frames(path, ffmpeg, size, keyframes=False, gap=gap, max_frames=max_frames)[0] or frames
     if not frames:
         raise PreviewError("FFmpeg could not read any frames")
     kept: list[tuple[float, bytes]] = []
@@ -114,25 +115,50 @@ def video_frames(
 
 
 def _frames(
-    path: str, ffmpeg: str, size: int, keyframes: bool, gap: float,
+    path: str, ffmpeg: str, size: int, keyframes: bool, gap: float, max_frames: int = 240,
 ) -> tuple[list[tuple[float, bytes]], float | None]:
-    """Decoded frames and the video length FFmpeg reports."""
-    vf = f"scale={size}:{size}:flags=bilinear,showinfo"
-    if not keyframes:
-        vf = f"fps=1/{gap:.3f}:round=down," + vf
+    """Decoded frames and the video length FFmpeg reports.
+
+    Only frames at least about `gap` apart leave FFmpeg, and reading stops after `max_frames`
+    (plus a few), so a long video with many keyframes never fills the memory.
+    """
+    if keyframes:
+        vf = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{gap * 0.9:.3f})',"
+    else:
+        vf = f"fps=1/{gap:.3f}:round=down,"
+    vf += f"scale={size}:{size}:flags=bilinear,showinfo"
     cmd = [ffmpeg, "-hide_banner", "-nostdin", "-v", "info"]
     if keyframes:
         cmd += ["-skip_frame", "nokey"]
     cmd += ["-i", path, "-an", "-sn", "-dn", "-vf", vf, "-fps_mode", "passthrough",
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    proc = subprocess.run(cmd, capture_output=True, timeout=1800, creationflags=CREATE_NO_WINDOW)
     n = size * size * 3
-    data = proc.stdout
-    times = [float(m) for m in re.findall(rb"pts_time:\s*([-0-9.]+)", proc.stderr)]
-    count = min(len(data) // n, len(times))
-    m = re.search(rb"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", proc.stderr)
+    limit = max_frames + 16
+    err = bytearray()
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW)
+    reader = threading.Thread(target=lambda: err.extend(proc.stderr.read()), daemon=True)
+    reader.start()
+    timer = threading.Timer(1800, proc.kill)
+    timer.start()
+    chunks: list[bytes] = []
+    try:
+        while len(chunks) < limit:
+            buf = proc.stdout.read(n)
+            if len(buf) < n:
+                break
+            chunks.append(buf)
+    finally:
+        if proc.poll() is None and len(chunks) >= limit:
+            proc.kill()
+        proc.stdout.close()
+        proc.wait()
+        timer.cancel()
+        reader.join(10)
+    times = [float(m) for m in re.findall(rb"pts_time:\s*([-0-9.]+)", bytes(err))]
+    count = min(len(chunks), len(times))
+    m = re.search(rb"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", bytes(err))
     length = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else None
-    return [(max(0.0, times[i]), data[i * n:(i + 1) * n]) for i in range(count)], length
+    return [(max(0.0, times[i]), chunks[i]) for i in range(count)], length
 
 
 def save_webp(img: Image.Image, dest: Path, max_px: int, quality: int = 78) -> None:
