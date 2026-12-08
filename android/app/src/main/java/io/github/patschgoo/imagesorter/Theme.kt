@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +66,10 @@ fun IsTheme(content: @Composable () -> Unit) {
 
 @Composable
 fun AppIcon(size: Int = 64) {
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.22f).dp)).background(C.accent), contentAlignment = Alignment.Center) {
+    val shape = RoundedCornerShape((size * 0.22f).dp)
+    // The launcher icon's dark tile, with a rim so it stands out on the app's dark background.
+    Box(Modifier.size(size.dp).clip(shape).background(Brush.verticalGradient(listOf(Color(0xFF2A2F39), Color(0xFF14171C))))
+        .border(1.dp, Color(0xFF59616F), shape), contentAlignment = Alignment.Center) {
         Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size((size * 1.5f).dp))
     }
 }

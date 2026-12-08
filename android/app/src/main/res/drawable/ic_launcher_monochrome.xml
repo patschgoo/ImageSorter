@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The icon in one colour, for Android's themed icons. The tiles are cut where the lifted photo
+     covers them: the clip is everything except the photo's surround (its second outline runs the
+     other way round, which makes it a hole). The hills and sun are holes in the photo the same way. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:rotation="-8" android:scaleX="1.2" android:scaleY="1.2">
+        <clip-path android:pathData="M-60,-60H168V168H-60Z M47,39Q39,39 39,47V61Q39,69 47,69H61Q69,69 69,61V47Q69,39 61,39Z" />
+        <group android:pivotX="54" android:pivotY="54" android:rotation="8" android:scaleX="0.8333333" android:scaleY="0.8333333">
+            <path android:fillColor="#FF000000" android:pathData="M34,31h6a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3v-6a3,3 0 0 1 3,-3z" />
+            <path android:fillColor="#FF000000" android:pathData="M51,31h6a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3v-6a3,3 0 0 1 3,-3z" />
+            <path android:fillColor="#FF000000" android:pathData="M68,31h6a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3v-6a3,3 0 0 1 3,-3z" />
+            <path android:fillColor="#FF000000" android:pathData="M34,48h6a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3v-6a3,3 0 0 1 3,-3z" />
+            <path android:fillColor="#FF000000" android:pathData="M68,48h6a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3v-6a3,3 0 0 1 3,-3z" />
+            <path android:fillColor="#FF000000" android:pathData="M34,65h6a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3v-6a3,3 0 0 1 3,-3z" />
+            <path android:fillColor="#FF000000" android:pathData="M51,65h6a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3v-6a3,3 0 0 1 3,-3z" />
+            <path android:fillColor="#FF000000" android:pathData="M68,65h6a3,3 0 0 1 3,3v6a3,3 0 0 1 -3,3h-6a3,3 0 0 1 -3,-3v-6a3,3 0 0 1 3,-3z" />
+        </group>
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="-8" android:scaleX="1.2" android:scaleY="1.2">
+        <path android:fillColor="#FF000000" android:pathData="M48,42h12a6,6 0 0 1 6,6v12a6,6 0 0 1 -6,6h-12a6,6 0 0 1 -6,-6v-12a6,6 0 0 1 6,-6z M45,62L63,62L58,55.5L55,58.5L51,54Z M57.5,45.4a2.6,2.6 0 1 0 0,5.2a2.6,2.6 0 1 0 0,-5.2Z" />
+    </group>
+</vector>

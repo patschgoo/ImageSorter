@@ -4,6 +4,13 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **New icon:** ImageSorter has a new icon on Windows (taskbar, desktop, tray, setup), on the
+  Android home screen and in the browser: a grid of grey tiles with one amber photo lifted out of
+  the middle, for the moment you were looking for. The Android app now also has a themed icon, so
+  it takes the colour of your wallpaper when themed icons are on.
+
 ## 0.16.0
 
 - **Save a video moment:** in the viewer, a video now has **Save this moment…**. Pick the part
