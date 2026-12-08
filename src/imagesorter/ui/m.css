@@ -445,3 +445,5 @@ body.sheet-open { overflow: hidden; }
 #view-albums .state.skipped { color: var(--bad, #E5484D); }
 .sort-busy { margin: 8px 0 0; }
 #view-albums .btn.more { margin: 0 0 24px; }
+.clip-mark { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.clip-mark .btn { align-self: flex-start; }

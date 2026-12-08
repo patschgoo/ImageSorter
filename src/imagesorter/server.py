@@ -40,6 +40,7 @@ from imagesorter import (
     backup,
     claude,
     clock,
+    clips,
     copyout,
     dates,
     dupes,
@@ -170,6 +171,7 @@ class AppServer:
         self.tray_stop = None
         self.mover = relocate.Mover()
         self.copier = copyout.Copier()
+        self.clipper = clips.Exporter()
         self.sorter = sortfolders.Sorter(self.db_path, rescan=lambda root_id: self.indexer.start([root_id]))
         self._sort_plans: dict[str, tuple[float, dict]] = {}   # previews that can be started
         self.xmp = xmp.Writer(self.db_path)
@@ -872,6 +874,7 @@ def api_state(h: _Handler) -> None:
                    "can_install": app.can_update_here(info), "install": app.updater.snapshot()},
         "move": app.mover.snapshot(),
         "copy": app.copier.snapshot(),
+        "clips": _clips_state(app),
         "sort": app.sorter.snapshot(),
         "xmp": app.xmp.snapshot(),
         "search": search,
@@ -3379,6 +3382,177 @@ def api_copyout_zip(h: _Handler, key: str) -> None:
     copyout.zip_stream(items, h.wfile.write)
 
 
+# -- send video moments to a video editor (clips.py) ---------------------------------------------------
+
+def _clips_state(app) -> dict:
+    with app.db() as conn:
+        n = clips.bin_count(conn)
+    return {"bin": n, "export": app.clipper.snapshot()}
+
+
+def _clip_label(conn, cid: str, start: float, end: float) -> str | None:
+    """What is said in the moment, if speech was read: a name for the clip in the editor."""
+    rows = conn.execute("SELECT text FROM speech WHERE content_id=? AND t1>? AND t0<? ORDER BY t0 LIMIT 2",
+                        (cid, start, end)).fetchall()
+    text = " ".join(r[0].strip() for r in rows if r[0]).strip()
+    return f"“{text[:80]}”" if text else None
+
+
+def api_clips(h: _Handler) -> None:
+    with h.app.db() as conn:
+        items = clips.bin_list(conn)
+    for it in items:
+        it.pop("cid", None)
+    h._json({"bin": items, "export": h.app.clipper.snapshot(), "nas": h.app.server is not None,
+             "editor": None if h.app.server is not None else _get_setting(h.app, "clip_editor")})
+
+
+def _get_setting(app, key: str):
+    with app.db() as conn:
+        return get_setting(conn, key)
+
+
+def api_clip_add(h: _Handler, source: str = "pc") -> None:
+    b = h.body()
+    cid = _hex_ids([b.get("id")])[0]
+    with h.app.db() as conn:
+        m = _media_row(conn, cid[3:])
+        if "start" in b and "end" in b:
+            start, end = b["start"], b["end"]
+        else:
+            start, end = clips.around(m["duration_s"], b.get("at"))
+        try:
+            s, e = clips.check_moment(m["duration_s"], start, end)
+            label = b.get("label") or _clip_label(conn, cid, s, e)
+            clip_id = clips.bin_add(conn, cid, s, e, label, source)
+        except clips.ClipError as e:
+            raise ApiError(400, str(e)) from e
+        n = clips.bin_count(conn)
+    h._json({"ok": True, "clip": clip_id, "bin": n, "start": s, "end": e})
+
+
+def phone_clip_add(h: _Handler) -> None:
+    _phone_may_edit(h)
+    api_clip_add(h, "phone")
+
+
+def api_clip_change(h: _Handler, clip_id: str) -> None:
+    b = h.body()
+    with h.app.db() as conn:
+        try:
+            clips.bin_change(conn, int(clip_id), b.get("start"), b.get("end"), b.get("label"))
+        except clips.ClipError as e:
+            raise ApiError(400, str(e)) from e
+    h._json({"ok": True})
+
+
+def api_clip_remove(h: _Handler, clip_id: str) -> None:
+    with h.app.db() as conn:
+        clips.bin_remove(conn, int(clip_id))
+        n = clips.bin_count(conn)
+    h._json({"ok": True, "bin": n})
+
+
+def api_clips_order(h: _Handler) -> None:
+    ids = h.body().get("clips")
+    if not isinstance(ids, list) or not all(isinstance(x, int) for x in ids):
+        raise ApiError(400, "expected a list of clips")
+    with h.app.db() as conn:
+        clips.bin_order(conn, ids)
+    h._json({"ok": True})
+
+
+def api_clips_clear(h: _Handler) -> None:
+    with h.app.db() as conn:
+        clips.bin_clear(conn)
+    h._json({"ok": True, "bin": 0})
+
+
+def api_clips_export(h: _Handler) -> None:
+    """{"bin": true} or {"id", "start", "end"}; "how" (list|exact|fast), "editor", "extra", "name", "folder"."""
+    b = h.body()
+    nas = h.app.server is not None
+    how = b.get("how") or "exact"
+    if b.get("editor", "video") == "video":
+        how = "exact"
+    if nas and how == "list":
+        raise ApiError(400, "On a NAS, send a trimmed copy: an edit list would point at the NAS's own folders.")
+    try:
+        extra = float(b.get("extra") or 0)
+    except (TypeError, ValueError):
+        extra = 0.0
+    extra = min(max(extra, 0.0), 10.0)
+    with h.app.db() as conn:
+        if b.get("bin"):
+            moments = [{"cid": c["cid"], "start": c["start"], "end": c["end"], "label": c["label"] or ""}
+                       for c in clips.bin_list(conn)]
+        else:
+            cid = _hex_ids([b.get("id")])[0]
+            m = _media_row(conn, cid[3:])
+            if m["kind"] != "video":
+                raise ApiError(400, "Only videos can be sent to a video editor.")
+            try:
+                s, e = clips.check_moment(m["duration_s"], b.get("start"), b.get("end"))
+            except clips.ClipError as err:
+                raise ApiError(400, str(err)) from err
+            moments = [{"cid": cid, "start": s, "end": e, "label": b.get("label") or _clip_label(conn, cid, s, e) or ""}]
+        items = []
+        for mo in moments:
+            primary, files = h.app.primary_path(conn, mo["cid"])
+            name = os.path.basename(primary or (files[0]["path"] if files else "video.mp4"))
+            items.append({"src": primary, "name": name, "start": mo["start"], "end": mo["end"], "label": mo["label"]})
+        ffmpeg = tools.find_ffmpeg(get_setting(conn, "ffmpeg"))
+        if not nas and b.get("editor") in clips.EDITORS:
+            set_setting(conn, "clip_editor", b["editor"])
+    title = str(b.get("name") or "").strip()[:80] or "Moments"
+    if nas:
+        folder, zip_to = clips.zip_dir(h.app.data_dir)
+    else:
+        folder = Path(str(b.get("folder") or "")).expanduser()
+        if not folder.is_absolute():
+            raise ApiError(400, "Choose a folder to save to.")
+        zip_to = None
+    try:
+        h.app.clipper.start(items, ffmpeg=ffmpeg, folder=folder, title=title, how=how,
+                            editor=str(b.get("editor") or "video"), extra=extra, zip_to=zip_to)
+    except clips.ClipError as e:
+        raise ApiError(400, str(e)) from e
+    h._json({"ok": True, "export": h.app.clipper.snapshot()})
+
+
+def api_clips_cancel(h: _Handler) -> None:
+    h.app.clipper.cancel()
+    h._json({"ok": True})
+
+
+def api_clips_open(h: _Handler) -> None:
+    st = h.app.clipper.snapshot()
+    if h.app.server is not None or not st.get("folder") or not Path(st["folder"]).is_dir():
+        raise ApiError(400, "Nothing was saved.")
+    target = st["folder"]
+    if h.body().get("file"):                 # the video itself, in the PC's own video app
+        video = next((f["name"] for f in st.get("files", []) if f["kind"] in ("video", "copy")), None)
+        if video and (Path(st["folder"]) / video).is_file():
+            target = str(Path(st["folder"]) / video)
+    _open_with_system(target)
+    h._json({"ok": True})
+
+
+def api_clips_zip(h: _Handler) -> None:
+    st = h.app.clipper.snapshot()
+    z = st.get("zip")
+    if h.app.server is None or not z or not Path(z).is_file():
+        raise ApiError(404, "This download has expired. Send the moments again.")
+    safe = re.sub(r"[^\w .-]", "_", st.get("title") or "Moments")[:60] or "Moments"
+    h.send_response(200)
+    h.send_header("Content-Type", "application/zip")
+    h.send_header("Content-Length", str(Path(z).stat().st_size))
+    h.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(safe + ".zip"))
+    h.end_headers()
+    with open(z, "rb") as f:
+        shutil.copyfileobj(f, h.wfile)
+
+
 # -- backup of your own work ----------------------------------------------------------------------
 
 def api_backup_download(h: _Handler) -> None:
@@ -3504,6 +3678,16 @@ ROUTES = [
     ("POST", r"/api/sort/runs/(\d+)/undo", api_sort_undo),
     ("POST", r"/api/sort/runs/(\d+)/redo", api_sort_redo),
     ("GET", r"/api/sort/runs/(\d+)/csv", api_sort_csv),
+    ("GET", r"/api/clips", api_clips),
+    ("POST", r"/api/clips", api_clip_add),
+    ("POST", r"/api/clips/(\d+)", api_clip_change),
+    ("DELETE", r"/api/clips/(\d+)", api_clip_remove),
+    ("POST", r"/api/clips/order", api_clips_order),
+    ("POST", r"/api/clips/clear", api_clips_clear),
+    ("POST", r"/api/clips/export", api_clips_export),
+    ("POST", r"/api/clips/cancel", api_clips_cancel),
+    ("POST", r"/api/clips/open", api_clips_open),
+    ("GET", r"/api/clips/zip", api_clips_zip),
     ("POST", r"/api/copyout", api_copyout),
     ("POST", r"/api/copyout/cancel", api_copyout_cancel),
     ("POST", r"/api/copyout/open", api_copyout_open),
@@ -3586,6 +3770,7 @@ PHONE_ROUTES = [
     ("POST", r"/api/phone/backup", phone_backup_report),
     ("POST", r"/api/phone/marks", phone_marks),
     ("POST", r"/api/favorite", phone_favorite),
+    ("POST", r"/api/clips", phone_clip_add),
     ("POST", r"/api/albums", phone_album_create),
     ("POST", r"/api/albums/(\d+)", phone_album_change),
     ("GET", r"/api/phone/me", phone_me),

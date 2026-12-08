@@ -855,3 +855,42 @@ body.selecting .tile .made { display: none; }
 .xmp-what input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
 .xmp-what .txt { display: grid; gap: 2px; }
 .xmp-what .txt span { color: var(--muted); font-size: 13px; }
+
+/* Save a video moment (clips.js) */
+.clip-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.dialog.clips { max-height: calc(100vh - 40px); overflow-y: auto; }
+.dialog.clips.wide { width: min(760px, calc(100vw - 24px)); }
+.clip-trim { display: flex; flex-direction: column; gap: 10px; }
+.clip-video { width: 100%; max-height: 42vh; background: #000; border-radius: 10px; }
+.clip-bar { position: relative; height: 34px; margin: 6px 12px; border-radius: 8px; background: var(--field); border: 1px solid var(--line); cursor: pointer; touch-action: none; }
+.clip-sel { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 28%, transparent); border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); }
+.clip-head { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text-strong); pointer-events: none; }
+.clip-handle { position: absolute; top: -6px; bottom: -6px; width: 22px; margin-left: -11px; padding: 0; border: 0; border-radius: 6px; background: var(--accent); cursor: ew-resize; touch-action: none; }
+.clip-handle::after { content: ""; position: absolute; left: 9px; top: 12px; bottom: 12px; width: 4px; border-left: 1.5px solid var(--on-accent); border-right: 1.5px solid var(--on-accent); }
+.clip-times { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; }
+.clip-times label, .clip-times > div { display: flex; flex-direction: column; gap: 4px; }
+.clip-times label { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.clip-times label .sub { width: 100%; }
+.clip-times input { width: 90px; min-height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); }
+.clip-strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.clip-frame { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--field); aspect-ratio: 16 / 10; }
+.clip-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.clip-opts { display: flex; flex-direction: column; gap: 14px; }
+.clip-opt { display: flex; flex-direction: column; gap: 6px; }
+.clip-opt[hidden] { display: none; }
+.clip-opt > input { min-height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); }
+.clip-opt-head { display: flex; flex-direction: column; }
+.segmented.wrap { flex-wrap: wrap; }
+.segmented.wrap button { min-height: 40px; }
+.clip-folder { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.clip-files { display: flex; flex-direction: column; gap: 6px; }
+.clip-files .file { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }
+.clip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.clip-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
+.clip-item img { width: 96px; height: 60px; object-fit: cover; border-radius: 6px; flex: none; }
+.clip-item .grow { flex: 1 1 180px; min-width: 0; }
+.clip-item-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .clip-strip { grid-template-columns: repeat(4, 1fr); }
+  .clip-strip .clip-frame:nth-child(even) { display: none; }
+}

@@ -110,6 +110,7 @@ function trText(s) {
 // "3 photos" / "3 Fotos": the noun in the right number (one, many), then the number in front.
 const NOUNS = {
   de: {
+    moment: ["Moment", "Momente"],
     event: ["Ereignis", "Ereignisse"], "best shot": ["bestes Foto", "beste Fotos"], burst: ["Serie", "Serien"],
     item: ["Eintrag", "Einträge"], photo: ["Foto", "Fotos"], video: ["Video", "Videos"], file: ["Datei", "Dateien"],
     result: ["Ergebnis", "Ergebnisse"], face: ["Gesicht", "Gesichter"], request: ["Anfrage", "Anfragen"],
@@ -125,6 +126,7 @@ const NOUNS = {
     trip: ["Reise", "Reisen"], "day trip": ["Tagesausflug", "Tagesausflüge"], "GPS point": ["GPS-Punkt", "GPS-Punkte"],
   },
   fr: {
+    moment: ["moment", "moments"],
     event: ["événement", "événements"], "best shot": ["meilleure photo", "meilleures photos"], burst: ["rafale", "rafales"],
     item: ["élément", "éléments"], photo: ["photo", "photos"], video: ["vidéo", "vidéos"], file: ["fichier", "fichiers"],
     result: ["résultat", "résultats"], face: ["visage", "visages"], request: ["demande", "demandes"],
@@ -140,6 +142,7 @@ const NOUNS = {
     trip: ["voyage", "voyages"], "day trip": ["excursion d’un jour", "excursions d’un jour"], "GPS point": ["point GPS", "points GPS"],
   },
   es: {
+    moment: ["momento", "momentos"],
     event: ["evento", "eventos"], "best shot": ["mejor foto", "mejores fotos"], burst: ["ráfaga", "ráfagas"],
     item: ["elemento", "elementos"], photo: ["foto", "fotos"], video: ["vídeo", "vídeos"], file: ["archivo", "archivos"],
     result: ["resultado", "resultados"], face: ["cara", "caras"], request: ["solicitud", "solicitudes"],
@@ -155,6 +158,7 @@ const NOUNS = {
     trip: ["viaje", "viajes"], "day trip": ["excursión de un día", "excursiones de un día"], "GPS point": ["punto GPS", "puntos GPS"],
   },
   it: {
+    moment: ["momento", "momenti"],
     event: ["evento", "eventi"], "best shot": ["foto migliore", "foto migliori"], burst: ["raffica", "raffiche"],
     item: ["elemento", "elementi"], photo: ["foto", "foto"], video: ["video", "video"], file: ["file", "file"],
     result: ["risultato", "risultati"], face: ["volto", "volti"], request: ["richiesta", "richieste"],
@@ -170,6 +174,7 @@ const NOUNS = {
     trip: ["viaggio", "viaggi"], "day trip": ["gita di un giorno", "gite di un giorno"], "GPS point": ["punto GPS", "punti GPS"],
   },
   nl: {
+    moment: ["moment", "momenten"],
     event: ["gebeurtenis", "gebeurtenissen"], "best shot": ["beste foto", "beste foto’s"], burst: ["reeks", "reeksen"],
     item: ["item", "items"], photo: ["foto", "foto’s"], video: ["video", "video’s"], file: ["bestand", "bestanden"],
     result: ["resultaat", "resultaten"], face: ["gezicht", "gezichten"], request: ["verzoek", "verzoeken"],
