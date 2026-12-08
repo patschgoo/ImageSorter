@@ -4,7 +4,7 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.15.0
 
 - **XMP sidecars:** Settings → XMP sidecars (off at first) writes stars, albums, people and places
   into a small `.xmp` file next to each photo, so Lightroom, digiKam, darktable and other photo

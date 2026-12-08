@@ -1,6 +1,6 @@
 [project]
 name = "imagesorter"
-version = "0.14.0"
+version = "0.15.0"
 description = "Local, private search for your own photos and videos (Windows first)."
 readme = "README.md"
 license = "GPL-3.0-or-later"
