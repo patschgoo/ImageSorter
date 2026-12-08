@@ -25,6 +25,19 @@ how to install.
   PC, but a photo deleted from the phone (Free up space) keeps its star and albums on the PC, and
   deleting an album on the phone leaves the PC's album alone. Turning off **Stars and albums from the
   phone** in Settings → Phone on the PC holds them back until it is on again
+- **Download and Share on the phone page:** the photo view has a row of buttons under the photo:
+  **Share**, **Download**, **Star** and **Albums**. Download saves the photo or video to the phone's
+  Downloads. For HEIC, RAW and TIFF photos you pick the **Original** or a **JPEG copy** that opens in
+  every app (the PC makes it, full size and upright). Share opens the phone's own share menu with the
+  file; phone browsers allow that only on the secure Tailscale address, so before the PC has its
+  Tailscale certificate Share is hidden and Download still works. Videos over 200 MB are downloaded
+  rather than shared from the browser. In the Android app both go through the app (Downloads with a
+  notification, and Android's share menu)
+- **Phone photo view with a keyboard and screen readers:** **Previous** and **Next** buttons on the
+  photo, so swiping is no longer the only way. The arrow keys go through the photos, Esc goes back,
+  D downloads, and Tab stays inside the photo view while it is open. When it closes, the keyboard is
+  back on the photo you opened. The top shows where you are ("3 of 128"), and VoiceOver and TalkBack
+  read every button by name, the star as on or off, and videos by their description
 
 ## 0.12.0
 

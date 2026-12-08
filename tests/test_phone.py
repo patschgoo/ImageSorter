@@ -522,3 +522,37 @@ def test_the_app_sends_stars_and_albums_set_on_the_phone(srv):
 
     call(srv, "POST", "/api/phone/settings", {"edit": False})
     assert ask(srv, "POST", "/api/phone/marks", {"star": [hexid]}, key=key)[0] == 403
+
+
+def test_download_and_share_a_jpeg_copy(srv):
+    """Download / Share in the phone viewer: the file as it is, or a JPEG copy of one phones may not open."""
+    make_photo(srv.lib / "Scans" / "scan.tif", size=(600, 800), exif_orientation=6)   # stored on its side
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    call(srv, "POST", "/api/roots", {"path": str(srv.lib)})
+    wait_idle(srv.indexer)
+    key = pair(srv)
+    items = ask(srv, "GET", "/api/media?limit=5", key=key)[1]["items"]
+    by_kind = {}
+    for it in items:
+        d = ask(srv, "GET", f"/api/media/{it['id']}", key=key)[1]
+        by_kind[d["files"][0]["path"].rsplit(".", 1)[1]] = d
+    assert by_kind["jpg"]["jpeg_copy"] is False and by_kind["tif"]["jpeg_copy"] is True
+
+    tif = by_kind["tif"]["id"]
+    host, port = srv.phone_address
+    req = urllib.request.Request(f"http://{host}:{port}/jpeg/{tif}?download=1&t={key}",
+                                 headers={"Host": f"my-pc.tail1234.ts.net:{port}"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        assert r.headers["Content-Type"] == "image/jpeg"
+        assert r.headers["Content-Disposition"].endswith("scan.jpg")
+        raw = r.read()
+    from PIL import Image
+    import io
+    img = Image.open(io.BytesIO(raw))
+    assert img.format == "JPEG" and img.size == (800, 600)         # turned upright
+    assert 0x0112 not in img.getexif()
+    assert (srv.data_dir / "jpeg" / f"{tif}.jpg").is_file()        # kept for a second tap
+    assert ask(srv, "GET", f"/jpeg/{tif}")[0] == 401                # only with the phone's key
+    jpg = by_kind["jpg"]["id"]
+    status, raw = ask(srv, "GET", f"/file/{jpg}?download=1", key=key, query_key=True)
+    assert status == 200 and raw[:2] == b"\xff\xd8"

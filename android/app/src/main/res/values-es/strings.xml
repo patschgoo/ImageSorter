@@ -196,4 +196,5 @@
     <string name="yesterday">Ayer</string>
     <string name="free_up_no_pc">No se pudo consultar al PC, así que no se ha quitado nada. Conéctate al PC (Tailscale activado) y vuelve a intentarlo.</string>
     <string name="free_up_kept">Se han conservado %d: el PC no las tiene ahora.</string>
+    <string name="save_failed">El PC no pudo enviar el archivo. Comprueba que el móvil lo alcanza y vuelve a intentarlo.</string>
 </resources>

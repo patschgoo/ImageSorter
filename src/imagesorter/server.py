@@ -1105,6 +1105,8 @@ def api_media_detail(h: _Handler, hexid: str) -> None:
         "width": m["width"], "height": m["height"], "duration": m["duration_s"], "mime": m["mime"],
         "source": m["source_app"], "files": files, "preview": preview, "thumb": thumb, "text": text,
         "faces": faces, "place": place, "favorite": favorite, "albums": in_albums, "versions": stack,
+        # A JPEG copy for Download / Share on the phone, when the file itself may not open there.
+        "jpeg_copy": bool(primary and m["kind"] == "photo" and os.path.splitext(primary)[1].lower() not in BROWSER_IMAGE_EXTS),
         "made": dict(made) if made and (made["origin"] or made["how"] == "hand") else None,
         "speech": said,
         "understood": understood,
@@ -1184,6 +1186,43 @@ def serve_preview(h: _Handler, hexid: str) -> None:
             raise ApiError(404, "no preview")
         save_webp(open_photo(primary, PREVIEW_PX, exiftool), dest, PREVIEW_PX, quality=85)
     h._file(str(dest), "image/webp", cache="private, max-age=86400")
+
+
+JPEG_COPY_KEEP_S = 24 * 3600
+
+
+def serve_jpeg(h: _Handler, hexid: str) -> None:
+    """A full-size JPEG copy of a photo the phone cannot open as it is (HEIC, RAW, TIFF): Download and Share
+    on the phone page. Kept a day in <data>/jpeg, so a download and a share of the same one make it once."""
+    folder = h.app.data_dir / "jpeg"
+    dest = folder / f"{hexid}.jpg"
+    with h.app.db() as conn:
+        m = _media_row(conn, hexid)
+        primary, _ = h.app.primary_path(conn, m["content_id"])
+        exiftool = tools.find_exiftool(get_setting(conn, "exiftool"))
+    if primary is None:
+        raise ApiError(409, "drive not connected")
+    if m["kind"] != "photo":
+        raise ApiError(404, "only photos have a JPEG copy")
+    if not dest.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        now = time.time()
+        for old in folder.glob("*.jpg"):      # tidy up the copies of other days
+            try:
+                if now - old.stat().st_mtime > JPEG_COPY_KEEP_S:
+                    old.unlink()
+            except OSError:
+                pass
+        img = open_photo(primary, 100_000, exiftool)
+        if img.mode == "RGBA":
+            img = img.convert("RGB")
+        exif = img.getexif()
+        exif.pop(0x0112, None)               # already turned upright
+        tmp = dest.with_name(f"{hexid}.{secrets.token_hex(4)}.tmp")
+        img.save(tmp, "JPEG", quality=92, exif=exif.tobytes())
+        os.replace(tmp, dest)
+    name = os.path.splitext(os.path.basename(primary))[0] + ".jpg"
+    h._file(str(dest), "image/jpeg", cache="private, max-age=3600", download=name if h.query.get("download") else None)
 
 
 def _seconds(value: str) -> float:
@@ -3034,6 +3073,7 @@ ROUTES = [
     ("GET", rf"/thumb/{HEX}", serve_thumb),
     ("GET", rf"/file/{HEX}", serve_file),
     ("GET", rf"/preview/{HEX}", serve_preview),
+    ("GET", rf"/jpeg/{HEX}", serve_jpeg),
     ("GET", rf"/frame/{HEX}", serve_frame),
     ("POST", r"/api/search/model", api_search_model),
     ("POST", r"/api/search/cancel", api_search_cancel),
@@ -3108,6 +3148,7 @@ PHONE_ROUTES = [
     ("GET", rf"/thumb/{HEX}", serve_thumb),
     ("GET", rf"/file/{HEX}", serve_file),
     ("GET", rf"/preview/{HEX}", serve_preview),
+    ("GET", rf"/jpeg/{HEX}", serve_jpeg),
     ("GET", rf"/frame/{HEX}", serve_frame),
     ("GET", r"/api/people", api_people),
     ("GET", r"/api/people/(\d+)", api_person),

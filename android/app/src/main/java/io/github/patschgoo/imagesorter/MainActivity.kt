@@ -166,6 +166,17 @@ fun WebPane(store: Store, onBackup: () -> Unit, onUnpaired: () -> Unit, active: 
                 addJavascriptInterface(object {
                     @JavascriptInterface fun openBackup() { main.post { onBackup() } }
                     @JavascriptInterface fun unpaired() { main.post { onUnpaired() } }
+                    // Download and Share in the photo view: paths on the PC, fetched with this phone's key.
+                    @JavascriptInterface fun download(path: String, name: String) {
+                        main.post { Saving.download(ctx, base, store.key ?: return@post, path, name) }
+                    }
+                    @JavascriptInterface fun share(path: String, name: String, mime: String) {
+                        main.post {
+                            Saving.share(ctx, base, store.key ?: return@post, path, name, mime) { ok ->
+                                evaluateJavascript("window.appShared && appShared(${ok})", null)
+                            }
+                        }
+                    }
                 }, "ImageSorterApp")
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

@@ -1581,5 +1581,19 @@ window.UI_NL = {
 "this photo": "deze foto",
 "this video": "deze video",
 "About {0}": "Rond {0}",
-"{0} (probably)": "{0} (waarschijnlijk)"
+"{0} (probably)": "{0} (waarschijnlijk)",
+"{0} of {1}": "{0} van {1}",
+"Previous photo": "Vorige foto",
+"Next photo": "Volgende foto",
+"Share": "Delen",
+"Starred": "Met ster",
+"JPEG copy": "JPEG-kopie",
+"The file exactly as it is on your PC": "Het bestand precies zoals het op je pc staat",
+"The file exactly as it is on your PC ({0})": "Het bestand precies zoals het op je pc staat ({0})",
+"Opens in every app and on every phone": "Opent in elke app en op elke telefoon",
+"Then your phone’s own share menu opens.": "Daarna opent het deelmenu van je telefoon.",
+"It goes to your phone’s Downloads.": "Het komt in de downloads van je telefoon.",
+"This video is too big to share from here: download it, then share it from your phone’s gallery.": "Deze video is te groot om hiervandaan te delen: download hem en deel hem dan vanuit de galerij van je telefoon.",
+"Getting the file from your PC…": "Het bestand wordt van je pc gehaald…",
+"Ready: tap Share again.": "Klaar: tik nog een keer op Delen."
 };

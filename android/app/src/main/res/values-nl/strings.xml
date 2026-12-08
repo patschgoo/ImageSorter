@@ -196,4 +196,5 @@
     <string name="yesterday">Gisteren</string>
     <string name="free_up_no_pc">De pc kon niet worden gevraagd, dus er is niets verwijderd. Maak verbinding met de pc (Tailscale aan) en probeer het opnieuw.</string>
     <string name="free_up_kept">%d zijn bewaard: de pc heeft ze nu niet.</string>
+    <string name="save_failed">De pc kon het bestand niet sturen. Controleer of de telefoon hem bereikt en probeer het opnieuw.</string>
 </resources>

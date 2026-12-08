@@ -1581,5 +1581,19 @@ window.UI_FR = {
 "this photo": "cette photo",
 "this video": "cette vidéo",
 "About {0}": "Vers le {0}",
-"{0} (probably)": "{0} (probablement)"
+"{0} (probably)": "{0} (probablement)",
+"{0} of {1}": "{0} sur {1}",
+"Previous photo": "Photo précédente",
+"Next photo": "Photo suivante",
+"Share": "Partager",
+"Starred": "Étoilée",
+"JPEG copy": "Copie JPEG",
+"The file exactly as it is on your PC": "Le fichier tel qu’il est sur ton PC",
+"The file exactly as it is on your PC ({0})": "Le fichier tel qu’il est sur ton PC ({0})",
+"Opens in every app and on every phone": "S’ouvre dans toutes les applis et sur tous les téléphones",
+"Then your phone’s own share menu opens.": "Ensuite, le menu de partage de ton téléphone s’ouvre.",
+"It goes to your phone’s Downloads.": "Il va dans les téléchargements de ton téléphone.",
+"This video is too big to share from here: download it, then share it from your phone’s gallery.": "Cette vidéo est trop grande pour être partagée d’ici : télécharge-la, puis partage-la depuis la galerie de ton téléphone.",
+"Getting the file from your PC…": "Récupération du fichier sur ton PC…",
+"Ready: tap Share again.": "Prêt : touche à nouveau Partager."
 };

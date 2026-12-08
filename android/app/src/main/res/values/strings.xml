@@ -197,4 +197,5 @@
     <string name="yesterday">Yesterday</string>
     <string name="free_up_no_pc">The PC could not be asked, so nothing was removed. Connect to the PC (Tailscale on) and try again.</string>
     <string name="free_up_kept">%d were kept: the PC does not have them right now.</string>
+    <string name="save_failed">The PC could not send the file. Check that the phone can reach it and try again.</string>
 </resources>

@@ -196,4 +196,5 @@
     <string name="yesterday">Hier</string>
     <string name="free_up_no_pc">Le PC n’a pas pu être interrogé, rien n’a donc été supprimé. Connectez-vous au PC (Tailscale activé) et réessayez.</string>
     <string name="free_up_kept">%d ont été gardées : le PC ne les a pas en ce moment.</string>
+    <string name="save_failed">Le PC n’a pas pu envoyer le fichier. Vérifie que le téléphone peut le joindre et réessaie.</string>
 </resources>

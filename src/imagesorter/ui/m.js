@@ -1283,14 +1283,31 @@ for (const b of document.querySelectorAll(".tabs button")) {
 let viewing = -1;
 let viewerGen = 0;
 
+let openedFrom = null;  // what had the keyboard when the viewer opened: it gets it back on closing
+
 function openViewer(i) {
-  if (viewing < 0) history.pushState({ viewer: true }, "");
+  if (viewing < 0) {
+    history.pushState({ viewer: true }, "");
+    openedFrom = document.activeElement;
+  }
   viewing = i;
   $("viewer").hidden = false;
   document.body.style.overflow = "hidden";
   fillViewer();
   if (i >= state.items.length - 6) loadMore();
+  $("v-close").focus();
 }
+
+// Previous / next: the buttons on the photo, swiping, and the arrow keys.
+function stepViewer(by) {
+  const next = viewing + by;
+  if (viewing < 0 || next < 0 || next >= state.items.length) return;
+  viewing = next;
+  fillViewer();
+  if (next >= state.items.length - 6) loadMore();
+}
+$("v-prev").addEventListener("click", () => stepViewer(-1));
+$("v-next").addEventListener("click", () => stepViewer(1));
 
 function closeViewer(fromCode = false) {
   if (viewing < 0) return;
@@ -1299,8 +1316,11 @@ function closeViewer(fromCode = false) {
   v.hidden = true;
   $("pick").hidden = true;
   $("v-stage").innerHTML = "";
+  sharing = null;
   document.body.style.overflow = "";
   if (!fromCode && history.state && history.state.viewer) history.back();
+  if (openedFrom && openedFrom.isConnected) openedFrom.focus({ preventScroll: true });
+  openedFrom = null;
 }
 $("v-close").addEventListener("click", () => closeViewer());
 addEventListener("popstate", () => { if (viewing >= 0) closeViewer(true); });
@@ -1317,6 +1337,12 @@ async function fillViewer(version = null) {
   $("v-title").textContent = "";
   viewed = null;
   $("v-star").hidden = $("v-album").hidden = true;
+  $("v-share").hidden = true;
+  $("v-download").disabled = true;
+  const total = Math.max(state.total, state.items.length);
+  $("v-count").textContent = total > 1 ? tr(`${(viewing + 1).toLocaleString(UI.locale)} of ${total.toLocaleString(UI.locale)}`) : "";
+  $("v-prev").hidden = viewing <= 0;
+  $("v-next").hidden = viewing >= state.items.length - 1;
   $("viewer").scrollTop = 0;
   if (it.thumb) stage.append(h("img", { src: withKey(`/thumb/${it.id}`), alt: "" }));
   let d;
@@ -1325,6 +1351,7 @@ async function fillViewer(version = null) {
 
   viewed = d;
   showEditButtons(d);
+  showSaveButtons(d);
   const date = parseLocal(d.taken_local);
   const path = d.files && d.files[0] ? d.files[0].path : "";
   $("v-title").textContent = path.split(/[\\/]/).pop();
@@ -1335,7 +1362,7 @@ async function fillViewer(version = null) {
     stage.append(h("div", { class: "offline" }, "The drive this is on is not connected to the PC."));
   } else if (d.kind === "video") {
     video = h("video", { src: withKey(`/file/${it.id}`), poster: it.thumb ? withKey(`/thumb/${it.id}`) : null,
-      controls: true, playsinline: true, preload: "metadata" });
+      controls: true, playsinline: true, preload: "metadata", "aria-label": d.understood && d.understood.summary ? d.understood.summary : "Video" });
     if (it.at > 1) video.addEventListener("loadedmetadata", () => { video.currentTime = it.at; }, { once: true });
     video.addEventListener("error", () => toast("This phone cannot play this video format."));
     stage.append(video);
@@ -1398,7 +1425,7 @@ function showEditButtons(d) {
   const can = !!(state.me && state.me.edit);
   $("v-star").hidden = $("v-album").hidden = !can;
   $("v-star").setAttribute("aria-pressed", String(!!d.favorite));
-  $("v-star").setAttribute("aria-label", d.favorite ? "Starred: tap to take the star away" : "Star");
+  $("v-star").querySelector("span").textContent = tr(d.favorite ? "Starred" : "Star");
 }
 
 $("v-star").addEventListener("click", async () => {
@@ -1482,13 +1509,144 @@ $("v-stage").addEventListener("touchend", (e) => {
   const quick = Date.now() - touch.t < 600;
   touch = null;
   if (!quick || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-  const next = viewing + (dx < 0 ? 1 : -1);
-  if (next >= 0 && next < state.items.length) {
-    viewing = next;
-    fillViewer();
-    if (next >= state.items.length - 6) loadMore();
-  }
+  stepViewer(dx < 0 ? 1 : -1);
 }, { passive: true });
+
+// -- download and share -----------------------------------------------------------------------------
+// Download: the file itself, or for HEIC / RAW / TIFF the choice of the original or a JPEG copy (/jpeg/<id>,
+// made on the PC). Share: the same choice, then the phone's own share menu (navigator.share with the file,
+// which phone browsers allow only on https, or the Android app's). Nothing leaves the phone by itself.
+const SHARE_MAX = 200 * 1024 * 1024;     // bigger videos are not read into the phone's memory to share
+let sharing = null;                      // { key, file }: a file fetched for Share, kept for a second tap
+
+function canShareFiles() {
+  if (APP) return !!APP.share;
+  try {
+    return !!(navigator.canShare && navigator.canShare({ files: [new File([""], "x.jpg", { type: "image/jpeg" })] }));
+  } catch { return false; }
+}
+
+function showSaveButtons(d) {
+  const can = d.preview.type !== "offline";
+  $("v-download").disabled = !can;
+  $("v-share").hidden = !can || !canShareFiles();
+}
+
+function fileName() {
+  const path = viewed && viewed.files && viewed.files[0] ? viewed.files[0].path : "";
+  return path.split(/[\\/]/).pop() || shown;
+}
+
+// What one choice gives: the address on the PC, the file's name and type.
+function saveTarget(jpeg) {
+  const name = fileName();
+  if (jpeg) return { path: `/jpeg/${shown}`, name: name.replace(/\.[^.]*$/, "") + ".jpg", mime: "image/jpeg" };
+  return { path: `/file/${shown}`, name, mime: viewed.mime || (viewed.kind === "video" ? "video/mp4" : "image/jpeg") };
+}
+
+function saveChoice(what) {
+  if (!viewed) return;
+  if (!viewed.jpeg_copy) { (what === "share" ? shareNow : downloadNow)(saveTarget(false)); return; }
+  const sheet = $("pick-sheet");
+  sheet.setAttribute("aria-label", tr(what === "share" ? "Share" : "Download"));
+  const close = h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closePick },
+    h("span", { "aria-hidden": "true" }, "×"));
+  const size = (n) => n ? `${(n / 1048576).toLocaleString(UI.locale, { maximumFractionDigits: 1 })} MB` : "";
+  const ext = (fileName().split(".").pop() || "").toUpperCase();
+  const row = (jpeg, title, sub, n) => h("button", { type: "button", class: "row save-row", onclick: () => {
+    closePick();
+    (what === "share" ? shareNow : downloadNow)(saveTarget(jpeg));
+  } }, h("span", { class: "grow" }, h("strong", {}, title), h("small", {}, sub)), n ? h("span", { class: "n" }, n) : null);
+  $("pick").hidden = false;
+  sheet.replaceChildren(
+    h("div", { class: "sheet-head" }, h("strong", {}, what === "share" ? "Share" : "Download"), close),
+    row(false, "Original", ext ? `The file exactly as it is on your PC (${ext})` : "The file exactly as it is on your PC", size(viewed.size)),
+    row(true, "JPEG copy", "Opens in every app and on every phone", ""),
+    h("p", { class: "sub" }, what === "share" ? "Then your phone’s own share menu opens." : "It goes to your phone’s Downloads."));
+  sheet.querySelector(".save-row").focus();
+}
+
+function downloadNow(t) {
+  if (APP && APP.download) {
+    APP.download(t.path + "?download=1", t.name);
+  } else {
+    const a = h("a", { href: withKey(t.path + "?download=1"), download: t.name, hidden: true });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+  toast(`Downloading ${nm(t.name)}…`);
+}
+
+async function shareNow(t) {
+  if (viewed && viewed.kind === "video" && t.path.startsWith("/file/") && viewed.size > SHARE_MAX && !APP) {
+    toast("This video is too big to share from here: download it, then share it from your phone’s gallery.", 6000);
+    return;
+  }
+  if (APP) {
+    toast("Getting the file from your PC…");
+    APP.share(t.path, t.name, t.mime);
+    return;
+  }
+  const key = t.path;
+  if (!sharing || sharing.key !== key) {
+    toast("Getting the file from your PC…", 60000);
+    let blob;
+    try {
+      const r = await fetch(withKey(t.path), { headers: state.key ? { "X-Token": state.key } : {} });
+      if (!r.ok) throw new Error(r.status === 409 ? "The drive this is on is not connected to the PC." : `HTTP ${r.status}`);
+      blob = await r.blob();
+    } catch (e) { toast(e.message); return; }
+    if (shown !== null && !t.path.endsWith(shown)) return;      // moved on to another photo meanwhile
+    sharing = { key, file: new File([blob], t.name, { type: t.mime }) };
+    $("toast").hidden = true;
+  }
+  try {
+    await navigator.share({ files: [sharing.file] });
+  } catch (e) {
+    if (e.name === "AbortError") return;                       // closed the share menu
+    // Safari wants the share right after the tap; a slow download uses that up. The file is here now.
+    toast(e.name === "NotAllowedError" ? "Ready: tap Share again." : e.message, 6000);
+  }
+}
+window.appShared = (ok) => { if (ok) $("toast").hidden = true; };
+
+$("v-download").addEventListener("click", () => saveChoice("download"));
+$("v-share").addEventListener("click", () => saveChoice("share"));
+
+// -- the keyboard in the viewer ------------------------------------------------------------------------
+// Arrows: previous / next; Esc: back (or closes the sheet over it); D: download. Tab stays inside the
+// viewer (or the sheet over it) while it is open.
+function trapTab(e, box) {
+  const all = [...box.querySelectorAll("button, [href], input, video[controls], [tabindex]:not([tabindex='-1'])")]
+    .filter((el) => !el.disabled && !el.hidden && el.offsetParent !== null);
+  if (!all.length) return;
+  const first = all[0], last = all[all.length - 1];
+  if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
+document.addEventListener("keydown", (e) => {
+  if (viewing < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+  const sheetOpen = !$("pick").hidden;
+  if (e.key === "Tab") { trapTab(e, sheetOpen ? $("pick-sheet") : $("viewer")); return; }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    if (sheetOpen) { closePick(); $("v-download").focus(); } else closeViewer();
+    return;
+  }
+  if (sheetOpen) return;
+  const tag = e.target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "VIDEO") return;    // a video's own keys seek and play
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();
+    stepViewer(e.key === "ArrowRight" ? 1 : -1);
+  } else if ((e.key === "d" || e.key === "D") && !$("v-download").disabled) {
+    e.preventDefault();
+    saveChoice("download");
+  }
+});
 
 // -- upload from the phone -------------------------------------------------------------------------------
 // Photos and videos from the phone's gallery go to the PC as they are (HEIC, HEVC, RAW), one at a time, into
