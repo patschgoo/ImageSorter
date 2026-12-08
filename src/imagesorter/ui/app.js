@@ -758,6 +758,8 @@ function renderPanel(panel, it, d) {
   panel.append(collectInPanel(d, it));       // collect.js: favourite and albums
   const best = typeof qualityInPanel === "function" ? qualityInPanel(d, it) : null;   // events.js: best-shot score
   if (best) panel.append(best);
+  const clipRow = typeof clipsInPanel === "function" ? clipsInPanel(d, it) : null;   // clips.js: save a moment
+  if (clipRow) panel.append(clipRow);
 
   if (S.state?.search?.ready) {
     panel.append(h("div", { class: "row", style: "display:flex;gap:8px;flex-wrap:wrap" },
@@ -1225,6 +1227,7 @@ function renderBanner(st) {
   peopleBanner(st, box);
   audioBanner(st, box);
   understandBanner(st, box);
+  if (typeof clipsBanner === "function") clipsBanner(st, box);
   const problems = st.indexer.problems || [];
   if (problems.length && !st.indexer.running && sessionStorage.getItem("hideProblems") !== String(st.indexer.finished_at)) {
     const list = h("ul", { hidden: true }, problems.slice(0, 12).map((p) => h("li", {}, p)));

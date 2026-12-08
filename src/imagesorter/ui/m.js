@@ -1786,6 +1786,18 @@ async function fillViewer(version = null) {
     : "No date"));
   const versions = versionSwitch(it, d);
   if (versions) info.append(versions);
+  if (video && state.me && state.me.edit) {
+    // Mark the part around where the video is now: it goes to the clip bin on the PC (clips.py).
+    info.append(h("div", { class: "clip-mark" },
+      h("button", { type: "button", class: "btn", onclick: async () => {
+        const t = video.currentTime > 0.5 ? video.currentTime : it.at || 0;
+        try {
+          const r = await api("/api/clips", { method: "POST", body: { id: it.id, at: t } });
+          toast(`Marked ${fmtDuration(r.start)} – ${fmtDuration(r.end)}. It is in the clip bin on your PC (${plural(r.bin, "moment")}).`, 5000);
+        } catch (e) { toast(e.message); }
+      } }, "Mark for editing"),
+      h("p", { class: "sub" }, "Marks the part around where the video is now. Saving it as a video happens on the PC.")));
+  }
   if (d.place && d.place.cc) {
     const p = d.place;
     const where = p.city ? [p.city, p.area || p.region, p.country].map(nm) : p.area ? [p.area, p.country].map(nm) : [`Somewhere in ${p.region ? nm(p.region) + ", " : ""}${nm(p.country)}`];

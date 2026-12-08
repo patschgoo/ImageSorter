@@ -556,3 +556,21 @@ def test_download_and_share_a_jpeg_copy(srv):
     jpg = by_kind["jpg"]["id"]
     status, raw = ask(srv, "GET", f"/file/{jpg}?download=1", key=key, query_key=True)
     assert status == 200 and raw[:2] == b"\xff\xd8"
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_a_phone_marks_a_video_moment_for_the_clip_bin(srv):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10", "-t", "3",
+                    "-c:v", "mpeg4", str(srv.lib / "clip.mp4")], check=True)
+    call(srv, "POST", "/api/phone/settings", {"enabled": True})
+    call(srv, "POST", "/api/roots", {"path": str(srv.lib)})
+    wait_idle(srv.indexer)
+    key = pair(srv)
+    with srv.db() as c:
+        hexid = c.execute("SELECT content_id FROM files WHERE name='clip.mp4'").fetchone()[0][3:]
+    r = ask(srv, "POST", "/api/clips", {"id": hexid, "at": 1}, key=key)
+    assert r[0] == 200 and r[1]["bin"] == 1
+    assert call(srv, "GET", "/api/clips")[1]["bin"][0]["source"] == "phone"
+    assert ask(srv, "POST", "/api/clips/export", {"bin": True}, key=key)[0] in (403, 404)     # saving stays on the PC
+    call(srv, "POST", "/api/phone/settings", {"edit": False})
+    assert ask(srv, "POST", "/api/clips", {"id": hexid, "at": 2}, key=key)[0] == 403

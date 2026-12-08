@@ -533,6 +533,18 @@ CREATE TABLE IF NOT EXISTS xmp_state (
     error       TEXT,
     at          REAL NOT NULL
 );
+
+-- The clip bin (clips.py): video moments collected to send to a video editor as one timeline.
+CREATE TABLE IF NOT EXISTS clip_bin (
+    clip_id     INTEGER PRIMARY KEY,
+    content_id  TEXT NOT NULL,
+    start_s     REAL NOT NULL,
+    end_s       REAL NOT NULL,
+    label       TEXT,
+    source      TEXT NOT NULL DEFAULT 'pc',   -- pc | phone
+    pos         INTEGER NOT NULL,
+    added_at    REAL NOT NULL
+);
 """
 
 

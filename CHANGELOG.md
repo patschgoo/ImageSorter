@@ -4,6 +4,27 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Save a video moment:** in the viewer, a video now has **Save this moment…**. Pick the part
+  (drag the amber handles over the video, type the times, or "Set to now" while it plays; frames of
+  the part are shown) and press Save: you get an MP4 video of just that part, which opens in any app
+  (Clipchamp, Photos, VLC, the phone). No video editor is needed. The original is never changed.
+- **Clip bin:** **Add to clip bin** collects moments from several videos (also marked on the phone
+  page with **Mark for editing**, when the phone may change things). Change their order, change a
+  moment, remove it, then **Save all as one video…** joins them into one MP4, one after the other
+  (videos of different sizes and frame rates are fitted to the first). A note above the library
+  shows the bin when it has moments.
+- **For a video editor (optional):** "For" can be DaVinci Resolve, Premiere Pro, Final Cut Pro or
+  Other. Then ImageSorter also writes a file the editor imports: a timeline (Final Cut 7 XML for
+  Resolve and Premiere, FCPXML for Final Cut Pro) and an EDL for other programs. Three ways: an
+  **edit list** that points at the original videos (no copy, takes no space), a **trimmed copy,
+  exact** (re-encoded) or a **trimmed copy, fast** (cut at keyframes, no re-encoding; the timeline
+  skips the extra part). Copies can get 2 or 5 extra seconds before and after for transitions, and
+  the timeline still starts at the moment. Clips are named after what is said in them when speech
+  was read. Files are never overwritten ("(2)"). On a NAS the result is a zip to download
+  (copies only).
+
 ## 0.15.0
 
 - **XMP sidecars:** Settings → XMP sidecars (off at first) writes stars, albums, people and places
