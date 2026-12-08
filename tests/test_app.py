@@ -115,7 +115,9 @@ def test_indexer_stop_keeps_finished_work(tmp_path, resolver, conn):
     add_root(conn, resolver, str(lib))
     ix = Indexer(tmp_path / "data" / "index.sqlite", lambda: resolver)
     ix.start()
-    while ix.snapshot()["done"] < 3:
+    # "done" also counts files during the scan: wait for the step itself.
+    end = time.time() + 30
+    while not (ix.snapshot()["phase"] == "slow" and ix.snapshot()["done"] >= 3) and time.time() < end:
         time.sleep(0.01)
     ix.stop()
     snap = wait_idle(ix)
