@@ -83,6 +83,7 @@ async function fillDownloadsCard(card, st) {
     "After a download, ImageSorter still goes through your library once; that takes much longer than the download, ",
     "from minutes for a few thousand photos to a day or more for a very large library without a graphics card. ",
     "You can keep using ImageSorter meanwhile, and Pause stops it."));
+  card.append(fallbackPart(sp));
 
   // Programs you can add (on a PC)
   if (sp.programs) {
@@ -163,4 +164,54 @@ function programActions(key) {
   const box = h("div", { class: "program-actions" });
   loadSpace().then((sp) => { if (sp.programs) box.append(programRow(key, sp)); }).catch(() => {});
   return box;
+}
+
+// If a download does not work: a mirror, and model files downloaded by hand. Models that do not load.
+function fallbackPart() {
+  const box = h("div", { class: "fallbacks" }, h("h3", {}, "If a download does not work"),
+    h("p", { class: "sub" }, "Every model is checked with its fingerprint (SHA-256), wherever it comes from, so a copy cannot be changed. When Hugging Face does not answer, ImageSorter tries your mirror (if you set one) and then ImageSorter’s own copy on GitHub."));
+  fillFallbacks(box);
+  return box;
+}
+
+async function fillFallbacks(box) {
+  let m, s;
+  try { [m, s] = await Promise.all([api("GET", "/models/status"), api("GET", "/settings")]); } catch { return; }
+  for (const x of m.models.filter((x) => x.broken)) {
+    box.append(h("p", { class: "warn" }, tr("{0} does not load: ").replace("{0}", x.title), document.createTextNode(x.broken)));
+  }
+  box.append(h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "Mirror"),
+    h("span", {}, s.model_mirror ? document.createTextNode(s.model_mirror) : "A Hugging Face mirror, tried first. Empty: none.")),
+    h("div", { class: "row actions" },
+      s.model_mirror ? h("button", { type: "button", class: "btn small", onclick: () => setMirror("") }, "Remove") : null,
+      h("button", { type: "button", class: "btn small", onclick: chooseMirror }, "Change…"))));
+  box.append(h("div", { class: "setting" }, h("div", { class: "txt" }, h("strong", {}, "Model files you downloaded yourself"),
+    h("span", {}, "Download the files with a browser, put them in one folder and choose it. Only files that match exactly are taken.")),
+    h("button", { type: "button", class: "btn small", onclick: importModels }, "Add from a folder…")));
+}
+
+async function chooseMirror() {
+  const value = await dialog({ title: "Mirror", message: "The address of a Hugging Face mirror, like https://hf-mirror.com.",
+    okLabel: "Save", input: { placeholder: "https://…" } });
+  if (value) setMirror(value);
+}
+
+async function setMirror(value) {
+  try { await api("POST", "/settings", { key: "model_mirror", value }); toast("Saved."); renderSettings(); } catch (e) { toast(e.message, 6000); }
+}
+
+async function importModels() {
+  let folder;
+  if (hasNative()) folder = await window.pywebview.api.pick_folder();
+  else folder = await dialog({ title: "Folder with the model files", okLabel: "Add", input: { placeholder: "C:\\Users\\…\\Downloads" } });
+  if (!folder) return;
+  let r;
+  try { r = await api("POST", "/models/import", { folder }); } catch (e) { toast(e.message, 8000); return; }
+  if (!r.results.length) { toast("No model files in that folder match.", 8000); return; }
+  const done = r.results.filter((x) => x.ready).map((x) => x.title);
+  const part = r.results.filter((x) => !x.ready).map((x) => x.title);
+  if (done.length) toast(tr("Added: {0}").replace("{0}", done.join(", ")), 8000);
+  if (part.length) toast(tr("Some files are still missing for: {0}").replace("{0}", part.join(", ")), 10000);
+  pollSoon();
+  renderSettings();
 }

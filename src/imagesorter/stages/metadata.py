@@ -8,6 +8,12 @@ file's modified time. `time_source` records which one was used, so later
 stages (and you) can tell a sure date from a guess. Afterwards dates.py gives
 files without a date of their own one from the files taken just before and
 after (time_source 'nearby').
+
+Without ExifTool (not installed yet, removed, blocked by antivirus), files are
+read the basic way instead: photo EXIF with Pillow (date, zone, GPS, camera,
+size) and video tags with FFmpeg (creation date, GPS, length, size). That
+covers what phones and cameras usually write. Those files are marked and read
+again with ExifTool as soon as it is there (requeue_basic).
 """
 
 from __future__ import annotations
@@ -48,7 +54,149 @@ def find_exiftool(conn: sqlite3.Connection | None = None) -> str:
 
 
 def check(conn: sqlite3.Connection) -> None:
-    find_exiftool(conn)
+    """Never off: without ExifTool the basic reading is used (see the module docstring)."""
+
+
+# --- reading without ExifTool -------------------------------------------------
+
+BASIC = "ImageSorter:Reader"        # in exif_json of files read without ExifTool
+_EXIF_IFD, _GPS_IFD = 0x8769, 0x8825
+_EXIF_NAMES = {271: "Make", 272: "Model", 274: "Orientation", 306: "ModifyDate", 36867: "DateTimeOriginal",
+               36868: "CreateDate", 36880: "OffsetTime", 36881: "OffsetTimeOriginal", 36882: "OffsetTimeDigitized",
+               37521: "SubSecTimeOriginal", 37522: "SubSecTimeDigitized"}
+
+
+def _ratio(v) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _dms(v) -> float | None:
+    try:
+        d, m, sec = (float(x) for x in v)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return d + m / 60 + sec / 3600
+
+
+def read_photo_basic(path: str) -> dict:
+    """ExifTool-like tags of a photo from Pillow (HEIC too, with pi-heif)."""
+    from PIL import Image
+
+    from imagesorter import imaging  # noqa: F401 - registers the HEIC opener
+
+    tags: dict = {BASIC: "basic"}
+    with Image.open(long_path(path)) as img:
+        tags["File:ImageWidth"], tags["File:ImageHeight"] = img.size
+        mime = Image.MIME.get(img.format or "")
+        if mime:
+            tags["File:MIMEType"] = mime
+        exif = img.getexif()
+        merged = dict(exif)
+        try:
+            merged.update(exif.get_ifd(_EXIF_IFD))
+        except (KeyError, ValueError, TypeError):
+            pass
+        for tag, name in _EXIF_NAMES.items():
+            v = merged.get(tag)
+            if isinstance(v, bytes):
+                v = v.decode("ascii", "replace")
+            if isinstance(v, str):
+                v = v.strip("\x00 ").strip()
+            if v not in (None, ""):
+                tags["EXIF:" + name] = v if not hasattr(v, "numerator") else _ratio(v)
+        try:
+            gps = exif.get_ifd(_GPS_IFD)
+        except (KeyError, ValueError, TypeError):
+            gps = {}
+        lat, lon = _dms(gps.get(2)), _dms(gps.get(4))
+        if lat is not None and lon is not None:
+            tags["EXIF:GPSLatitude"], tags["EXIF:GPSLongitude"] = lat, lon
+            tags["EXIF:GPSLatitudeRef"] = str(gps.get(1) or "N")
+            tags["EXIF:GPSLongitudeRef"] = str(gps.get(3) or "E")
+            alt = _ratio(gps.get(6))
+            if alt is not None:
+                tags["EXIF:GPSAltitude"] = alt
+                ref = gps.get(5)
+                tags["EXIF:GPSAltitudeRef"] = int.from_bytes(ref, "little") if isinstance(ref, bytes) else ref
+    return tags
+
+
+_FF_TAG = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*:\s*(.+?)\s*$")
+_FF_DURATION = re.compile(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
+_FF_SIZE = re.compile(r"Video:.*?(\d{2,5})x(\d{2,5})")
+_FF_ROTATION = re.compile(r"rotation of (-?\d+(?:\.\d+)?) degrees")
+
+
+def parse_ffmpeg_info(text: str) -> dict:
+    """ExifTool-like tags from what `ffmpeg -i` prints about a video (pure function)."""
+    tags: dict = {BASIC: "basic"}
+    m = _FF_DURATION.search(text)
+    if m:
+        tags["QuickTime:Duration"] = round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3)
+    m = _FF_SIZE.search(text)
+    if m:
+        tags["QuickTime:ImageWidth"], tags["QuickTime:ImageHeight"] = int(m[1]), int(m[2])
+    m = _FF_ROTATION.search(text)
+    rotation = abs(round(float(m[1]))) % 360 if m else None
+    for line in text.splitlines():
+        t = _FF_TAG.match(line)
+        if not t:
+            continue
+        key, value = t[1].lower(), t[2]
+        if key == "com.apple.quicktime.creationdate" and "QuickTime:CreationDate" not in tags:
+            tags["QuickTime:CreationDate"] = value            # local time with its zone (iPhone)
+        elif key == "creation_time" and "QuickTime:CreateDate" not in tags:
+            p = parse_dt(value)
+            if p:                                             # UTC, like ExifTool's QuickTime:CreateDate
+                tags["QuickTime:CreateDate"] = p[0].strftime("%Y:%m:%d %H:%M:%S")
+        elif key in ("location", "com.apple.quicktime.location.iso6709") and "QuickTime:GPSCoordinates" not in tags:
+            tags["QuickTime:GPSCoordinates"] = value
+        elif key in ("com.android.manufacturer", "com.apple.quicktime.make", "make") and "QuickTime:Make" not in tags:
+            tags["QuickTime:Make"] = value
+        elif key in ("com.android.model", "com.apple.quicktime.model", "model") and "QuickTime:Model" not in tags:
+            tags["QuickTime:Model"] = value
+        elif key == "rotate" and rotation is None:
+            rotation = abs(round(_num(value) or 0)) % 360
+    if rotation:
+        tags["QuickTime:Rotation"] = rotation
+    return tags
+
+
+def read_video_basic(path: str, ffmpeg: str | None) -> dict:
+    if not ffmpeg:
+        return {BASIC: "basic"}
+    try:
+        r = subprocess.run([ffmpeg, "-hide_banner", "-nostdin", "-i", long_path(path)], capture_output=True,
+                           timeout=60, creationflags=tools.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return {BASIC: "basic"}
+    return parse_ffmpeg_info(r.stderr.decode("utf-8", "replace"))
+
+
+def read_basic(path: str, kind: str, ffmpeg: str | None) -> dict:
+    """Tags of one file without ExifTool; {} when it cannot be read at all."""
+    try:
+        if kind == "video":
+            return read_video_basic(path, ffmpeg)
+        return read_photo_basic(path)
+    except Exception:  # noqa: BLE001 - dates from the name and the file time still work
+        return {BASIC: "basic"}
+
+
+def requeue_basic(conn: sqlite3.Connection) -> int:
+    """Once ExifTool is there: read the files again that were read without it."""
+    if not tools.find_exiftool(get_setting(conn, "exiftool")):
+        return 0
+    with transaction(conn):
+        return conn.execute(
+            "UPDATE stage_state SET status='pending', attempts=0, error=NULL, lease_until=NULL"
+            " WHERE stage='metadata' AND status IN ('done','failed') AND content_id IN"
+            " (SELECT content_id FROM media WHERE exif_json LIKE ?)",
+            (f'%"{BASIC}":"basic"%',),
+        ).rowcount
 
 
 # --- running ExifTool -------------------------------------------------------
@@ -406,9 +554,15 @@ _COLUMNS = [
 
 
 def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None]:
-    exe = find_exiftool(conn)
-    tags_by_path, stderr = read_tags(exe, [i.path for i in items])
-    if not tags_by_path and any(os.path.exists(long_path(i.path)) for i in items):
+    exe = tools.find_exiftool(get_setting(conn, "exiftool"))
+    if exe:
+        tags_by_path, stderr = read_tags(exe, [i.path for i in items])
+    else:                                   # no ExifTool: the basic reading, done again once it is there
+        ffmpeg = tools.find_ffmpeg(get_setting(conn, "ffmpeg"))
+        tags_by_path = {_key(i.path): read_basic(i.path, i.kind, ffmpeg) for i in items
+                        if os.path.exists(long_path(i.path))}
+        stderr = ""
+    if exe and not tags_by_path and any(os.path.exists(long_path(i.path)) for i in items):
         # ExifTool gave nothing at all (blocked by antivirus, crashed): retry later rather than
         # date every file of the batch from its name and never read it again.
         raise RuntimeError("ExifTool gave no output: " + (stderr.strip()[-300:] or "nothing on stderr"))
@@ -444,7 +598,7 @@ STAGE = Stage(
     run=run,
     batch_size=100,
     lane="cpu",
-    title="Dates, GPS, camera and size (ExifTool)",
+    title="Dates, GPS, camera and size (ExifTool, or a basic reading without it)",
     check=check,
     after=clock.work_out,
     after_title="Working out dates and places",

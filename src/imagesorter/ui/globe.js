@@ -367,8 +367,9 @@ const Globe = (() => {
     // internet, finer map pieces (256 px tiles of a web map, opts.tiles.url with {s} {z} {x} {y}) are
     // drawn over it: streets, rivers, terrain. They are asked for by the browser, with no referrer.
     // Without internet nothing is asked again for a while, and the globe looks as it does offline.
+    // A map service of one's own that never answers (gone, or a typo) gives way to the usual one (opts.tiles.backup).
     const TILE = opts.tiles && opts.tiles.url ? { url: opts.tiles.url, max: opts.tiles.maxZoom || 17, credit: opts.tiles.credit || "",
-      cache: new Map(), pending: 0, fails: 0, down: 0, tick: 0 } : null;
+      backup: opts.tiles.backup || null, worked: false, cache: new Map(), pending: 0, fails: 0, down: 0, tick: 0 } : null;
     const tileKey = (z, x, y) => `${z}/${x}/${y}`;
     function tile(z, x, y, ask) {
       const key = tileKey(z, x, y);
@@ -379,9 +380,14 @@ const Globe = (() => {
       img.referrerPolicy = "no-referrer"; img.decoding = "async";
       t = { img, ok: false, bad: false, used: TILE.tick };
       TILE.pending++;
-      img.onload = () => { t.ok = true; TILE.pending--; TILE.fails = 0; invalidate(); };
+      img.onload = () => { t.ok = true; TILE.pending--; TILE.fails = 0; TILE.worked = true; invalidate(); };
       img.onerror = () => {
         t.bad = true; TILE.pending--;
+        if (TILE.fails + 1 >= 4 && !TILE.worked && TILE.backup && navigator.onLine !== false) {
+          const b = TILE.backup;                       // online, but this service never answered: the usual one
+          Object.assign(TILE, { url: b.url, max: b.maxZoom || 17, credit: b.credit || "", backup: null, fails: 0 });
+          TILE.cache.clear(); S.online = null; invalidate(); return;     // S.online: the credit line is written anew
+        }
         if (++TILE.fails >= 4) {                       // no internet, or the map service is away: try again in a while
           TILE.fails = 0; TILE.down = Date.now() + 30000;
           setTimeout(() => { for (const [k, v] of TILE.cache) if (v.bad) TILE.cache.delete(k); invalidate(); }, 30500);

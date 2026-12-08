@@ -83,6 +83,7 @@ def safe_page(url: str | None) -> str:
 
 
 def check(opener=urllib.request.urlopen, timeout: float = 15) -> dict:
+    """The newest release, from GitHub's API; when the API is busy or away, from the release page."""
     req = urllib.request.Request(LATEST, headers={
         "Accept": "application/vnd.github+json",
         "User-Agent": f"ImageSorter/{__version__}",
@@ -93,11 +94,11 @@ def check(opener=urllib.request.urlopen, timeout: float = 15) -> dict:
     except urllib.error.HTTPError as e:
         if e.code == 404:  # no release published yet
             return {"current": __version__, "latest": None, "newer": False, "url": RELEASES_PAGE, "notes": ""}
-        if e.code in (403, 429):
-            raise UpdateError("GitHub is busy. Try again in a few minutes.") from e
-        raise UpdateError(f"GitHub answered with error {e.code}.") from e
+        error = UpdateError("GitHub is busy. Try again in a few minutes.") if e.code in (403, 429) else \
+            UpdateError(f"GitHub answered with error {e.code}.")
+        return _check_page(opener, timeout, error, e)
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise UpdateError("Could not reach GitHub. Are you connected to the internet?") from e
+        return _check_page(opener, timeout, UpdateError("Could not reach GitHub. Are you connected to the internet?"), e)
     latest = str(data.get("tag_name") or "").lstrip("v")
     return {
         "setup": setup_asset(data, latest),
@@ -108,6 +109,31 @@ def check(opener=urllib.request.urlopen, timeout: float = 15) -> dict:
         "notes": str(data.get("body") or "").split("\n## Install")[0].strip()[:6000],  # what is new, not how to install
         "published": data.get("published_at"),
     }
+
+
+TAG_URL = re.compile(re.escape(RELEASES_PAGE) + r"/tag/(v?(\d+(?:\.\d+){1,3}))$")
+
+
+def _check_page(opener, timeout: float, error: UpdateError, cause: Exception) -> dict:
+    """The fallback: github.com/…/releases/latest leads to the newest release's page, whose address
+    has the version in it. Its files have fixed names, and the setup is still only installed when
+    the signed list of sums (made with the release key) vouches for it."""
+    req = urllib.request.Request(RELEASES_PAGE + "/latest", method="HEAD",
+                                 headers={"User-Agent": f"ImageSorter/{__version__}"})
+    try:
+        with opener(req, timeout=timeout) as r:
+            final = r.geturl() if hasattr(r, "geturl") else ""
+    except (urllib.error.URLError, OSError, ValueError):
+        raise error from cause
+    m = TAG_URL.match(final or "")
+    if not m:
+        raise error from cause
+    tag, latest = m[1], m[2]
+    base = f"{DOWNLOADS}{tag}/"
+    setup = {"name": f"ImageSorter-{latest}-setup.exe", "url": f"{base}ImageSorter-{latest}-setup.exe", "size": 0,
+             "sha256": None, "sums_url": base + sums_name(latest), "sig_url": base + sums_name(latest) + ".sig"}
+    return {"setup": setup, "current": __version__, "latest": latest, "newer": is_newer(latest),
+            "url": safe_page(final), "notes": "", "published": None, "via": "page"}
 
 
 def setup_asset(release: dict, version: str) -> dict | None:

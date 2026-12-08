@@ -2,6 +2,12 @@
 
 Pictures are run on the graphics card in batches; search text is short and
 runs on the CPU, so typing a search never waits for indexing.
+
+When the graphics card stops working (a driver update, the card reset, out of
+memory), the models run on the processor instead. That needs no graphics
+driver: it is plain math on the CPU, only slower, so it then uses half the
+cores. The card is tried again after a while (15 minutes, then longer after
+each new failure) and used again by itself as soon as it works.
 """
 
 from __future__ import annotations
@@ -11,6 +17,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -31,6 +38,79 @@ DISABLED_OPTIMIZERS = ["SimplifiedLayerNormFusion"]
 NOT_A_GPU = re.compile(r"basic|hyper-v|remote|virtual|vmware|parallels|citrix|parsec|indirect|mirage", re.IGNORECASE)
 
 last_gpu_error: str | None = None  # why the graphics card could not be used, for the self-check
+
+# What a broken graphics card says: DirectX "device removed / hung / reset", out of graphics
+# memory, DirectML or CUDA errors.
+GPU_ERROR = re.compile(r"887a000[5-7]|dxgi_error|device[ _](removed|hung|reset|lost)|d3d12|directml|"
+                       r"dmlexecutionprovider|8007000e|e_outofmemory|out of (video|gpu|device) memory|cuda",
+                       re.IGNORECASE)
+# Of those, the ones that mean the card itself is gone (not just one model that does not fit DirectML).
+DEVICE_LOST = re.compile(r"887a000[5-7]|dxgi_error|device[ _](removed|hung|reset|lost)|8007000e|e_outofmemory|"
+                         r"out of (video|gpu|device) memory", re.IGNORECASE)
+GPU_RETRY_FIRST_S = 15 * 60
+GPU_RETRY_MAX_S = 6 * 3600
+_health_lock = threading.Lock()
+_health = {"down_since": None, "retry_at": 0.0, "fails": 0, "last_fail": 0.0, "reason": None}
+
+
+def is_gpu_error(message: str | None) -> bool:
+    return bool(message and GPU_ERROR.search(message))
+
+
+def gpu_failed(reason: str) -> None:
+    """The graphics card stopped working: use the processor until the next try."""
+    global last_gpu_error
+    t = time.time()
+    with _health_lock:
+        if t - _health["last_fail"] > 24 * 3600:
+            _health["fails"] = 0       # a day without trouble: start the waiting over
+        _health["fails"] += 1
+        _health["last_fail"] = t
+        _health["down_since"] = _health["down_since"] or t
+        _health["retry_at"] = t + min(GPU_RETRY_MAX_S, GPU_RETRY_FIRST_S * 2 ** (_health["fails"] - 1))
+        _health["reason"] = str(reason).splitlines()[0][:300] if reason else None
+    last_gpu_error = reason
+    log.warning("graphics card failed (%s): running on the processor until %s", reason,
+                time.strftime("%H:%M", time.localtime(_health["retry_at"])))
+
+
+def _gpu_ok() -> None:
+    with _health_lock:
+        if _health["down_since"]:
+            log.info("the graphics card works again")
+        _health["down_since"] = None
+        _health["reason"] = None
+
+
+def gpu_down() -> bool:
+    """The card failed and is not to be tried yet."""
+    with _health_lock:
+        return bool(_health["down_since"]) and time.time() < _health["retry_at"]
+
+
+def gpu_retry_due() -> bool:
+    """The card failed earlier and it is time to try it again."""
+    with _health_lock:
+        return bool(_health["down_since"]) and time.time() >= _health["retry_at"]
+
+
+def on_cpu_fallback() -> bool:
+    with _health_lock:
+        return bool(_health["down_since"])
+
+
+def compute_status() -> dict:
+    """For the app: whether the models run on the processor because the card failed."""
+    with _health_lock:
+        h = dict(_health)
+    return {"fallback": bool(h["down_since"]), "since": h["down_since"], "reason": h["reason"],
+            "retry_at": h["retry_at"] if h["down_since"] else None}
+
+
+def reset_gpu_health() -> None:
+    """Tests, and Settings → graphics card switched: forget earlier failures."""
+    with _health_lock:
+        _health.update(down_since=None, retry_at=0.0, fails=0, last_fail=0.0, reason=None)
 
 
 def _ort():
@@ -83,8 +163,33 @@ def _options(ort, dml: bool, level=None):
         so.enable_mem_pattern = False  # required by DirectML
         so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     else:
-        so.intra_op_num_threads = max(1, (os.cpu_count() or 4) - 2)  # leave room for the app
+        cores = os.cpu_count() or 4
+        # Leave room for the app; on the processor in place of a broken card, at a gentle pace.
+        so.intra_op_num_threads = max(1, cores // 2 if on_cpu_fallback() else cores - 2)
     return so
+
+
+def _load(ort, path: Path, so, providers):
+    """A session on the processor; a model that does not load is noted, and its step skipped."""
+    from imagesorter.ai import models as ai_models
+
+    try:
+        return ort.InferenceSession(str(path), so, providers=providers, disabled_optimizers=DISABLED_OPTIMIZERS)
+    except Exception as e:  # noqa: BLE001 - damaged or unfitting model: say which and why
+        spec = ai_models.spec_for_folder(Path(path).parent)
+        name = spec.title if spec else Path(path).parent.name
+        reason = f"{type(e).__name__}: {str(e).splitlines()[0][:300] if str(e) else ''}"
+        damaged = []
+        if spec is not None:
+            ai_models.mark_broken(spec.id, reason)
+            try:
+                damaged = ai_models.verify_folder(Path(path).parent, spec)
+            except OSError:
+                damaged = []
+        log.error("model %s (%s) does not load: %s", name, path, reason)
+        hint = ("Its files are damaged: download it again in Settings." if damaged
+                else "Download it again in Settings, or update ImageSorter.")
+        raise ai_models.ModelLoadError(f"The {name} model could not be loaded ({reason}). {hint}") from e
 
 
 def _session(path: Path, gpu: bool, force_gpu: bool = False):
@@ -94,6 +199,8 @@ def _session(path: Path, gpu: bool, force_gpu: bool = False):
     """
     global last_gpu_error
     ort = _ort()
+    if gpu and not force_gpu and gpu_down():
+        gpu = False                       # the card failed a short while ago: the processor until the next try
     if gpu and (gpu_available() or (force_gpu and DML in ort.get_available_providers())):
         last_gpu_error = None
         for options in ({"device_filter": "gpu", "performance_preference": "high_performance"}, {"device_id": "0"}):
@@ -105,15 +212,16 @@ def _session(path: Path, gpu: bool, force_gpu: bool = False):
                                              providers=[(DML, options), "CPUExecutionProvider"],
                                              disabled_optimizers=DISABLED_OPTIMIZERS)
                     if DML in s.get_providers():
+                        _gpu_ok()
                         return s, "gpu"
                     last_gpu_error = f"{options}: the model loads, but DirectML found no usable graphics device"
                     break
                 except Exception as e:  # noqa: BLE001 - try the next way, then the CPU
                     last_gpu_error = f"{options}, level {level}: {e}"
                     log.warning("DirectML with %s (optimization %s) failed: %s", options, level, e)
-    s = ort.InferenceSession(str(path), _options(ort, False), providers=["CPUExecutionProvider"],
-                             disabled_optimizers=DISABLED_OPTIMIZERS)
-    return s, "cpu"
+        if not force_gpu and last_gpu_error and DEVICE_LOST.search(last_gpu_error):
+            gpu_failed(last_gpu_error)
+    return _load(ort, path, _options(ort, False), ["CPUExecutionProvider"]), "cpu"
 
 
 def cpu_session(path: Path, threads: int | None = None):
@@ -122,8 +230,7 @@ def cpu_session(path: Path, threads: int | None = None):
     so = _options(ort, False)
     if threads:
         so.intra_op_num_threads = threads
-    return ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"],
-                                disabled_optimizers=DISABLED_OPTIMIZERS)
+    return _load(ort, path, so, ["CPUExecutionProvider"])
 
 
 def prepare(img: Image.Image, size: int) -> np.ndarray:

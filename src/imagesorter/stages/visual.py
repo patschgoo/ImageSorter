@@ -38,7 +38,9 @@ class ModelNotReady(StepOff):
 
 
 def active_model(conn: sqlite3.Connection) -> ai_models.ModelSpec:
-    return ai_models.MODELS.get(get_setting(conn, "search_model") or "", ai_models.STANDARD)
+    """The chosen search model; if it does not load, the Standard one when that is downloaded."""
+    chosen = ai_models.MODELS.get(get_setting(conn, "search_model") or "", ai_models.STANDARD)
+    return ai_models.usable(data_dir_of(conn), chosen, (ai_models.STANDARD,))
 
 
 def embedder_for(conn: sqlite3.Connection) -> Embedder:
@@ -46,6 +48,9 @@ def embedder_for(conn: sqlite3.Connection) -> Embedder:
     data_dir = data_dir_of(conn)
     if not ai_models.is_ready(data_dir, spec):
         raise ModelNotReady("Smart search is off: its model is not downloaded yet (Settings).")
+    why = ai_models.broken_note(spec)
+    if why:
+        raise ModelNotReady(why)
     return get_embedder(data_dir, spec, gpu=setting_bool(conn, "search_gpu", True))
 
 

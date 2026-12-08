@@ -1,0 +1,375 @@
+"""Fallbacks for everything outside ImageSorter: model sources and files added by hand, models that do
+not load, the graphics card failing, failed items retried later, reading without ExifTool and the
+update check without GitHub's API. No network."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import urllib.error
+
+import pytest
+from conftest import HAS_FFMPEG, write
+from PIL import Image
+from test_metadata import _make_library, needs_tools
+
+from imagesorter import indexer, jobs, updates
+from imagesorter.ai import models as ai_models
+from imagesorter.ai import runtime
+from imagesorter.ai.models import Downloader, ModelFile, ModelSpec
+from imagesorter.jobs import Stage
+from imagesorter.scanner import add_root, scan_all
+from imagesorter.stages import metadata
+
+A = bytes(range(256)) * 1024
+B = b"tokenizer" * 500
+
+
+def tiny(id_="tiny", files=None) -> ModelSpec:
+    files = files or {"vision.onnx": A, "tokenizer.json": B}
+    return ModelSpec(id=id_, title=id_.title(), blurb="", repo="test/tiny", revision="abc",
+                     files=tuple(ModelFile(n, f"onnx/{n}", len(d), hashlib.sha256(d).hexdigest()) for n, d in files.items()),
+                     image_size=16, dim=8, logit_scale=10.0, logit_bias=-10.0)
+
+
+class Resp(io.BytesIO):
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+
+def web(serve: dict):
+    """An opener serving {url: bytes}; anything else is a 404. Records every address asked for."""
+    asked = []
+
+    def opener(req, timeout=60):
+        asked.append(req.full_url)
+        if req.full_url not in serve:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        return Resp(serve[req.full_url])
+
+    return opener, asked
+
+
+@pytest.fixture(autouse=True)
+def clean(monkeypatch):
+    monkeypatch.setattr(ai_models.time, "sleep", lambda s: None)
+    ai_models.set_mirror(None)
+    runtime.reset_gpu_health()
+    ai_models._broken.clear()
+    yield
+    ai_models.set_mirror(None)
+    runtime.reset_gpu_health()
+    ai_models._broken.clear()
+
+
+# -- where models come from ------------------------------------------------------------------------
+
+def test_a_file_gone_from_hugging_face_comes_from_the_project_copy(tmp_path):
+    spec = tiny()
+    serve = {spec.url(spec.files[1]): B}                                    # the tokenizer is still there
+    serve[ai_models.MIRROR_RELEASE + ai_models.mirror_name(spec.files[0])] = A   # the model only in the copy
+    opener, asked = web(serve)
+    Downloader(tmp_path, opener=opener).download(spec)
+    assert ai_models.is_ready(tmp_path, spec)
+    assert asked[0] == spec.url(spec.files[0]) and asked[1].startswith(ai_models.MIRROR_RELEASE)
+    assert (ai_models.model_dir(tmp_path, spec) / "vision.onnx").read_bytes() == A
+
+
+def test_the_users_mirror_is_tried_first_and_a_wrong_copy_is_not_taken(tmp_path):
+    spec = tiny()
+    ai_models.set_mirror("https://mirror.example/")
+    serve = {spec.url(f, "https://mirror.example"): b"x" * f.size for f in spec.files}   # right size, wrong bytes
+    serve.update({spec.url(f): d for f, d in zip(spec.files, (A, B))})
+    opener, asked = web(serve)
+    Downloader(tmp_path, opener=opener).download(spec)
+    assert asked[0].startswith("https://mirror.example/test/tiny/resolve/abc/")
+    assert (ai_models.model_dir(tmp_path, spec) / "vision.onnx").read_bytes() == A   # from Hugging Face
+
+
+def test_no_source_at_all_says_so(tmp_path):
+    spec = tiny()
+    d = Downloader(tmp_path, opener=web({})[0])
+    d.start(spec)
+    d._thread.join(20)
+    assert "answered 404" in d.snapshot()["error"] and not ai_models.is_ready(tmp_path, spec)
+
+
+def test_mirror_addresses_are_checked():
+    assert ai_models.check_mirror(" https://hf-mirror.com/ ") == "https://hf-mirror.com"
+    assert ai_models.check_mirror("") == ""
+    for bad in ("ftp://x", "javascript:alert(1)", "https://a b", "hf-mirror.com"):
+        with pytest.raises(ValueError):
+            ai_models.check_mirror(bad)
+
+
+def test_model_files_downloaded_by_hand(tmp_path):
+    spec = tiny()
+    folder = tmp_path / "Downloads"
+    write(folder / "x" / "vision_model_fp16 (1).onnx", A)             # any name, in a sub-folder
+    write(folder / "tokenizer.json", b"y" * len(B))                    # right size, wrong bytes: not taken
+    data = tmp_path / "data"
+    r = ai_models.import_folder(data, spec, folder)
+    assert not r["ready"] and r["found"] == ["vision.onnx"] and r["added"] == 1
+    assert [m["name"] for m in r["missing"]] == ["tokenizer.json"]
+    assert r["missing"][0]["urls"][0] == spec.url(spec.files[1])         # where to get it
+    write(folder / "tokenizer.json", B)
+    r = ai_models.import_folder(data, spec, folder)
+    assert r["ready"] and ai_models.is_ready(data, spec)
+    with pytest.raises(FileNotFoundError):
+        ai_models.import_folder(data, spec, tmp_path / "nope")
+
+
+def test_every_model_has_one_name_in_the_project_copy():
+    names = [ai_models.mirror_name(f) for s in ai_models.all_specs().values() for f in s.files]
+    by_name = {}
+    for s in ai_models.all_specs().values():
+        for f in s.files:
+            assert by_name.setdefault(ai_models.mirror_name(f), f.sha256) == f.sha256
+    assert len(names) > 10
+
+
+# -- models that do not load ----------------------------------------------------------------------
+
+def test_a_damaged_model_is_noted_and_offered_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("IMAGESORTER_MODELS", str(tmp_path / "models"))
+    spec = ai_models.STANDARD
+    folder = ai_models.model_dir(tmp_path, spec)
+    for f in spec.files:
+        write(folder / f.name, b"not a model")
+    (folder / "ready.json").write_text("{}")
+    with pytest.raises(ai_models.ModelLoadError, match="Standard model could not be loaded.*damaged"):
+        runtime.cpu_session(folder / "vision.onnx")
+    assert ai_models.broken(spec.id)
+    assert not (folder / "ready.json").exists()          # Settings offers the download again
+    ai_models.remove(tmp_path, spec)
+    assert not ai_models.broken(spec.id)
+
+
+def test_a_model_that_does_not_load_gives_way_to_a_smaller_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("IMAGESORTER_MODELS", str(tmp_path / "models"))
+    small = ai_models.STANDARD
+    folder = ai_models.model_dir(tmp_path, small)
+    for f in small.files:
+        write(folder / f.name, b"0")
+    monkeypatch.setattr(ai_models, "is_ready", lambda d, s: s.id == small.id)
+    assert ai_models.usable(tmp_path, ai_models.BEST, (small,)) is ai_models.BEST
+    ai_models.mark_broken(ai_models.BEST.id, "InvalidGraph")
+    assert ai_models.usable(tmp_path, ai_models.BEST, (small,)) is small
+    ai_models.mark_broken(small.id, "also broken")
+    assert ai_models.usable(tmp_path, ai_models.BEST, (small,)) is ai_models.BEST
+    assert "could not be loaded (InvalidGraph)" in ai_models.broken_note(ai_models.BEST)
+
+
+def test_a_step_whose_model_does_not_load_hands_its_files_back(tmp_path, resolver, conn):
+    def run(conn, items):
+        raise ai_models.ModelLoadError("The Tiny model could not be loaded")
+
+    s = Stage("look", 1, run, lane="gpu")
+    jobs.set_stages([s])
+    drive = tmp_path / "e"
+    write(drive / "a.jpg", "a")
+    resolver.plug("e", drive)
+    add_root(conn, resolver, str(drive))
+    scan_all(conn, resolver)
+    with pytest.raises(jobs.StepOff):
+        jobs.run_stage(conn, s)
+    row = conn.execute("SELECT status, attempts FROM stage_state WHERE stage='look'").fetchone()
+    assert (row["status"], row["attempts"]) == ("pending", 0)       # not counted as a failed try
+
+
+# -- the graphics card ----------------------------------------------------------------------------
+
+def test_gpu_errors_are_recognised():
+    assert runtime.is_gpu_error("onnxruntime ... DmlExecutionProvider ... 887A0005 device removed")
+    assert runtime.is_gpu_error("D3D12 error: out of video memory")
+    assert not runtime.is_gpu_error("ValueError: cannot identify image file")
+    assert not runtime.is_gpu_error(None)
+
+
+def test_a_broken_card_means_the_processor_until_the_next_try(monkeypatch):
+    t = [1000.0]
+    monkeypatch.setattr(runtime.time, "time", lambda: t[0])
+    assert not runtime.on_cpu_fallback() and not runtime.compute_status()["fallback"]
+    runtime.gpu_failed("887A0005: device removed")
+    st = runtime.compute_status()
+    assert st["fallback"] and "887A0005" in st["reason"] and st["retry_at"] == 1000 + runtime.GPU_RETRY_FIRST_S
+    assert runtime.gpu_down() and not runtime.gpu_retry_due()
+    t[0] += runtime.GPU_RETRY_FIRST_S
+    assert runtime.gpu_retry_due() and not runtime.gpu_down()
+    runtime.gpu_failed("again")                                          # failed again: waits twice as long
+    assert runtime.compute_status()["retry_at"] == t[0] + 2 * runtime.GPU_RETRY_FIRST_S
+    runtime._gpu_ok()
+    assert not runtime.on_cpu_fallback()
+
+
+def test_a_card_failing_during_a_step_redoes_the_batch_on_the_processor(tmp_path, resolver, conn, monkeypatch):
+    released = []
+    monkeypatch.setattr(indexer, "release_models", lambda: released.append(1))
+    calls = []
+
+    def run(conn, items):
+        calls.append(runtime.on_cpu_fallback())
+        if not runtime.on_cpu_fallback():
+            return {i.content_id: "RuntimeException: DmlExecutionProvider 887A0005" for i in items}
+        return {i.content_id: None for i in items}
+
+    s = Stage("look", 1, run, lane="gpu")
+    jobs.set_stages([s])
+    drive = tmp_path / "e"
+    for n in range(3):
+        write(drive / f"{n}.jpg", str(n))
+    resolver.plug("e", drive)
+    add_root(conn, resolver, str(drive))
+    scan_all(conn, resolver)
+    rs = jobs.run_stage(conn, s, gpu_trouble=indexer.Indexer._gpu_trouble)
+    assert calls == [False, True] and rs.done == 3 and rs.failed == 0
+    assert released == [1] and runtime.compute_status()["fallback"]
+    assert {r[0] for r in conn.execute("SELECT attempts FROM stage_state WHERE stage='look'")} == {1}
+
+
+def test_ordinary_errors_are_not_taken_for_a_broken_card():
+    assert not indexer.Indexer._gpu_trouble("ValueError: cannot identify image file")
+    assert not runtime.on_cpu_fallback()
+
+
+# -- failed items get another round ----------------------------------------------------------------
+
+def test_failed_items_are_tried_again_a_week_later(tmp_path, resolver, conn, monkeypatch):
+    monkeypatch.setattr(jobs, "RETRY_DELAY", 0)
+    s = Stage("bad", 1, lambda c, items: {i.content_id: "broken" for i in items})
+    jobs.set_stages([s])
+    drive = tmp_path / "e"
+    write(drive / "a.jpg", "a")
+    resolver.plug("e", drive)
+    add_root(conn, resolver, str(drive))
+    scan_all(conn, resolver)
+    for _ in range(jobs.MAX_ATTEMPTS):
+        jobs.run_stage(conn, s)
+    assert conn.execute("SELECT status FROM stage_state").fetchone()[0] == "failed"
+    assert jobs.retry_stale_failed(conn) == 0                           # not yet
+    conn.execute("UPDATE stage_state SET updated_at=updated_at-?", (jobs.FAILED_RETRY_AFTER + 1,))
+    assert jobs.retry_stale_failed(conn) == 1
+    row = conn.execute("SELECT status, attempts, error FROM stage_state").fetchone()
+    assert (row["status"], row["attempts"], row["error"]) == ("pending", 0, "broken")   # the last error stays visible
+
+
+# -- without ExifTool ---------------------------------------------------------------------------------
+
+def test_video_tags_from_ffmpeg():
+    text = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'VID.mp4':
+  Metadata:
+    creation_time   : 2024-02-03T10:00:00.000000Z
+    com.apple.quicktime.creationdate: 2024-02-03T11:00:00+0100
+    com.apple.quicktime.location.ISO6709: +48.1374+011.5755+519.000/
+    com.apple.quicktime.make: Apple
+  Duration: 00:00:02.50, start: 0.000000, bitrate: 1234 kb/s
+  Stream #0:0[0x1](und): Video: hevc (Main) (hvc1 / 0x31637668), yuv420p, 1920x1080, 30 fps
+    Side data:
+      displaymatrix: rotation of -90.00 degrees"""
+    tags = metadata.parse_ffmpeg_info(text)
+    v = metadata.extract(tags, ["DCIM/VID.mp4"], None, "video")
+    assert v["time_source"] == "quicktime" and v["taken_local"] == "2024-02-03T11:00:00" and v["tz_offset_min"] == 60
+    assert (v["gps_lat"], v["gps_lon"]) == (48.1374, 11.5755)
+    assert v["duration_s"] == 2.5 and (v["width"], v["height"]) == (1080, 1920) and v["make"] == "Apple"
+    assert json.loads(v["exif_json"])[metadata.BASIC] == "basic"
+
+
+def test_photo_tags_from_pillow(tmp_path):
+    img = Image.new("RGB", (40, 30))
+    exif = Image.Exif()
+    exif[271], exif[272], exif[274] = "Google", "Pixel 8", 6
+    ifd = exif.get_ifd(0x8769)
+    ifd[36867], ifd[36881] = "2023:07:14 18:22:05", "+02:00"
+    gps = exif.get_ifd(0x8825)
+    gps[1], gps[2], gps[3], gps[4] = "S", (33.0, 52.0, 4.0), "E", (151.0, 12.0, 36.0)
+    path = tmp_path / "p.jpg"
+    img.save(path, exif=exif)
+    v = metadata.extract(metadata.read_basic(str(path), "photo", None), ["DCIM/p.jpg"], None, "photo")
+    assert v["time_source"] == "exif" and v["taken_local"] == "2023-07-14T18:22:05" and v["tz_offset_min"] == 120
+    assert v["gps_lat"] == pytest.approx(-33.8678, abs=1e-4) and v["gps_lon"] == pytest.approx(151.21, abs=1e-4)
+    assert (v["make"], v["model"]) == ("Google", "Pixel 8") and (v["width"], v["height"]) == (30, 40)
+    assert metadata.read_basic(str(tmp_path / "gone.jpg"), "photo", None) == {metadata.BASIC: "basic"}
+
+
+@needs_tools
+def test_reading_without_exiftool_then_again_with_it(tmp_path, resolver, conn, monkeypatch):
+    drive = tmp_path / "phone"
+    photo, received, clip, _odd = _make_library(drive)
+    resolver.plug("vol-phone", drive)
+    add_root(conn, resolver, str(drive))
+    scan_all(conn, resolver)
+    real = metadata.tools.find_exiftool
+    monkeypatch.setattr(metadata.tools, "find_exiftool", lambda configured=None: None)
+    metadata.check(conn)                                                # never off
+    assert jobs.run_stage(conn, metadata.STAGE).done == 4
+
+    def media(name):
+        return conn.execute("SELECT m.* FROM media m JOIN files f USING (content_id) WHERE f.name=?", (name,)).fetchone()
+
+    p = media(photo.name)
+    assert p["time_source"] == "exif" and p["taken_local"] == "2023-07-14T18:22:05" and p["tz_offset_min"] == 120
+    assert (p["gps_lat"], p["gps_lon"]) == (48.8584, 2.2945) and p["make"] == "Google"
+    v = media(clip.name)
+    assert v["taken_utc"] == "2024-02-03T10:00:00Z" and v["duration_s"] == pytest.approx(2.0, abs=0.2)
+    assert media(received.name)["taken_local"] == "2024-05-01T15:16:17"
+    assert metadata.requeue_basic(conn) == 0                            # still no ExifTool
+    monkeypatch.setattr(metadata.tools, "find_exiftool", real)
+    assert metadata.requeue_basic(conn) == 4
+    assert jobs.run_stage(conn, metadata.STAGE).done == 4
+    assert metadata.BASIC not in (media(photo.name)["exif_json"] or "")
+    assert metadata.requeue_basic(conn) == 0
+
+
+# -- the update check -------------------------------------------------------------------------------
+
+class Page(Resp):
+    def __init__(self, url):
+        super().__init__(b"")
+        self.url = url
+
+    def geturl(self):
+        return self.url
+
+
+def test_update_check_without_the_api_uses_the_release_page():
+    asked = []
+
+    def opener(req, timeout):
+        asked.append((req.get_method(), req.full_url))
+        if req.full_url == updates.LATEST:
+            raise urllib.error.HTTPError(req.full_url, 403, "rate limited", {}, None)
+        return Page(updates.RELEASES_PAGE + "/tag/v99.1.0")
+
+    u = updates.check(opener=opener)
+    assert asked[1] == ("HEAD", updates.RELEASES_PAGE + "/latest")
+    assert u["newer"] and u["latest"] == "99.1.0" and u["via"] == "page"
+    s = u["setup"]
+    assert s["url"] == updates.DOWNLOADS + "v99.1.0/ImageSorter-99.1.0-setup.exe"
+    assert s["sums_url"].endswith("v99.1.0/ImageSorter-99.1.0-SHA256SUMS.txt") and s["sig_url"].endswith(".sig")
+
+
+def test_update_check_page_elsewhere_is_not_trusted():
+    def opener(req, timeout):
+        if req.full_url == updates.LATEST:
+            raise urllib.error.URLError("api blocked")
+        return Page("https://evil.example/releases/tag/v99.0.0")
+
+    with pytest.raises(updates.UpdateError, match="Could not reach GitHub"):
+        updates.check(opener=opener)
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="needs ffmpeg")
+def test_basic_reading_of_a_real_video(tmp_path):
+    from conftest import ffmpeg
+
+    clip = tmp_path / "c.mp4"
+    ffmpeg("-f", "lavfi", "-i", "testsrc=size=64x48:rate=10", "-t", "1", "-c:v", "mpeg4",
+           "-metadata", "creation_time=2022-01-02T03:04:05Z", str(clip))
+    tags = metadata.read_basic(str(clip), "video", "ffmpeg")
+    assert tags["QuickTime:CreateDate"] == "2022:01:02 03:04:05" and (tags["QuickTime:ImageWidth"], tags["QuickTime:ImageHeight"]) == (64, 48)

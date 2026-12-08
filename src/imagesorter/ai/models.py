@@ -3,6 +3,14 @@
 Files are pinned to one revision and checked with SHA-256, so every PC gets
 exactly the model that was tested. Downloads resume after an interruption.
 
+When Hugging Face does not have a file any more (or cannot be reached), the
+download tries the next source: a mirror the user set (Settings), then the
+copy in this project's "models" release on GitHub. Every source has to give
+the same bytes (SHA-256), so a mirror cannot change a model. Files downloaded
+by hand can be added from a folder (import_folder). A model that is on disk
+but will not load is noted (mark_broken); its stage then uses a smaller model
+that is already downloaded (usable), or is skipped with a clear note.
+
 Measured on COCO photos (int8 = 8-bit, fp16 = half precision):
 - vision fp16 gives the same results as full precision; vision int8 is
   noticeably worse, so it is not used.
@@ -16,6 +24,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import threading
 import time
@@ -24,9 +33,15 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from imagesorter.jobs import StepOff
+
 log = logging.getLogger(__name__)
 
 HF = "https://huggingface.co"
+# This project's own copy of every pinned model file (packaging: .github/workflows/models-mirror.yml),
+# named <first 16 of the SHA-256>-<file name>.
+MIRROR_RELEASE = "https://github.com/patschgoo/ImageSorter/releases/download/models/"
+USER_AGENT = "ImageSorter"     # generic: no version, nothing about the PC
 
 
 @dataclass(frozen=True)
@@ -67,8 +82,36 @@ class ModelSpec:
         """Below this score a result is not shown (about 1 in 5,000 that it really matches)."""
         return self.cos_for(2e-4)
 
-    def url(self, f: ModelFile) -> str:
-        return f"{HF}/{f.repo or self.repo}/resolve/{f.revision or self.revision}/{f.path}"
+    def url(self, f: ModelFile, base: str = HF) -> str:
+        return f"{base.rstrip('/')}/{f.repo or self.repo}/resolve/{f.revision or self.revision}/{f.path}"
+
+    def sources(self, f: ModelFile) -> list[str]:
+        """Where to get a file, in order: the user's mirror, Hugging Face, this project's copy."""
+        urls = [self.url(f, _mirror)] if _mirror else []
+        return urls + [self.url(f), MIRROR_RELEASE + mirror_name(f)]
+
+
+def mirror_name(f: ModelFile) -> str:
+    """The file's name in the project's models release (many models have a 'vision.onnx')."""
+    return f"{f.sha256[:16]}-{f.path.rsplit('/', 1)[-1]}"
+
+
+# -- a mirror the user set (Settings → Downloads); used for every model download ------------------
+_mirror: str | None = None
+_MIRROR_RE = re.compile(r"https?://[A-Za-z0-9.\-]+(:\d+)?(/[^\s\"'<>?#]*)?$")
+
+
+def check_mirror(url: str | None) -> str:
+    """The mirror address as stored, or ValueError. A Hugging Face mirror: same paths as huggingface.co."""
+    url = (url or "").strip().rstrip("/")
+    if url and not _MIRROR_RE.match(url):
+        raise ValueError("A mirror address starts with https:// (like https://hf-mirror.com).")
+    return url
+
+
+def set_mirror(url: str | None) -> None:
+    global _mirror
+    _mirror = check_mirror(url) or None
 
 
 _TOKENIZER = ModelFile(
@@ -133,6 +176,150 @@ def is_ready(data_dir: Path, spec: ModelSpec) -> bool:
 
 def remove(data_dir: Path, spec: ModelSpec) -> None:
     shutil.rmtree(model_dir(data_dir, spec), ignore_errors=True)
+    unmark_broken(spec.id)
+
+
+# -- models that are on disk but do not load -------------------------------------------------------
+# Kept in memory only: after a restart (or a new download) the model is tried again.
+_broken: dict[str, str] = {}
+_broken_lock = threading.Lock()
+
+
+def mark_broken(spec_id: str, reason: str) -> None:
+    with _broken_lock:
+        _broken[spec_id] = reason[:500]
+
+
+def unmark_broken(spec_id: str) -> None:
+    with _broken_lock:
+        _broken.pop(spec_id, None)
+
+
+def broken(spec_id: str) -> str | None:
+    """Why this model could not be loaded since the app started, or None."""
+    with _broken_lock:
+        return _broken.get(spec_id)
+
+
+def broken_note(spec: ModelSpec) -> str | None:
+    """For a step's check(): why its model is not used right now, or None."""
+    why = broken(spec.id)
+    if not why:
+        return None
+    return f"The {spec.title} model could not be loaded ({why}). Download it again in Settings, or update ImageSorter."
+
+
+def broken_all() -> dict[str, str]:
+    with _broken_lock:
+        return dict(_broken)
+
+
+def usable(data_dir: Path, chosen: ModelSpec, backups: tuple[ModelSpec, ...] | list[ModelSpec] = ()) -> ModelSpec:
+    """The chosen model, unless it would not load: then the first backup (a smaller model for the
+    same job) that is downloaded and loads. With none, the chosen one (its step says why it is off)."""
+    if not broken(chosen.id):
+        return chosen
+    for b in backups:
+        if b.id != chosen.id and not broken(b.id) and is_ready(data_dir, b):
+            log.warning("model %s does not load; using %s instead", chosen.id, b.id)
+            return b
+    return chosen
+
+
+def verify(data_dir: Path, spec: ModelSpec) -> list[str]:
+    """Files of a downloaded model that are missing or not what was downloaded (SHA-256). Damaged
+    ones lose the model's ready mark, so Settings offers the download again."""
+    return verify_folder(model_dir(data_dir, spec), spec)
+
+
+def verify_folder(d: Path, spec: ModelSpec) -> list[str]:
+    bad = [f.name for f in spec.files
+           if not (d / f.name).is_file() or (d / f.name).stat().st_size != f.size or _sha256(d / f.name) != f.sha256]
+    if bad:
+        (d / "ready.json").unlink(missing_ok=True)
+    return bad
+
+
+def spec_for_folder(folder: Path) -> ModelSpec | None:
+    """The model a file of this folder belongs to (models live in <models>/<id>/)."""
+    return all_specs().get(Path(folder).name)
+
+
+def all_specs() -> dict[str, ModelSpec]:
+    """Every model ImageSorter can download, by id."""
+    from imagesorter.ai import faces, sounds, speech, vlm
+
+    out: dict[str, ModelSpec] = {}
+    for group in (MODELS, {faces.FACES.id: faces.FACES}, {sounds.CLAP.id: sounds.CLAP}, speech.MODELS, vlm.MODELS):
+        out.update(group)
+    return out
+
+
+class ModelLoadError(StepOff):
+    """A downloaded model does not load (damaged, or does not fit this ImageSorter). Its step is
+    skipped, not failed: the files wait until the model works again."""
+
+
+# -- files downloaded by hand ------------------------------------------------------------------------
+IMPORT_MAX_FILES = 20000
+
+
+def import_folder(data_dir: Path, spec: ModelSpec, folder: Path) -> dict:
+    """Take the model's files from a folder the user downloaded them to (any names, sub-folders too).
+    Only files with exactly the pinned size and SHA-256 are taken. Returns what was found and, for
+    what is missing, where to download it."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise FileNotFoundError(f"{folder} is not a folder.")
+    want = {f.size: [] for f in spec.files}
+    for f in spec.files:
+        want[f.size].append(f)
+    candidates: dict[int, list[Path]] = {}
+    seen = 0
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for n in names:
+            seen += 1
+            if seen > IMPORT_MAX_FILES:
+                break
+            p = Path(root) / n
+            try:
+                size = p.stat().st_size
+            except OSError:
+                continue
+            if size in want:
+                candidates.setdefault(size, []).append(p)
+        if seen > IMPORT_MAX_FILES:
+            break
+    target = model_dir(data_dir, spec)
+    found, missing, copied = [], [], 0
+    for f in spec.files:
+        dest = target / f.name
+        if dest.is_file() and dest.stat().st_size == f.size:     # here already (checked when it came)
+            found.append(f.name)
+            continue
+        src = next((p for p in candidates.get(f.size, []) if _sha256(p) == f.sha256), None)
+        if src is None:
+            missing.append({"name": f.path.rsplit("/", 1)[-1], "size": f.size, "sha256": f.sha256,
+                            "urls": spec.sources(f)})
+            continue
+        target.mkdir(parents=True, exist_ok=True)
+        part = dest.with_suffix(dest.suffix + ".part")
+        shutil.copyfile(src, part)
+        if _sha256(part) != f.sha256:      # changed while copying
+            part.unlink(missing_ok=True)
+            missing.append({"name": f.path.rsplit("/", 1)[-1], "size": f.size, "sha256": f.sha256,
+                            "urls": spec.sources(f)})
+            continue
+        os.replace(part, dest)
+        found.append(f.name)
+        copied += 1
+    if not missing and (copied or not is_ready(data_dir, spec)):
+        (target / "ready.json").write_text(
+            json.dumps({"model": spec.id, "revision": spec.revision, "at": time.time(), "from": "folder"}),
+            encoding="utf-8")
+        unmark_broken(spec.id)
+    return {"model": spec.id, "ready": not missing, "found": found, "added": copied, "missing": missing}
 
 
 class Cancelled(Exception):
@@ -246,16 +433,34 @@ class Downloader:
         (target / "ready.json").write_text(
             json.dumps({"model": spec.id, "revision": spec.revision, "at": time.time()}), encoding="utf-8"
         )
+        unmark_broken(spec.id)
 
     def _fetch(self, spec: ModelSpec, f: ModelFile, target: Path, done_before: int) -> None:
         dest = target / f.name
         if dest.is_file() and dest.stat().st_size == f.size and _sha256(dest) == f.sha256:
             return
         part = dest.with_suffix(dest.suffix + ".part")
+        first_error: Exception | None = None
+        for url in spec.sources(f):
+            try:
+                self._fetch_from(url, f, part, done_before)
+            except Cancelled:
+                raise
+            except (urllib.error.URLError, OSError, TimeoutError) as e:
+                if self._cancel.is_set():
+                    raise Cancelled from e
+                first_error = first_error or e
+                log.warning("could not get %s from %s (%s); trying the next source", f.name, url, e)
+                continue
+            os.replace(part, dest)
+            return
+        raise first_error or OSError(f"{f.name} could not be downloaded.")
+
+    def _fetch_from(self, url: str, f: ModelFile, part: Path, done_before: int) -> None:
         for attempt in range(4):
             have, h = self._resume_point(part, f.size)
             try:
-                have, h = self._stream(spec, f, part, h, have, done_before)
+                have, h = self._stream(url, f, part, h, have, done_before)
                 break
             except (urllib.error.URLError, OSError, TimeoutError) as e:
                 if self._cancel.is_set() or attempt == 3 or isinstance(e, urllib.error.HTTPError) and e.code < 500:
@@ -263,9 +468,8 @@ class Downloader:
                 log.warning("download of %s interrupted (%s), resuming", f.name, e)
                 time.sleep(2 * (attempt + 1))
         if have != f.size or h.hexdigest() != f.sha256:
-            part.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)   # wrong bytes (a bad mirror, a damaged copy): the next source starts over
             raise OSError(f"{f.name} was damaged during the download. Please try again.")
-        os.replace(part, dest)
 
     def _resume_point(self, part: Path, size: int):
         """Bytes already on disk and their running hash."""
@@ -281,13 +485,13 @@ class Downloader:
                         have += len(block)
         return have, h
 
-    def _stream(self, spec, f, part: Path, h, have: int, done_before: int):
+    def _stream(self, url: str, f, part: Path, h, have: int, done_before: int):
         if have == f.size:
             return have, h
-        headers = {"User-Agent": "ImageSorter"}
+        headers = {"User-Agent": USER_AGENT}
         if have:
             headers["Range"] = f"bytes={have}-"
-        req = urllib.request.Request(spec.url(f), headers=headers)
+        req = urllib.request.Request(url, headers=headers)
         with self._opener(req, timeout=60) as r:
             status = getattr(r, "status", 200)
             if have and status != 206:  # server ignored the range: start over
@@ -348,5 +552,6 @@ def _friendly(e: Exception) -> str:
     if isinstance(e, urllib.error.HTTPError):
         return f"The download server answered {e.code}. Please try again later."
     if isinstance(e, urllib.error.URLError):
-        return f"Could not reach huggingface.co ({e.reason}). Check the internet connection."
+        return (f"Could not reach huggingface.co or the backup copies ({e.reason}). Check the internet connection, "
+                "or add the files from a folder (Settings → Downloads).")
     return str(e) or type(e).__name__

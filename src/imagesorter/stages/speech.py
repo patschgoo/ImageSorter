@@ -36,9 +36,10 @@ def enabled(conn: sqlite3.Connection) -> bool:
 def speech_model(conn: sqlite3.Connection) -> ai_models.ModelSpec:
     """The chosen speech model; by default the large one, on the graphics card if there is one."""
     chosen = ai_speech.MODELS.get(get_setting(conn, "speech_model") or "")
-    if chosen is not None:
-        return chosen
-    return ai_speech.TURBO_GPU if setting_bool(conn, "search_gpu", True) and gpu_available() else ai_speech.TURBO
+    if chosen is None:
+        chosen = ai_speech.TURBO_GPU if setting_bool(conn, "search_gpu", True) and gpu_available() else ai_speech.TURBO
+    # One that does not load: another speech model that is downloaded, the smaller ones last.
+    return ai_models.usable(data_dir_of(conn), chosen, (ai_speech.TURBO, ai_speech.TURBO_GPU, ai_speech.SMALL))
 
 
 def check(conn: sqlite3.Connection) -> None:
@@ -46,6 +47,9 @@ def check(conn: sqlite3.Connection) -> None:
         raise AudioOff("Searching what is said and heard is off (Settings).")
     if not ai_models.is_ready(data_dir_of(conn), speech_model(conn)):
         raise AudioOff("Searching what is said needs its model; it is not downloaded yet (Settings).")
+    why = ai_models.broken_note(speech_model(conn))
+    if why:
+        raise AudioOff(why)
 
 
 _cache: dict[tuple, tuple[ai_speech.Whisper, ai_speech.Vad]] = {}

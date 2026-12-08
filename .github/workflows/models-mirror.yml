@@ -1,0 +1,42 @@
+name: models mirror
+
+# Copies every model file ImageSorter can download (pinned revision, SHA-256) from Hugging Face
+# into this repository's "models" release, the app's backup source when a file disappears from
+# Hugging Face. Run it by hand (Actions → models mirror → Run workflow) after a model is added or
+# changed. Files that are in the release already are skipped. The release is a pre-release and never
+# "latest", so the app's update check does not see it.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        with:
+          python-version: "3.12"
+      - name: Copy the model files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view models > /dev/null 2>&1; then
+            gh release create models --prerelease --latest=false --title "Model files (backup copy)" \
+              --notes "Backup copies of the AI models ImageSorter downloads from Hugging Face, checked with SHA-256. The app uses them only when Hugging Face does not have a file."
+          fi
+          have=$(gh release view models --json assets --jq '.assets[].name')
+          uv run python packaging/mirror_models.py > files.tsv
+          mkdir -p dl
+          while IFS=$'\t' read -r name url sha size; do
+            if grep -qxF "$name" <<< "$have"; then echo "have $name"; continue; fi
+            curl -fL --retry 4 -A ImageSorter -o "dl/$name" "$url"
+            echo "$sha  dl/$name" | sha256sum -c -
+            gh release upload models "dl/$name"
+            rm -f "dl/$name"
+          done < files.tsv

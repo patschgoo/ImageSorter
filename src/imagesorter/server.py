@@ -118,7 +118,13 @@ class AppServer:
         self.data_dir = Path(data_dir)
         self.server = server            # on a NAS: any address, a password, folders under server.folders
         self.db_path = self.data_dir / "index.sqlite"
-        connect(self.db_path).close()  # create / upgrade once
+        conn = connect(self.db_path)   # create / upgrade once
+        try:
+            ai_models.set_mirror(get_setting(conn, "model_mirror"))   # Settings → Downloads
+        except ValueError:
+            ai_models.set_mirror(None)
+        finally:
+            conn.close()
         self.resolver_factory = resolver_factory
         self.token = secrets.token_urlsafe(18)
         self.indexer = Indexer(self.db_path, resolver_factory)
@@ -1347,6 +1353,7 @@ def api_settings(h: _Handler) -> None:
         values = {k: setting_bool(conn, k, default) for k, default in BOOL_SETTINGS.items()}
         values["exiftool"] = get_setting(conn, "exiftool") or ""
         values["map_tiles"] = get_setting(conn, "map_tiles") or ""
+        values["model_mirror"] = get_setting(conn, "model_mirror") or ""
         for k, allowed in CHOICE_SETTINGS.items():
             values[k] = _choice(conn, k)
     values["start_with_windows"] = autostart.is_on()
@@ -1386,6 +1393,11 @@ def api_set_setting(h: _Handler) -> None:
             stored = str(value or "").strip().strip('"')
             if stored and not os.path.isfile(stored):
                 raise ApiError(400, "That file does not exist.")
+        elif key == "model_mirror":
+            try:
+                stored = ai_models.check_mirror(str(value or ""))
+            except ValueError as e:
+                raise ApiError(400, str(e)) from e
         elif key == "map_tiles":
             stored = str(value or "").strip()
             if stored and not (re.match(r"https?://[^\s\"'<>]+$", stored) and all(part in stored for part in ("{z}", "{x}", "{y}"))):
@@ -1396,9 +1408,47 @@ def api_set_setting(h: _Handler) -> None:
             set_setting(conn, key, stored)
     if key == "show_originals":
         h.app._originals = None
+    if key == "model_mirror":
+        ai_models.set_mirror(stored)
     if key == "search_gpu":
+        ai_runtime.reset_gpu_health()
         ai_runtime.release_all()  # the next picture batch loads the model on the chosen device
     h._json({"ok": True})
+
+
+def api_models_status(h: _Handler) -> None:
+    """Settings → Downloads: every model, whether it is here and works, and where it comes from."""
+    app = h.app
+    out = []
+    for spec in ai_models.all_specs().values():
+        out.append({"id": spec.id, "title": spec.title, "bytes": spec.download_bytes,
+                    "ready": ai_models.is_ready(app.data_dir, spec), "broken": ai_models.broken(spec.id)})
+    h._json({"models": out, "mirror": ai_models._mirror or "", "backup": ai_models.MIRROR_RELEASE,
+             "compute": ai_runtime.compute_status()})
+
+
+def api_models_import(h: _Handler) -> None:
+    """Add model files the user downloaded by hand: every model whose files are in the folder.
+    Only files with exactly the expected size and SHA-256 are taken."""
+    body = h.body()
+    folder = str(body.get("folder") or "").strip().strip('"')
+    if not folder or not os.path.isdir(folder):
+        raise ApiError(400, "That folder does not exist.")
+    want = body.get("model")
+    specs = ai_models.all_specs()
+    if want and want not in specs:
+        raise ApiError(400, "Unknown model.")
+    results = []
+    for spec in ([specs[want]] if want else specs.values()):
+        try:
+            r = ai_models.import_folder(h.app.data_dir, spec, Path(folder))
+        except OSError as e:
+            raise ApiError(400, str(e)) from e
+        if want or r["added"]:
+            results.append({**r, "title": spec.title})
+    if any(r["ready"] for r in results):
+        h.app.indexer.start()       # the steps that waited for these models
+    h._json({"results": results})
 
 
 def api_update_check(h: _Handler) -> None:
@@ -1782,7 +1832,9 @@ def online_map(conn) -> dict | None:
     if not setting_bool(conn, "online_map", BOOL_SETTINGS["online_map"]):
         return None
     own = get_setting(conn, "map_tiles") or ""
-    return {"url": own or MAP_TILES, "credit": "" if own else MAP_CREDIT, "maxZoom": 19 if own else 17}
+    usual = {"url": MAP_TILES, "credit": MAP_CREDIT, "maxZoom": 17}
+    # One's own service first; if it never answers, the globe takes the usual one (backup).
+    return {"url": own, "credit": "", "maxZoom": 19, "backup": usual} if own else usual
 
 
 def api_places(h: _Handler) -> None:
@@ -3407,6 +3459,8 @@ ROUTES = [
     ("GET", rf"/api/media/{HEX}", api_media_detail),
     ("POST", rf"/api/media/{HEX}/(open|reveal|map)", api_media_action),
     ("GET", r"/api/settings", api_settings),
+    ("GET", r"/api/models/status", api_models_status),
+    ("POST", r"/api/models/import", api_models_import),
     ("POST", r"/api/settings", api_set_setting),
     ("POST", r"/api/setup/exiftool", api_install_exiftool),
     ("GET", r"/api/update", api_update_check),

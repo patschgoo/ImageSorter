@@ -1144,7 +1144,9 @@ function renderSearchSettings(st, toggle) {
       actions));
   }
   if (dl.error && !dl.running) card.append(h("p", { class: "warn" }, dl.error));
+  const fallback = st.indexer.compute?.fallback;
   const gpuText = !ss.hardware_checked ? "Checking…"
+    : ss.gpu && fallback ? "The graphics card stopped working, so the processor is used for now (slower). It is tried again by itself; switching this off and on tries it at once."
     : ss.gpu ? `Uses ${ss.gpu_name || "the graphics card"} through DirectX, which is much faster than the processor.`
     : "No compatible graphics card found, so the processor is used.";
   card.append(toggle("search_gpu", "Use the graphics card", gpuText));
@@ -1175,6 +1177,7 @@ function renderIndexCard(st) {
       h("div", { class: `bar ${scanning ? "indeterminate" : ""}`, role: "progressbar", "aria-label": ix.label, ...(scanning ? {} : { "aria-valuenow": Math.round(pct), "aria-valuemin": 0, "aria-valuemax": 100 }) },
         h("span", { style: scanning ? "" : `width:${pct}%` })),
       h("p", {}, ix.phase === "scan" ? `${fmtNum(ix.found)} files found` : `${fmtNum(ix.done)} of ${fmtNum(ix.total)}`),
+      ix.compute?.fallback ? h("p", { class: "warn", title: ix.compute.reason || "" }, "Running on the processor, slower: the graphics card stopped working. It is tried again by itself.") : null,
       h("button", { type: "button", class: "btn small", onclick: async () => { try { await api("POST", "/index/stop"); toast("Pausing… finished work is kept."); } catch (e) { toast(e.message, 6000); } } }, "Pause"));
   } else {
     const sum = ix.summary || {};
@@ -1195,7 +1198,7 @@ function renderBanner(st) {
   } else if (!setup.exiftool && st.library.roots) {
     box.append(h("div", { class: "banner" },
       h("span", { class: "grow" }, h("strong", {}, "Dates and places need ExifTool. "),
-        setup.message || "Until it is installed, dates come from file names only."),
+        setup.message || "Until it is installed, dates and GPS are read the basic way; files are read again once ExifTool is there."),
       setup.winget ? h("button", { type: "button", class: "btn primary small", onclick: installExiftool }, "Install automatically") : null,
       h("button", { type: "button", class: "btn small", onclick: chooseExiftool }, "Choose exiftool.exe…")));
   }

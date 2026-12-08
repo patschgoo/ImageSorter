@@ -50,6 +50,9 @@ def check(conn: sqlite3.Connection) -> None:
         raise FacesOff("Finding people is off (Settings).")
     if not ai_models.is_ready(data_dir_of(conn), ai_faces.FACES):
         raise FacesOff("Finding people needs its models; they are not downloaded yet (People).")
+    why = ai_models.broken_note(ai_faces.FACES)
+    if why:
+        raise FacesOff(why)
 
 
 def face_path(data_dir: Path, face_id: int) -> Path:

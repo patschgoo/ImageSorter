@@ -89,7 +89,9 @@ class Indexer:
     # -- public API ----------------------------------------------------------
     def snapshot(self) -> dict:
         with self._lock:
-            return dict(self._state, problems=list(self._state["problems"]))
+            out = dict(self._state, problems=list(self._state["problems"]))
+        out["compute"] = _compute_status()
+        return out
 
     def start(self, root_ids: list[int] | None = None) -> bool:
         """Start a run. If one is running, another run follows it (new folder added).
@@ -163,6 +165,33 @@ class Indexer:
                     break
                 self._again.clear()
 
+    def _before_gpu_batch(self, stage: jobs.Stage, for_games: bool) -> None:
+        """Before each graphics-card batch: wait for a game, and try the card again when it failed
+        a while ago (the models load anew and take the card if it works)."""
+        if for_games:
+            self._hold_for_games(stage)
+        try:
+            from imagesorter.ai import runtime
+
+            if runtime.gpu_retry_due():
+                log.info("trying the graphics card again for %s", stage.name)
+                release_models()
+        except ImportError:
+            pass
+
+    @staticmethod
+    def _gpu_trouble(message: str) -> bool:
+        """A graphics-card step failed: if the card broke, switch to the processor (True)."""
+        try:
+            from imagesorter.ai import runtime
+        except ImportError:
+            return False
+        if runtime.gpu_down() or not runtime.is_gpu_error(message):
+            return False
+        runtime.gpu_failed(message)
+        release_models()
+        return True
+
     def _hold_for_games(self, stage: jobs.Stage) -> None:
         """Settings → Pause for games: before a graphics-card batch, wait while a game runs."""
         why = power.game_running()
@@ -210,6 +239,8 @@ class Indexer:
             summary.update(found=stats.seen, added=stats.added, missing=stats.missing, offline=stats.roots_offline)
 
             jobs.sync_versions(conn)
+            jobs.retry_stale_failed(conn)
+            _reread_basic_metadata(conn)
             for_games = setting_bool(conn, "pause_for_games", True)
             skipped = []
             for stage in jobs.stages().values():
@@ -231,8 +262,15 @@ class Indexer:
                         if self._stop.is_set():
                             raise Stopped
 
-                    rs = jobs.run_stage(conn, stage, progress=progress, should_stop=self._stop.is_set,
-                                        resolver=resolver, hold=self._hold_for_games if for_games else None)
+                    try:
+                        rs = jobs.run_stage(conn, stage, progress=progress, should_stop=self._stop.is_set,
+                                            resolver=resolver,
+                                            hold=lambda st: self._before_gpu_batch(st, for_games),
+                                            gpu_trouble=self._gpu_trouble)
+                    except jobs.StepOff as e:     # its model does not load: the files wait, the rest goes on
+                        skipped.append({"step": stage.name, "reason": str(e).splitlines()[0], "off": False})
+                        problems.append(str(e).splitlines()[0])
+                        continue
                     summary[stage.name] = {"done": rs.done, "failed": rs.failed}
                     if rs.waiting:
                         summary[stage.name]["waiting"] = rs.waiting
@@ -335,6 +373,39 @@ class Indexer:
 
 def _offline(conn) -> set[int]:
     return {r[0] for r in conn.execute("SELECT volume_id FROM volumes WHERE is_online=0")}
+
+
+def _compute_status() -> dict:
+    try:
+        from imagesorter.ai import runtime
+
+        return runtime.compute_status()
+    except ImportError:
+        return {"fallback": False}
+
+
+def _reread_basic_metadata(conn) -> int:
+    """Files read without ExifTool (basic reading) are read again once ExifTool is there."""
+    try:
+        from imagesorter.stages import metadata
+
+        return metadata.requeue_basic(conn)
+    except Exception:  # noqa: BLE001 - only a better reading later; never stop indexing for it
+        log.debug("could not queue the files read without ExifTool", exc_info=True)
+        return 0
+
+
+def release_models() -> None:
+    """Unload every model, so the next batch loads them anew (on the graphics card if it works)."""
+    _free_indexing_models()
+    try:
+        from imagesorter.ai import runtime
+        from imagesorter.stages import sounds
+
+        sounds.release()
+        runtime.release_all()
+    except Exception:  # noqa: BLE001 - freeing memory must never stop indexing
+        log.debug("could not release the models", exc_info=True)
 
 
 def _free_indexing_models() -> None:

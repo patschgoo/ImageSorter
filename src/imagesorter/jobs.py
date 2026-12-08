@@ -140,6 +140,21 @@ def retry_failed(conn: sqlite3.Connection, stage: str | None = None) -> int:
         ).rowcount
 
 
+FAILED_RETRY_AFTER = 7 * 24 * 3600   # items that failed every try get one more round a week later
+
+
+def retry_stale_failed(conn: sqlite3.Connection, older_than_s: float = FAILED_RETRY_AFTER) -> int:
+    """Give failed items another round once in a while: what failed because a tool, a model or
+    the graphics card was broken then often works now. A file that is really damaged just fails
+    again (MAX_ATTEMPTS more tries) and waits another week."""
+    with transaction(conn):
+        return conn.execute(
+            "UPDATE stage_state SET status='pending', attempts=0, lease_until=NULL, updated_at=?"
+            " WHERE status='failed' AND updated_at < ?",
+            (now(), now() - older_than_s),
+        ).rowcount
+
+
 def claim(conn: sqlite3.Connection, stage: Stage, limit: int, lease_s: float = LEASE_SECONDS) -> list[WorkItem]:
     """Take up to `limit` items whose prerequisites are done and whose file is reachable."""
     t = now()
@@ -250,6 +265,7 @@ def run_stage(
     should_stop: Callable[[], bool] | None = None,
     resolver: VolumeResolver | None = None,
     hold: Callable[[Stage], None] | None = None,
+    gpu_trouble: Callable[[str], bool] | None = None,
 ) -> RunStats:
     """Run one stage until nothing reachable is left (or `limit` items are processed).
 
@@ -258,17 +274,21 @@ def run_stage(
     is no longer connected, the drive is marked offline and the item is handed back
     untouched (no attempt counted), so it runs when the drive is back.
     hold is called before each batch of a graphics-card step: it may wait (a game is running).
+    gpu_trouble is asked about an error of a graphics-card step: when it says the card broke (and
+    has switched to the processor), the batch is handed back untouched and done again on the CPU.
+    A StepOff raised while running (its model does not load) hands the batch back and ends the step.
     """
     stats = RunStats()
     _local.should_stop = should_stop
     try:
-        _run_batches(conn, stage, stats, limit, progress, resolver, hold)
+        _run_batches(conn, stage, stats, limit, progress, resolver, hold, gpu_trouble)
     finally:
         _local.should_stop = None
     return stats
 
 
-def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progress, resolver=None, hold=None) -> None:
+def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progress, resolver=None, hold=None,
+                 gpu_trouble=None) -> None:
     while limit is None or stats.done + stats.failed < limit:
         if hold is not None and stage.lane == "gpu":
             hold(stage)
@@ -279,6 +299,9 @@ def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progres
         try:
             results = stage.run(conn, batch)
         except BaseException as e:
+            if isinstance(e, StepOff):   # e.g. its model does not load: not the files' fault
+                release(conn, stage, [item.content_id for item in batch])
+                raise
             if isinstance(e, Exception):
                 results = {item.content_id: f"{type(e).__name__}: {e}" for item in batch}
             else:  # Ctrl+C or shutdown: give the batch back
@@ -287,6 +310,12 @@ def _run_batches(conn, stage: Stage, stats: RunStats, limit: int | None, progres
         missing = [i.content_id for i in batch if i.content_id not in results]
         for cid in missing:
             results[cid] = "stage returned no result"
+        if gpu_trouble is not None and stage.lane == "gpu":
+            errors = [e for e in results.values() if e]
+            if errors and any(gpu_trouble(e) for e in errors[:1] + errors[-1:]):
+                # The card broke: the failed ones again, on the processor, without counting a try.
+                release(conn, stage, [cid for cid, e in results.items() if e])
+                results = {cid: None for cid, e in results.items() if e is None}
         if resolver is not None:
             failed_on = {i.volume_id for i in batch if results.get(i.content_id) is not None and i.volume_id is not None}
             gone = _gone_drives(conn, resolver, failed_on) if failed_on else set()

@@ -139,7 +139,9 @@ def model(conn: sqlite3.Connection) -> ai_vlm.VlmSpec:
     """The model chosen in Settings, else the one for this PC: Qwen3-VL with a graphics card,
     Qwen3.5 on the processor."""
     chosen = ai_vlm.MODELS.get(get_setting(conn, "understand_model") or "")
-    return chosen or ai_vlm.default(gpu_available() and setting_bool(conn, "search_gpu", True))
+    chosen = chosen or ai_vlm.default(gpu_available() and setting_bool(conn, "search_gpu", True))
+    # One that does not load: the other model, when it is downloaded.
+    return ai_models.usable(data_dir_of(conn), chosen, tuple(ai_vlm.MODELS.values()))
 
 
 def check(conn: sqlite3.Connection) -> None:
@@ -147,6 +149,9 @@ def check(conn: sqlite3.Connection) -> None:
         raise UnderstandOff("Describing videos and photos is off (Settings).")
     if not ai_models.is_ready(data_dir_of(conn), model(conn)):
         raise UnderstandOff("Describing videos and photos needs its model; it is not downloaded yet (Settings).")
+    why = ai_models.broken_note(model(conn))
+    if why:
+        raise UnderstandOff(why)
 
 
 # -- the model, one at a time, and room for it on the graphics card -------------------------

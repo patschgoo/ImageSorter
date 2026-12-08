@@ -31,6 +31,9 @@ def check(conn: sqlite3.Connection) -> None:
         raise AudioOff("Searching what is said and heard is off (Settings).")
     if not ai_models.is_ready(data_dir_of(conn), ai_sounds.CLAP):
         raise AudioOff("Searching sounds needs its model; it is not downloaded yet (Settings).")
+    why = ai_models.broken_note(ai_sounds.CLAP)
+    if why:
+        raise AudioOff(why)
 
 
 _model: dict[tuple, ai_sounds.Clap] = {}

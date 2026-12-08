@@ -4,6 +4,28 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Fallbacks for everything outside ImageSorter** (list in `docs/FALLBACKS.md`):
+  - **Graphics card failing** (driver update, reset, out of memory): the models switch to the
+    processor by themselves, at half the cores, and the progress card says "Running on the
+    processor, slower". The batch that hit the error is redone, not counted as failed. The card is
+    tried again after 15 minutes (longer after each new failure) and used again as soon as it works.
+  - **Model downloads** try a mirror you set (Settings → Downloads and space → Mirror), then
+    Hugging Face, then ImageSorter's own copy in the GitHub release `models` (made by the new
+    "models mirror" workflow). Every file is still checked with SHA-256. **Add from a folder…** takes
+    model files you downloaded yourself, under any names; only exact matches are taken.
+  - **A model that does not load** is noted instead of failing every file three times: damaged files
+    are offered for download again, and the step uses a smaller model that is already downloaded,
+    or is skipped with a note while the files wait.
+  - **Without ExifTool**, dates, zones, GPS, cameras and sizes are read the basic way (Pillow for
+    photos, FFmpeg for videos) instead of only from file names, and read again with ExifTool once it
+    is there.
+  - **Failed files** get another round a week later.
+  - **Update check:** when GitHub's API is busy or blocked, the newest version comes from the release
+    page; a setup is still installed only with a valid release signature.
+  - **Globe:** a map service of your own that never answers gives way to OpenTopoMap.
+
 ## 0.15.0
 
 - **XMP sidecars:** Settings → XMP sidecars (off at first) writes stars, albums, people and places
