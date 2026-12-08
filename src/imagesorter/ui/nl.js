@@ -1854,5 +1854,9 @@ window.UI_NL = {
 "The drive of that run is not connected.": "De schijf van die ronde is niet aangesloten.",
 "This preview is too old. Look at the preview again.": "Dit voorbeeld is te oud. Bekijk het voorbeeld opnieuw.",
 "ImageSorter is looking for new files right now. Try again when that is done.": "ImageSorter zoekt nu naar nieuwe bestanden. Probeer het opnieuw als dat klaar is.",
-"That folder is not there.": "Die map bestaat niet."
+"That folder is not there.": "Die map bestaat niet.",
+"Sorted folders": "Gesorteerde mappen",
+"Every time ImageSorter sorted your folders on the PC (Clean up → Sort folders), with every file it moved.": "Elke keer dat ImageSorter je mappen op de pc sorteerde (Opruimen → Mappen sorteren), met elk verplaatst bestand.",
+"Sort folders is in Clean up in ImageSorter on your PC.": "Mappen sorteren staat onder Opruimen in ImageSorter op je pc.",
+"Undo and do again are on your PC (or allow changes from the phone in Settings → Phone there).": "Ongedaan maken en opnieuw doen staan op je pc (of sta daar wijzigingen vanaf de telefoon toe in Instellingen → Telefoon)."
 };

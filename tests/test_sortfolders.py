@@ -23,8 +23,8 @@ def _date(conn, name, when, source="exif"):
 class _Lib:
     """The index connection, with the library folder and its root id."""
 
-    def __init__(self, conn, lib, root_id):
-        self.conn, self.lib, self.root_id = conn, lib, root_id
+    def __init__(self, conn, lib, root_id, resolver=None):
+        self.conn, self.lib, self.root_id, self.resolver = conn, lib, root_id, resolver
 
     def __getattr__(self, name):
         return getattr(self.conn, name)
@@ -53,7 +53,7 @@ def lib(tmp_path, resolver, conn):
     _date(conn, "ok.jpg", "2024-09-01T08:00:00")
     _date(conn, "up.jpg", "2024-09-02T08:00:00")
     _date(conn, "old.jpg", "2024-09-02T08:00:00")
-    return _Lib(conn, lib, root_id)
+    return _Lib(conn, lib, root_id, resolver)
 
 
 def _files(lib):
@@ -199,3 +199,27 @@ def test_api(server):
     assert (server.lib / "DCIM" / "Camera" / "IMG_20240501_123045.jpg").is_file()
     status, body, _ = call(server, "GET", f"/api/sort/runs/{run_id}/csv")
     assert status == 200 and b"IMG_20240501_123045" in body
+
+
+def test_keep_sorted_takes_only_new_dated_files(lib, tmp_path):
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    sf.set_keep(lib.conn, lib.root_id, sf.Options.from_body({"layout": "month"}).to_json())
+    assert sf.keep_sorted(lib.conn, s) is None                 # nothing new since it was turned on
+    make_photo(lib.lib / "inbox" / "new.jpg", color=(11, 12, 13))
+    scan_all(lib.conn, lib.resolver)
+    _date(lib.conn, "new.jpg", "2024-10-01T12:00:00")
+    assert sf.keep_sorted(lib.conn, s) is None                 # its date is not read yet: it waits
+    cid = lib.execute("SELECT content_id FROM files WHERE name='new.jpg'").fetchone()[0]
+    lib.execute("UPDATE stage_state SET status='done' WHERE content_id=? AND stage='metadata'",
+                (cid,))
+    run_id = sf.keep_sorted(lib.conn, s)
+    s._thread.join()
+    assert run_id and (lib.lib / "2024" / "2024-10" / "new.jpg").is_file()
+    assert (lib.lib / "Handy 2023" / "IMG_1.jpg").is_file()     # older files are never touched by it
+    assert sf.runs(lib.conn)[0]["auto"] is True
+
+
+def test_phone_sees_the_history(server):
+    import imagesorter.server as server_mod
+    paths = [p for m, p, _ in server_mod.PHONE_ROUTES if "sort" in p]
+    assert paths == [r"/api/sort", r"/api/sort/runs/(\d+)", r"/api/sort/runs/(\d+)/undo", r"/api/sort/runs/(\d+)/redo"]

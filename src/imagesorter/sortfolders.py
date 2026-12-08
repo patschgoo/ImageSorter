@@ -293,8 +293,10 @@ def plan(conn: sqlite3.Connection, root_id: int, o: Options, *, since: float | N
     if prefix:
         where += " AND (f.rel_key=? OR substr(f.rel_key, 1, ?)=?)"
         args += [prefix, len(prefix) + 1, prefix + "/"]
-    if since is not None:
-        where += " AND f.first_seen_at > ?"
+    if since is not None:              # keep sorted: only what is new and has its date read already
+        where += (" AND f.first_seen_at > ? AND EXISTS (SELECT 1 FROM stage_state s WHERE s.content_id=f.content_id"
+                  " AND s.stage='metadata' AND s.status IN ('done','failed'))"
+                  " AND NOT EXISTS (SELECT 1 FROM sort_moves sm WHERE sm.content_id=f.content_id)")
         args.append(since)
     rows = conn.execute(
         "SELECT f.file_id, f.rel_path, f.name, f.size, f.mtime_ns, f.content_id, m.taken_local, m.taken_sort,"
@@ -1116,8 +1118,13 @@ def keep_sorted(conn: sqlite3.Connection, sorter: Sorter) -> int | None:
     except SortError as e:
         log.info("keep sorted: %s", e)
         return None
+    # Next time: from the oldest new file whose date is not read yet, else from the newest file.
+    waiting = conn.execute(
+        "SELECT MIN(f.first_seen_at) FROM files f WHERE f.first_seen_at > ? AND f.status='present' AND NOT EXISTS"
+        " (SELECT 1 FROM stage_state s WHERE s.content_id=f.content_id AND s.stage='metadata' AND s.status IN ('done','failed'))",
+        (float(keep.get("since") or 0),)).fetchone()[0]
     newest = conn.execute("SELECT MAX(first_seen_at) FROM files").fetchone()[0] or time.time()
-    keep["since"] = max(float(keep.get("since") or 0), newest)
+    keep["since"] = max(float(keep.get("since") or 0), (waiting - 1e-6) if waiting else newest)
     set_setting(conn, KEEP_SETTING, json.dumps(keep))
     if not p["moves"]:
         return None

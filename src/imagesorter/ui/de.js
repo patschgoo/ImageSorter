@@ -1854,5 +1854,9 @@ window.UI_DE = {
 "The drive of that run is not connected.": "Das Laufwerk dieses Laufs ist nicht angeschlossen.",
 "This preview is too old. Look at the preview again.": "Diese Vorschau ist zu alt. Sieh dir die Vorschau noch einmal an.",
 "ImageSorter is looking for new files right now. Try again when that is done.": "ImageSorter sucht gerade nach neuen Dateien. Versuch es noch einmal, wenn das fertig ist.",
-"That folder is not there.": "Diesen Ordner gibt es nicht."
+"That folder is not there.": "Diesen Ordner gibt es nicht.",
+"Sorted folders": "Sortierte Ordner",
+"Every time ImageSorter sorted your folders on the PC (Clean up → Sort folders), with every file it moved.": "Jedes Mal, wenn ImageSorter deine Ordner am PC sortiert hat (Aufräumen → Ordner sortieren), mit jeder verschobenen Datei.",
+"Sort folders is in Clean up in ImageSorter on your PC.": "Ordner sortieren findest du unter Aufräumen in ImageSorter auf deinem PC.",
+"Undo and do again are on your PC (or allow changes from the phone in Settings → Phone there).": "Rückgängig und Wiederholen gibt es am PC (oder erlaube dort Änderungen vom Handy unter Einstellungen → Handy)."
 };

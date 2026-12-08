@@ -4,7 +4,7 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.14.0
 
 - **Sort folders:** Clean up has a new **Sort folders** tab that tidies the real folders on your
   drive, so they make sense without ImageSorter too (Explorer, a NAS, a USB drive). Three ways:
@@ -23,7 +23,10 @@ how to install.
   files and read-only shares are left alone. After a crash or an unplugged drive the next start
   checks the drive and finishes the bookkeeping. **History** keeps every run with every file:
   undo any run (only files still exactly where it left them go back), do it again, find where a
-  file went, export a run as CSV. In all six languages.
+  file went, export a run as CSV. The phone page shows the same history under **Albums → Folders**,
+  with undo and do again when the PC allows changes from the phone. Keep it sorted works on a NAS
+  too, and only takes new photos whose date has been read (never files sorted before). In all six
+  languages.
 - **Events:** Albums has a new **Events | My albums** switch, on the PC and the phone page. Events
   are your library sorted by itself into trips (from Travel), days out, celebrations and times at
   home, by year, with filters. Birthdays, Christmas, weddings, New Year's Eve, Halloween and parties

@@ -1854,5 +1854,9 @@ window.UI_FR = {
 "The drive of that run is not connected.": "Le disque de cette opération n’est pas branché.",
 "This preview is too old. Look at the preview again.": "Cet aperçu est trop ancien. Regarde l’aperçu à nouveau.",
 "ImageSorter is looking for new files right now. Try again when that is done.": "ImageSorter cherche de nouveaux fichiers en ce moment. Réessaie quand ce sera fini.",
-"That folder is not there.": "Ce dossier n’existe pas."
+"That folder is not there.": "Ce dossier n’existe pas.",
+"Sorted folders": "Dossiers triés",
+"Every time ImageSorter sorted your folders on the PC (Clean up → Sort folders), with every file it moved.": "Chaque fois qu’ImageSorter a trié tes dossiers sur le PC (Nettoyer → Trier les dossiers), avec chaque fichier déplacé.",
+"Sort folders is in Clean up in ImageSorter on your PC.": "Trier les dossiers se trouve dans Nettoyer, dans ImageSorter sur ton PC.",
+"Undo and do again are on your PC (or allow changes from the phone in Settings → Phone there).": "Annuler et refaire se font sur ton PC (ou autorise les changements depuis le téléphone dans Paramètres → Téléphone)."
 };

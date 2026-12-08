@@ -935,6 +935,7 @@ function tapMap(x, y) {
 async function renderAlbums(cached = false) {
   const v = $("view-albums");
   if (ev.part === "events") { renderEvents(cached); return; }
+  if (ev.part === "folders") { renderSortHistory(v); return; }
   let r = cached && lists.albums;
   if (!r) {
     v.replaceChildren(albumSwitch());
@@ -973,7 +974,8 @@ const BURST = '<rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6
 function albumSwitch() {
   const b = (part, label) => h("button", { type: "button", "aria-pressed": String(ev.part === part),
     onclick: () => { if (ev.part !== part) { ev.part = part; renderAlbums(true); } } }, label);
-  return h("div", { class: "segmented album-switch", role: "group", "aria-label": "Albums" }, b("events", "Events"), b("albums", "My albums"));
+  return h("div", { class: "segmented album-switch", role: "group", "aria-label": "Albums" }, b("events", "Events"), b("albums", "My albums"),
+    b("folders", "Folders"));
 }
 
 const joinNames = (names) => { try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names); } catch { return names.join(", "); } };
@@ -1570,9 +1572,120 @@ for (const b of document.querySelectorAll(".tabs button")) {
     // Travel again while on a trip or the pins: back to the trips.
     if (b.dataset.view === "travel" && state.view === "travel" && travel.page !== "list") { travelBack(); return; }
     if (b.dataset.view === "albums" && state.view === "albums" && ev.part === "events" && ev.page !== "list") { eventsPage("list", { event: null, burst: null }); return; }
+    if (b.dataset.view === "albums" && state.view === "albums" && ev.part === "folders" && sorted.run) { sortBack(); return; }
     show(b.dataset.view);
   });
 }
+
+
+// -- Sorted folders: the history of Clean up → Sort folders on the PC (sortfolders.py) ------------
+// Every run with every file it moved; undo and do again when the PC allows changes from the phone.
+const sorted = { run: null, show: "all", moves: [], total: 0, gen: 0 };
+const SORT_STATE = { done: "Done", stopped: "Stopped", undone: "Undone", running: "Running", undoing: "Undoing", redoing: "Redoing" };
+const SORT_HOW = { event: "By year, month and event", month: "By year and month", place: "By country, town and year" };
+
+function sortWhenText(t) {
+  return t ? new Date(t * 1000).toLocaleString(UI.locale, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+}
+function sortRunName(r) {
+  return `${tr("Run {0}").replace("{0}", r.id)} · ${tr(r.auto ? "New photos kept sorted" : SORT_HOW[r.layout] || r.layout)}${tr(r.mode === "copy" ? " · copied" : r.mode === "link" ? " · links" : "")}`;
+}
+function sortDoneText(r) {
+  const c = r.counts || {};
+  const verb = tr(r.mode === "copy" ? "copied" : r.mode === "link" ? "linked" : "moved");
+  if (r.state === "undone") return tr("{0} moved, then undone {1}").replace("{0}", (c.move || 0).toLocaleString(UI.locale)).replace("{1}", sortWhenText(r.undone_at));
+  return [`${(c.done ?? c.move ?? 0).toLocaleString(UI.locale)} ${verb}`, c.renamed ? `${c.renamed.toLocaleString(UI.locale)} ${tr("renamed")}` : "",
+    c.skipped ? `${c.skipped.toLocaleString(UI.locale)} ${tr("left out")}` : ""].filter(Boolean).join(" · ");
+}
+// The last part of a path: on a phone the whole path is too long to read.
+const sortTail = (p, n = 3) => { const parts = String(p || "").split(/[\\/]/).filter(Boolean); return (parts.length > n ? "…/" : "") + parts.slice(-n).join("/"); };
+
+async function renderSortHistory(v) {
+  const gen = ++sorted.gen;
+  if (sorted.run) { renderSortRun(v, gen); return; }
+  v.replaceChildren(albumSwitch(), h("p", { class: "sub" }, "Loading…"));
+  let r;
+  try { r = await api("/api/sort"); } catch (e) { v.replaceChildren(albumSwitch(), h("p", { class: "warn" }, e.message)); return; }
+  if (gen !== sorted.gen || state.view !== "albums" || ev.part !== "folders") return;
+  v.replaceChildren(albumSwitch(), h("div", { class: "travel-head" }, h("div", { class: "grow" }, h("h1", {}, "Sorted folders"),
+    h("p", { class: "sub" }, "Every time ImageSorter sorted your folders on the PC (Clean up → Sort folders), with every file it moved."))));
+  const busy = ["sorting", "undoing", "redoing"].includes((r.state || {}).phase);
+  if (busy) v.append(h("p", { class: "sub sort-busy" }, `${tr(r.state.phase === "undoing" ? "Putting files back…" : "Sorting…")} ${r.state.done.toLocaleString(UI.locale)} / ${r.state.total.toLocaleString(UI.locale)}`));
+  if (!r.runs.length) {
+    v.append(h("div", { class: "empty" }, h("strong", {}, "Nothing sorted yet."), "Sort folders is in Clean up in ImageSorter on your PC."));
+    return;
+  }
+  v.append(h("div", { class: "sort-runs" }, r.runs.map((run) => h("button", { type: "button", class: "sort-run-card",
+    onclick: () => { sorted.run = { id: run.id }; sorted.show = "all"; history.pushState({ sorted: true }, ""); renderSortHistory(v); } },
+  h("span", { class: "sort-top" }, h("strong", {}, sortRunName(run)), h("span", { class: `state ${run.auto && run.state === "done" ? "auto" : run.state}` },
+    run.auto && run.state === "done" ? "Auto" : SORT_STATE[run.state] || run.state)),
+  h("span", {}, sortWhenText(run.started_at)),
+  h("span", { class: "sub" }, sortDoneText(run))))));
+  if (busy) setTimeout(() => { if (state.view === "albums" && ev.part === "folders" && !sorted.run) renderSortHistory(v); }, 1500);
+}
+
+async function renderSortRun(v, gen, more = false) {
+  const back = h("button", { type: "button", class: "travel-back", onclick: sortBack }, svgIcon('<path d="M15 5l-7 7 7 7"/>'), "Sorted folders");
+  if (!more) v.replaceChildren(albumSwitch(), back, h("p", { class: "sub" }, "Loading…"));
+  let d, st;
+  try {
+    d = await api(`/api/sort/runs/${sorted.run.id}?show=${sorted.show}&offset=${more ? sorted.moves.length : 0}`);
+    st = (await api("/api/sort")).state || {};
+  } catch (e) { v.replaceChildren(albumSwitch(), back, h("p", { class: "warn" }, e.message)); return; }
+  if (gen !== sorted.gen || state.view !== "albums" || ev.part !== "folders") return;
+  sorted.moves = more ? [...sorted.moves, ...d.moves] : d.moves;
+  sorted.total = d.total;
+  const r = d.run, c = r.counts || {};
+  const busy = ["sorting", "undoing", "redoing"].includes(st.phase);
+  const canEdit = !!(state.me && state.me.edit);
+  const change = async (what) => {
+    if (what === "undo" && !confirm(tr("Every file goes back where it was, but only files that are still exactly where this run put them. Anything you moved or changed since stays where it is."))) return;
+    try { await api(`/api/sort/runs/${r.id}/${what}`, { method: "POST", body: {} }); } catch (e) { toast(e.message, 6000); return; }
+    toast(what === "undo" ? "Putting files back…" : "Sorting again…");
+    const poll = async () => {
+      const s = (await api("/api/sort").catch(() => ({ state: {} }))).state || {};
+      if (["undoing", "redoing"].includes(s.phase) && sorted.run && sorted.run.id === r.id) { setTimeout(poll, 1000); return; }
+      if (sorted.run && sorted.run.id === r.id) renderSortHistory(v);
+    };
+    setTimeout(poll, 800);
+  };
+  const head = h("div", { class: "trip-head" }, back, h("h1", {}, sortRunName(r)),
+    h("p", {}, sortWhenText(r.started_at)),
+    h("p", { class: "sub" }, r.state === "undone"
+      ? tr("Undone {0}: the files are back where they were. Do it again moves them again.").replace("{0}", sortWhenText(r.undone_at))
+      : [sortDoneText(r), c.folders_removed ? `${c.folders_removed.toLocaleString(UI.locale)} ${tr("empty folders removed")}` : ""].filter(Boolean).join(" · ")),
+    canEdit ? h("div", { class: "trip-actions" },
+      ["done", "stopped"].includes(r.state) ? h("button", { type: "button", class: "btn primary", disabled: busy, onclick: () => change("undo") },
+        svgIcon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'), tr("Undo run {0}").replace("{0}", r.id)) : null,
+      r.state === "undone" ? h("button", { type: "button", class: "btn primary", disabled: busy, onclick: () => change("redo") },
+        tr("Do run {0} again").replace("{0}", r.id)) : null)
+      : h("p", { class: "sub" }, "Undo and do again are on your PC (or allow changes from the phone in Settings → Phone there)."),
+    h("div", { class: "event-chips" }, [["all", "All"], ["renamed", "Renamed"], ["skipped", "Left out"]].map(([k, label]) =>
+      h("button", { type: "button", class: "chip", "aria-pressed": String(sorted.show === k), onclick: () => { sorted.show = k; renderSortRun(v, ++sorted.gen); } }, label))));
+  const tag = { done: "Moved", skipped: "Left out", undone: "Put back", planned: "Planned" };
+  const list = h("div", { class: "sort-moves" }, sorted.moves.map((m) => h("div", { class: "sort-move" },
+    h("span", { class: "sort-top" }, h("span", { class: `state ${m.state}` }, tag[m.state] || m.state), m.sidecar ? h("span", { class: "sub" }, "sidecar") : null),
+    h("span", { class: "mono from" }, nm(sortTail(m.src))),
+    m.dst ? h("span", { class: "mono" }, "→ ", nm(sortTail(m.dst))) : null,
+    m.note ? h("span", { class: "sub" }, tr(m.note.replace(/^with .*/, "Goes with its photo.").replace(/^name taken.*/, "Name taken by another file."))) : null)));
+  v.replaceChildren(albumSwitch(), head, list);
+  if (sorted.moves.length < sorted.total) {
+    v.append(h("button", { type: "button", class: "btn more", onclick: () => renderSortRun(v, sorted.gen, true) },
+      tr("Show more ({0} left)").replace("{0}", (sorted.total - sorted.moves.length).toLocaleString(UI.locale))));
+  }
+}
+
+function sortBack() {
+  if (history.state && history.state.sorted) { history.back(); return; }
+  sorted.run = null;
+  renderSortHistory($("view-albums"));
+}
+addEventListener("popstate", () => {
+  if (sorted.run && !(history.state && history.state.sorted)) {
+    sorted.run = null;
+    if (state.view === "albums" && ev.part === "folders") renderSortHistory($("view-albums"));
+  }
+});
 
 // -- viewer ------------------------------------------------------------------------------------------
 let viewing = -1;

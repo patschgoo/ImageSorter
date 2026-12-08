@@ -431,3 +431,17 @@ body.sheet-open { overflow: hidden; }
 @media (min-width: 700px) { #view-albums { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
   .best-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } .best-grid .tile.wide { grid-column: span 2; grid-row: span 2; aspect-ratio: auto; } }
 @media (min-width: 700px) { #view-travel { max-width: 1200px; margin: 0 auto; padding: 0 20px; } .trip-days { margin: 0 -20px; } }
+
+/* Sorted folders (the history of Clean up → Sort folders on the PC) */
+.sort-runs, .sort-moves { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 16px; }
+.sort-run-card, .sort-move { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; padding: 12px 14px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: inherit; font: inherit; }
+.sort-top { display: flex; align-items: flex-start; gap: 8px; }
+.sort-top strong { flex: 1; color: var(--strong); }
+.sort-move .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.sort-move .from { color: var(--muted); }
+#view-albums .state { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--field); color: var(--muted); flex: none; }
+#view-albums .state.done { background: var(--accent); color: var(--on-accent); }
+#view-albums .state.skipped { color: var(--bad, #E5484D); }
+.sort-busy { margin: 8px 0 0; }
+#view-albums .btn.more { margin: 0 0 24px; }

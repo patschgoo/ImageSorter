@@ -1854,5 +1854,9 @@ window.UI_ES = {
 "The drive of that run is not connected.": "El disco de esa operación no está conectado.",
 "This preview is too old. Look at the preview again.": "Esta vista previa es demasiado antigua. Vuelve a mirarla.",
 "ImageSorter is looking for new files right now. Try again when that is done.": "ImageSorter está buscando archivos nuevos ahora mismo. Inténtalo de nuevo cuando termine.",
-"That folder is not there.": "Esa carpeta no existe."
+"That folder is not there.": "Esa carpeta no existe.",
+"Sorted folders": "Carpetas ordenadas",
+"Every time ImageSorter sorted your folders on the PC (Clean up → Sort folders), with every file it moved.": "Cada vez que ImageSorter ordenó tus carpetas en el PC (Limpiar → Ordenar carpetas), con cada archivo que movió.",
+"Sort folders is in Clean up in ImageSorter on your PC.": "Ordenar carpetas está en Limpiar, en ImageSorter en tu PC.",
+"Undo and do again are on your PC (or allow changes from the phone in Settings → Phone there).": "Deshacer y repetir están en tu PC (o permite cambios desde el móvil en Ajustes → Móvil allí)."
 };

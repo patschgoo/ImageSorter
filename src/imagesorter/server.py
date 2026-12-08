@@ -189,6 +189,7 @@ class AppServer:
         self._thread.start()
         threading.Thread(target=self._check_hardware, name="hardware", daemon=True).start()
         threading.Thread(target=self._phone_loop, name="phone", daemon=True).start()
+        threading.Thread(target=self._keep_sorted_loop, name="keep-sorted", daemon=True).start()
         if not self.server:   # on a NAS, nas.py looks for new files every hour, and updates come with the image
             threading.Thread(target=self._background_loop, name="background", daemon=True).start()
 
@@ -209,9 +210,6 @@ class AppServer:
                         and not self.sorter.busy() and not self.indexer.snapshot().get("running")):
                     last_scan = time.time()
                     self.indexer.start()
-                if not self.indexer.snapshot().get("running") and not self.mover.busy:
-                    with self.db() as conn:
-                        sortfolders.keep_sorted(conn, self.sorter)
                 if weekly and updates.due(last_update):
                     self.check_update_now()
                 if not self.mover.busy:
@@ -221,6 +219,18 @@ class AppServer:
                 log.warning("background check failed", exc_info=True)
             if self._closing.wait(300):
                 return
+
+    def _keep_sorted_loop(self) -> None:
+        """Clean up → Sort folders → Keep it sorted (on a PC and a NAS): every few minutes, new photos that
+        are indexed get sorted the same way, each time as a run of its own in the history."""
+        while not self._closing.wait(sortfolders.KEEP_EVERY_S):
+            try:
+                if self.indexer.snapshot().get("running") or self.mover.busy or self.sorter.busy():
+                    continue
+                with self.db() as conn:
+                    sortfolders.keep_sorted(conn, self.sorter)
+            except Exception:  # noqa: BLE001 - tried again next round
+                log.warning("keeping the folders sorted failed", exc_info=True)
 
     def check_update_now(self) -> dict:
         info = updates.check()
@@ -3101,6 +3111,23 @@ def api_sort_redo(h: _Handler, run_id: str) -> None:
     _sort_change(h, run_id, "redo")
 
 
+def phone_sort(h: _Handler) -> None:
+    """The phone sees the history and what is running, not the folders of the PC."""
+    with h.app.db() as conn:
+        h.app.sorter.recover(conn)
+        h._json({"runs": sortfolders.runs(conn), "state": h.app.sorter.snapshot()})
+
+
+def phone_sort_undo(h: _Handler, run_id: str) -> None:
+    _phone_may_edit(h)
+    _sort_change(h, run_id, "undo")
+
+
+def phone_sort_redo(h: _Handler, run_id: str) -> None:
+    _phone_may_edit(h)
+    _sort_change(h, run_id, "redo")
+
+
 def api_sort_csv(h: _Handler, run_id: str) -> None:
     try:
         with h.app.db() as conn:
@@ -3443,6 +3470,10 @@ PHONE_ROUTES = [
     ("GET", rf"/api/burst/{HEX}", api_burst),
     ("POST", rf"/api/best/{HEX}", phone_best),
     ("GET", r"/api/albums", api_albums),
+    ("GET", r"/api/sort", phone_sort),
+    ("GET", r"/api/sort/runs/(\d+)", api_sort_run_detail),
+    ("POST", r"/api/sort/runs/(\d+)/undo", phone_sort_undo),
+    ("POST", r"/api/sort/runs/(\d+)/redo", phone_sort_redo),
     ("GET", r"/api/ask", api_ask_state),
     ("POST", r"/api/ask", api_ask),        # only reads the library, like the rest
 ]
