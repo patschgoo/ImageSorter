@@ -4,6 +4,12 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Plain error messages:** when something unexpected goes wrong, the app, the phone page and the
+  NAS show "Something went wrong" with a short code instead of the program's internal error. The
+  details (with file paths) go only to ImageSorter's log, where the code finds them
+
 ## 0.13.0
 
 Stars and albums from the Android app reach the PC, Download and Share on the phone page, drives
@@ -45,9 +51,6 @@ unplugged in the middle of a run are handled, and a lighter globe on phones.
   D downloads, and Tab stays inside the photo view while it is open. When it closes, the keyboard is
   back on the photo you opened. The top shows where you are ("3 of 128"), and VoiceOver and TalkBack
   read every button by name, the star as on or off, and videos by their description
-- **Plain error messages:** when something unexpected goes wrong, the app, the phone page and the
-  NAS show "Something went wrong" with a short code instead of the program's internal error. The
-  details (with file paths) go only to ImageSorter's log, where the code finds them
 
 ## 0.12.0
 
