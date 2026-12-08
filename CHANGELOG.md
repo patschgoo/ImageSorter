@@ -42,6 +42,9 @@ how to install.
   D downloads, and Tab stays inside the photo view while it is open. When it closes, the keyboard is
   back on the photo you opened. The top shows where you are ("3 of 128"), and VoiceOver and TalkBack
   read every button by name, the star as on or off, and videos by their description
+- **Plain error messages:** when something unexpected goes wrong, the app, the phone page and the
+  NAS show "Something went wrong" with a short code instead of the program's internal error. The
+  details (with file paths) go only to ImageSorter's log, where the code finds them
 
 ## 0.12.0
 

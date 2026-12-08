@@ -1595,5 +1595,6 @@ window.UI_NL = {
 "It goes to your phone’s Downloads.": "Het komt in de downloads van je telefoon.",
 "This video is too big to share from here: download it, then share it from your phone’s gallery.": "Deze video is te groot om hiervandaan te delen: download hem en deel hem dan vanuit de galerij van je telefoon.",
 "Getting the file from your PC…": "Het bestand wordt van je pc gehaald…",
-"Ready: tap Share again.": "Klaar: tik nog een keer op Delen."
+"Ready: tap Share again.": "Klaar: tik nog een keer op Delen.",
+"Something went wrong. The details are in ImageSorter's log (code {0}).": "Er ging iets mis. De details staan in het logboek van ImageSorter (code {0})."
 };

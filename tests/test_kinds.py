@@ -13,6 +13,7 @@ from imagesorter import places, programs, trash
 from imagesorter.ai import models as ai_models
 from imagesorter.stages import origin
 
+from conftest import needs_exiftool
 from test_app import call, server, wait_idle  # noqa: F401 - the server fixture
 
 
@@ -105,6 +106,7 @@ def test_downloads_get_no_place_and_screenshots_borrow_none(conn):
     assert "3" not in got and "4" not in got
 
 
+@needs_exiftool
 def test_kind_filter_and_api(server):
     from imagesorter import jobs
     from imagesorter.stages import metadata, thumbs
@@ -273,6 +275,7 @@ def test_kind_from_the_picture_needs_a_clear_winner():
     assert kinds.classify(np.array([0.5, 0.49, 0.0, 0.7], np.float32), prompts) is None     # too close to call
 
 
+@needs_exiftool
 def test_kind_api_by_hand(server):
     from imagesorter import jobs
     from imagesorter.stages import metadata, thumbs

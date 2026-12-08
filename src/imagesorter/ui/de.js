@@ -1595,5 +1595,6 @@ window.UI_DE = {
 "It goes to your phone’s Downloads.": "Es kommt in die Downloads deines Handys.",
 "This video is too big to share from here: download it, then share it from your phone’s gallery.": "Dieses Video ist zu groß, um es von hier zu teilen: Lade es herunter und teile es dann aus der Galerie deines Handys.",
 "Getting the file from your PC…": "Die Datei wird vom PC geholt…",
-"Ready: tap Share again.": "Bereit: Tippe noch einmal auf Teilen."
+"Ready: tap Share again.": "Bereit: Tippe noch einmal auf Teilen.",
+"Something went wrong. The details are in ImageSorter's log (code {0}).": "Etwas ist schiefgegangen. Die Einzelheiten stehen im Protokoll von ImageSorter (Code {0})."
 };

@@ -79,6 +79,9 @@ def write(path: Path, data: bytes | str = b"x") -> Path:
 
 HAS_EXIFTOOL = shutil.which("exiftool") is not None
 HAS_FFMPEG = shutil.which("ffmpeg") is not None
+# Tests that index real files read their dates, sources and kinds with ExifTool. Without it they
+# would fail with confusing asserts, so they are skipped with this reason instead.
+needs_exiftool = pytest.mark.skipif(not HAS_EXIFTOOL, reason="needs exiftool on PATH")
 
 
 def ffmpeg(*args: str) -> None:

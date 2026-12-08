@@ -476,6 +476,7 @@ class _Handler(BaseHTTPRequestHandler):
     timeout = 300      # a connection that sends nothing for 5 minutes is closed
     protocol_version = "HTTP/1.1"
     server_version = "ImageSorter"
+    sys_version = ""   # the Server header names no Python version
 
     @property
     def app(self) -> AppServer:
@@ -557,8 +558,15 @@ class _Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as e:  # noqa: BLE001
-            log.exception("request failed: %s %s", method, url.path)   # not the query: it can hold the token
-            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+            self._internal_error("request failed", method, url.path)   # not the query: it can hold the token
+
+    def _internal_error(self, what: str, method: str, path: str) -> None:
+        """An unexpected error: the details (error, stack trace, file paths) go to the log only. The PC,
+        phone or browser gets a plain message with a short code that finds the entry in the log."""
+        code = secrets.token_hex(3)
+        log.exception("%s [%s]: %s %s", what, code, method, path)
+        self._json({"error": f"Something went wrong. The details are in ImageSorter's log (code {code}).",
+                    "code": code}, 500)
 
     login: dict | None = None
 
@@ -788,8 +796,7 @@ class _PhoneHandler(_Handler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as e:  # noqa: BLE001
-            log.exception("phone request failed: %s %s", method, url.path)
-            self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+            self._internal_error("phone request failed", method, url.path)
 
 
 # -- API endpoints ------------------------------------------------------------
@@ -2983,7 +2990,7 @@ def api_backup_save(h: _Handler) -> None:
     try:
         path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     except OSError as e:
-        raise ApiError(400, f"Could not save there: {e}") from e
+        raise ApiError(400, f"Could not save there: {e.strerror or type(e).__name__}") from e
     h._json({"ok": True, "path": str(path), **backup.summary(data)})
 
 
@@ -3004,7 +3011,7 @@ def api_backup_restore(h: _Handler) -> None:
         try:
             body = backup.parse(Path(str(body["path"])).read_bytes())
         except OSError as e:
-            raise ApiError(400, f"Could not read that file: {e}") from e
+            raise ApiError(400, f"Could not read that file: {e.strerror or type(e).__name__}") from e
         except backup.BackupError as e:
             raise ApiError(400, str(e)) from e
     try:

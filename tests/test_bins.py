@@ -10,6 +10,7 @@ import pytest
 from imagesorter import jobs, trash
 from imagesorter.stages import metadata, origin, thumbs
 
+from conftest import needs_exiftool
 from test_app import call, make_photo, server, wait_idle  # noqa: F401 - the server fixture
 
 
@@ -77,6 +78,7 @@ def test_bin_folder_name_and_safety(tmp_path):
     assert not (tmp_path / "ImageSorter bin" / "DCIM" / "a (2).jpg").exists()
 
 
+@needs_exiftool
 def test_old_screenshots_and_downloads(server, monkeypatch):
     jobs.set_stages([metadata.STAGE, origin.STAGE, thumbs.STAGE])
     make_photo(server.lib / "Screenshots" / "Screenshot_20200501-101010.png", color=(1, 200, 3))

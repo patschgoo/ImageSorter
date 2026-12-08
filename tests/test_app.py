@@ -15,7 +15,7 @@ from imagesorter.server import AppServer
 from imagesorter.stages import thumbs
 from imagesorter.stages.thumbs import thumb_path
 
-from conftest import HAS_FFMPEG, ffmpeg
+from conftest import HAS_FFMPEG, ffmpeg, needs_exiftool
 
 
 def make_photo(path, size=(800, 600), color=(200, 80, 40), exif_orientation=None):
@@ -174,6 +174,23 @@ def call(srv, method, path, body=None, token=True, host=None):
         return e.code, json.loads(e.read() or b"{}"), e.headers
 
 
+
+def test_unexpected_error_shows_a_plain_message(server, monkeypatch, caplog):
+    """A crash in a request: the details go to the log, the page gets a plain message and a code."""
+    import imagesorter.server as server_mod
+
+    def boom(h):
+        raise OSError(2, "No such file", str(server.lib / "secret" / "path.db"))
+
+    monkeypatch.setattr(server_mod, "ROUTES", [("GET", r"/api/state", boom)])
+    with caplog.at_level("ERROR", logger="imagesorter.server"):
+        status, body, headers = call(server, "GET", "/api/state")
+    assert status == 500
+    assert body["error"].startswith("Something went wrong.") and body["code"] in body["error"]
+    assert "OSError" not in body["error"] and "secret" not in body["error"]
+    assert "Python" not in (headers.get("Server") or "")
+    assert any(body["code"] in r.getMessage() and r.exc_info for r in caplog.records)
+
 def test_server_requires_token_and_local_host(server):
     assert call(server, "GET", "/api/state", token=False)[0] == 403
     assert call(server, "GET", "/api/state", host="evil.example:80")[0] == 403
@@ -269,6 +286,7 @@ def test_offline_drive_still_listed(server, resolver):
 
 # --- self-check (what the Windows build runs on the packaged exe) -------------
 
+@needs_exiftool
 def test_self_check(tmp_path):
     from imagesorter import selfcheck
 
