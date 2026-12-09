@@ -4,6 +4,17 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## 0.16.4
+
+- **Words stay whole at the biggest system text:** with the largest text size on the phone, words
+  no longer break in the middle. In the Android app the bottom tabs, the photo viewer buttons and
+  the backup and share buttons shrink together and wrap only between words, and Cancel and Send
+  in Share are the same width. The switch at the top shows "This phone" and "On PC" when they fit
+  on one row, otherwise "Phone" and "PC". On the phone page the bottom tabs shrink together, the
+  Albums switch drops "My" only when it would need a second row, and page titles shrink to fit.
+  On the PC, Settings has a gear icon, the "Checked …" line stays on one row and "Check for new
+  files" wraps between words.
+
 ## 0.16.3
 
 - **patschgo as author:** the Windows setup, ImageSorter.exe (file properties), the Python
