@@ -458,3 +458,5 @@ body.sheet-open { overflow: hidden; }
 .help-arrow { color: var(--muted); font-size: 20px; width: 24px; text-align: center; }
 .help-body { padding: 0 4px 14px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .help-body p { margin: 0; line-height: 1.5; color: var(--text); }
+#help-sheet .made-by { text-align: center; color: #C4B5FD; font-size: 12.5px; margin: 16px 0 4px; }
+:root[data-theme="light"] #help-sheet .made-by { color: #8B5CF6; }

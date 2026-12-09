@@ -64,7 +64,8 @@ function mHelpRender(filter = "") {
       go ? h("button", { type: "button", class: "btn primary", onclick: () => mHelpGo(go) }, go.label) : null));
   });
   if (!list.children.length) list.append(h("p", { class: "sub" }, "No topic found"));
-  sheet.replaceChildren(h("div", { class: "sheet-head" }, h("strong", {}, "Help"), close), box, list);
+  sheet.replaceChildren(h("div", { class: "sheet-head" }, h("strong", {}, "Help"), close), box, list,
+    h("p", { class: "sub made-by" }, nm("Made by patschgo")));
 }
 
 $("help-btn").addEventListener("click", () => {

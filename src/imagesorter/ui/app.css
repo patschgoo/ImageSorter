@@ -912,3 +912,5 @@ body.selecting .tile .made { display: none; }
 .welcome-next { text-align: left; max-width: 520px; margin: 18px auto 6px; padding-left: 22px; display: grid; gap: 10px; }
 .welcome-next li strong { display: block; color: var(--text-strong); }
 .welcome-next li span { color: var(--muted); }
+.made-by { color: #C4B5FD !important; }
+:root[data-theme="light"] .made-by { color: #8B5CF6 !important; }

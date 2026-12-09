@@ -1068,6 +1068,7 @@ function renderAboutCard(st, s) {
   return h("div", { class: "card" }, h("h2", {}, "About"),
     h("div", { class: "setting" },
       h("div", { class: "txt" }, h("strong", {}, `ImageSorter ${st.version}`),
+        h("span", { class: "sub made-by" }, nm("Made by patschgo")),
         h("span", {}, s.update_weekly ? "Checking asks GitHub for the newest version; it also happens once a week (below)." : "Checking asks GitHub for the newest version. ImageSorter only checks when you click, unless you turn on the weekly check below."),
         h("span", { class: "sub" }, "Free software under the GNU General Public License, version 3 or later, without any warranty. Source code: github.com/patschgoo/ImageSorter.")),
       btn),
