@@ -305,13 +305,15 @@ private fun StartCard(icon: Int, title: String, sub: String, badge: String, prim
 fun TopSwitch(view: String, onView: (String) -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(C.bar).padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(C.field).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(3.dp)) {
-            for ((id, label, icon) in listOf(Triple("phone", R.string.this_phone, R.drawable.ic_phone), Triple("pc", R.string.pc, R.drawable.ic_pc))) {
+            for ((id, label, icon) in listOf(Triple("phone", R.string.this_phone, R.drawable.ic_phone), Triple("pc", R.string.pc_short, R.drawable.ic_pc))) {
                 val on = view == id
                 Row(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(9.dp)).background(if (on) C.accentBg else Color.Transparent)
                     .clickable { onView(id) }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Ico(icon, if (on) Color(0xFFF7E2BB) else C.muted, 17)
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(label), color = if (on) Color(0xFFF7E2BB) else C.muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    // One line only: on very narrow phones or with large system text, cut with "…" instead of wrapping out of the pill.
+                    Text(stringResource(label), color = if (on) Color(0xFFF7E2BB) else C.muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

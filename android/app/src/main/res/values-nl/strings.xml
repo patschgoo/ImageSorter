@@ -35,6 +35,8 @@
     <string name="pair_typed">Of typ het adres en de code onder de QR-code</string>
     <string name="pause">Pauze</string>
     <string name="pc">ImageSorter op de pc</string>
+    <!-- Short label for the top switch; must fit on one line on small phones. -->
+    <string name="pc_short">Op de pc</string>
     <string name="pc_checking">Controleren…</string>
     <string name="pc_ok">Bereikbaar · uploaden staat aan</string>
     <string name="resume">Hervatten</string>

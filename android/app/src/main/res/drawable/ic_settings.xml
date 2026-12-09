@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A gear with eight teeth around a round hole: the settings button. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:fillColor="#00000000"
-        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9,12a3,3 0 1,0 6,0a3,3 0 1,0 -6,0z" />
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M18.69,9.93L21.43,10.19L21.43,13.81L18.69,14.07A7.0,7.0 0 0,1 18.19,15.27L19.95,17.38L17.38,19.95L15.27,18.19A7.0,7.0 0 0,1 14.07,18.69L13.81,21.43L10.19,21.43L9.93,18.69A7.0,7.0 0 0,1 8.73,18.19L6.62,19.95L4.05,17.38L5.81,15.27A7.0,7.0 0 0,1 5.31,14.07L2.57,13.81L2.57,10.19L5.31,9.93A7.0,7.0 0 0,1 5.81,8.73L4.05,6.62L6.62,4.05L8.73,5.81A7.0,7.0 0 0,1 9.93,5.31L10.19,2.57L13.81,2.57L14.07,5.31A7.0,7.0 0 0,1 15.27,5.81L17.38,4.05L19.95,6.62L18.19,8.73A7.0,7.0 0 0,1 18.69,9.93Z" />
     <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:fillColor="#00000000"
-        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,2.5v3M12,18.5v3M2.5,12h3M18.5,12h3M5.3,5.3l2.1,2.1M16.6,16.6l2.1,2.1M5.3,18.7l2.1,-2.1M16.6,7.4l2.1,-2.1" />
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9,12a3,3 0 1,0 6,0a3,3 0 1,0 -6,0z" />
 </vector>

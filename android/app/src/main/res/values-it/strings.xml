@@ -35,6 +35,8 @@
     <string name="pair_typed">Oppure digita l’indirizzo e il codice sotto il codice QR</string>
     <string name="pause">Pausa</string>
     <string name="pc">ImageSorter sul PC</string>
+    <!-- Short label for the top switch; must fit on one line on small phones. -->
+    <string name="pc_short">Sul PC</string>
     <string name="pc_checking">Verifica…</string>
     <string name="pc_ok">Raggiungibile · caricamento attivo</string>
     <string name="resume">Riprendi</string>
