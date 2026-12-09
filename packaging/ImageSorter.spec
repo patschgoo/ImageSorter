@@ -57,6 +57,8 @@ def version_info(original: str, description: str):
             StringFileInfo([StringTable("040904B0", [
                 StringStruct("FileDescription", description),
                 StringStruct("ProductName", "ImageSorter"),
+                StringStruct("CompanyName", "patschgo"),
+                StringStruct("LegalCopyright", "© 2026 patschgo"),
                 StringStruct("FileVersion", __version__),
                 StringStruct("ProductVersion", __version__),
                 StringStruct("OriginalFilename", original),

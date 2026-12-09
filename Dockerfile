@@ -33,6 +33,8 @@ HEALTHCHECK --interval=60s --timeout=10s --start-period=30s \
 LABEL org.opencontainers.image.title="ImageSorter" \
       org.opencontainers.image.description="Local, private search for your own photos and videos" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.authors="patschgo" \
+      org.opencontainers.image.vendor="patschgo" \
       org.opencontainers.image.source="https://github.com/patschgoo/ImageSorter"
 ENTRYPOINT ["imagesorter-entrypoint"]
 CMD ["imagesorter-server"]

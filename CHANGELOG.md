@@ -4,6 +4,12 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **patschgo as author:** the Windows setup, ImageSorter.exe (file properties), the Python
+  package and the Docker image now name patschgo as publisher and author, with
+  "Copyright (C) 2026 patschgo". The README's licence section carries the same notice.
+
 ## 0.16.2
 
 - **"Made by patschgo":** a small light purple credit in Settings → About on the PC and NAS,

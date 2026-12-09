@@ -5,6 +5,7 @@ description = "Local, private search for your own photos and videos (Windows fir
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
+authors = [{ name = "patschgo" }]
 requires-python = ">=3.11"
 dependencies = [
     "imageio-ffmpeg>=0.5",
