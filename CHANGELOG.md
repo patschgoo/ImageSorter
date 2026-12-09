@@ -4,7 +4,7 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.16.2
 
 - **"Made by patschgo":** a small light purple credit in Settings → About on the PC and NAS,
   at the bottom of Help on the phone page, and at the bottom of Settings in the Android app.
