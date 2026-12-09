@@ -1,5 +1,6 @@
 package io.github.patschgoo.imagesorter
 
+import androidx.compose.foundation.layout.PaddingValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -143,8 +144,11 @@ fun ShareSheet(uris: List<Uri>, onDone: () -> Unit) {
             }
             error?.let { Text(it, color = C.warn, fontSize = 13.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDone, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.cancel), color = C.text)
+                // Equal widths, so "Abbrechen" fits with large system text; labels shrink together, never split mid-word.
+                val fit = rememberFitGroup()
+                OutlinedButton(onClick = onDone, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                    FitText(stringResource(R.string.cancel), C.text, 14.sp, maxLines = 2, group = fit)
                 }
                 Button(onClick = {
                     busy = true
@@ -158,9 +162,11 @@ fun ShareSheet(uris: List<Uri>, onDone: () -> Unit) {
                             error = e.message ?: e.javaClass.simpleName; busy = false
                         }
                     }
-                }, enabled = !busy && !(album == NEW_ALBUM && newName.isBlank()), modifier = Modifier.weight(2f).heightIn(min = 48.dp),
+                }, enabled = !busy && !(album == NEW_ALBUM && newName.isBlank()), modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = C.accent, contentColor = C.onAccent)) {
-                    Text(stringResource(if (busy) R.string.share_preparing else R.string.send), fontWeight = FontWeight.SemiBold)
+                    FitText(stringResource(if (busy) R.string.share_preparing else R.string.send), C.onAccent, 14.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 2, group = fit)
                 }
             }
             Text(stringResource(R.string.share_note), color = C.faint, fontSize = 13.sp)

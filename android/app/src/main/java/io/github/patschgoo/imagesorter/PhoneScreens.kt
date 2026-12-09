@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -114,8 +115,8 @@ fun Chip(text: String, on: Boolean, count: String? = null, onClick: () -> Unit) 
     Row(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).background(if (on) C.accent else C.raised)
         .border(1.dp, if (on) C.accent else C.edge, RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text, color = if (on) C.onAccent else C.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        if (count != null) Text(count, color = if (on) C.onAccent else C.faint, fontSize = 14.sp)
+        FitText(text, if (on) C.onAccent else C.text, 14.sp, Modifier.weight(1f, fill = false), FontWeight.SemiBold)
+        if (count != null) Text(count, color = if (on) C.onAccent else C.faint, fontSize = 14.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -305,15 +306,15 @@ private fun StartCard(icon: Int, title: String, sub: String, badge: String, prim
 fun TopSwitch(view: String, onView: (String) -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(C.bar).padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(C.field).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(3.dp)) {
-            for ((id, label, icon) in listOf(Triple("phone", R.string.this_phone, R.drawable.ic_phone), Triple("pc", R.string.pc_short, R.drawable.ic_pc))) {
+            for ((id, labels, icon) in listOf(Triple("phone", R.string.this_phone to R.string.phone_short, R.drawable.ic_phone),
+                    Triple("pc", R.string.pc_short to R.string.pc_name, R.drawable.ic_pc))) {
                 val on = view == id
                 Row(Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(9.dp)).background(if (on) C.accentBg else Color.Transparent)
-                    .clickable { onView(id) }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    .clickable { onView(id) }.padding(horizontal = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Ico(icon, if (on) Color(0xFFF7E2BB) else C.muted, 17)
                     Spacer(Modifier.width(6.dp))
-                    // One line only: on very narrow phones or with large system text, cut with "…" instead of wrapping out of the pill.
-                    Text(stringResource(label), color = if (on) Color(0xFFF7E2BB) else C.muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    // "Dieses Handy" / "Am PC" when they fit on one line; with large system text or on narrow phones "Handy" / "PC".
+                    FullOrShort(stringResource(labels.first), stringResource(labels.second), if (on) Color(0xFFF7E2BB) else C.muted, 14.sp, FontWeight.SemiBold)
                 }
             }
         }
@@ -366,14 +367,15 @@ fun PhoneApp(paired: Boolean, active: Boolean, onImmersive: (Boolean) -> Unit) {
 @Composable
 private fun BottomNav(tab: Int, onTab: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().background(C.bar).padding(horizontal = 4.dp, vertical = 2.dp)) {
+        val fit = rememberFitGroup()   // the four labels shrink together with large system text, never split mid-word
         val items = listOf(R.string.nav_library to R.drawable.ic_grid, R.string.nav_places to R.drawable.ic_pin,
             R.string.nav_albums to R.drawable.ic_album, R.string.nav_cleanup to R.drawable.ic_broom)
         items.forEachIndexed { i, (label, icon) ->
             val c = if (i == tab) C.accent else C.faint
-            Column(Modifier.weight(1f).heightIn(min = 56.dp).clickable { onTab(i) }, horizontalAlignment = Alignment.CenterHorizontally,
+            Column(Modifier.weight(1f).heightIn(min = 56.dp).clickable { onTab(i) }.padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 Ico(icon, c)
-                Text(stringResource(label), color = c, fontSize = 12.sp, maxLines = 1)
+                FitText(stringResource(label), c, 12.sp, group = fit)
             }
         }
     }
@@ -627,12 +629,13 @@ private fun PhotoScreen(snap: Snapshot, keys: List<String>, index: Int, paired: 
                 }
             }
             Row(Modifier.fillMaxWidth()) {
-                Action(if (starred) R.drawable.ic_star else R.drawable.ic_star_line, R.string.star, if (starred) C.accent else C.text) {
+                val fit = rememberFitGroup()
+                Action(if (starred) R.drawable.ic_star else R.drawable.ic_star_line, R.string.star, fit, if (starred) C.accent else C.text) {
                     Library.setStar(ctx, p.key, !starred)
                 }
-                Action(R.drawable.ic_album, R.string.album) { albums = true }
-                Action(R.drawable.ic_share, R.string.share) { share(ctx, listOf(p)) }
-                Action(R.drawable.ic_trash, R.string.delete) { delete(listOf(p)) }
+                Action(R.drawable.ic_album, R.string.album, fit) { albums = true }
+                Action(R.drawable.ic_share, R.string.share, fit) { share(ctx, listOf(p)) }
+                Action(R.drawable.ic_trash, R.string.delete, fit) { delete(listOf(p)) }
             }
         }
     }
@@ -640,11 +643,11 @@ private fun PhotoScreen(snap: Snapshot, keys: List<String>, index: Int, paired: 
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.Action(icon: Int, label: Int, tint: Color = C.text, onClick: () -> Unit) {
-    Column(Modifier.weight(1f).heightIn(min = 60.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally,
+private fun androidx.compose.foundation.layout.RowScope.Action(icon: Int, label: Int, fit: MutableFloatState, tint: Color = C.text, onClick: () -> Unit) {
+    Column(Modifier.weight(1f).heightIn(min = 60.dp).clickable(onClick = onClick).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
         Ico(icon, tint, 24)
-        Text(stringResource(label), color = C.text, fontSize = 12.sp)
+        FitText(stringResource(label), C.text, 12.sp, group = fit)
     }
 }
 

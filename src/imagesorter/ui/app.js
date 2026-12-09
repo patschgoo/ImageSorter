@@ -1192,10 +1192,27 @@ function renderIndexCard(st) {
     const missingTool = (ix.skipped_steps || []).some((s) => !s.off);
     card.append(
       h("h3", {}, h("span", { class: "dot", style: missingTool ? "background:#F5A524" : "" }), sum.stopped ? "Paused" : "Up to date"),
-      h("p", {}, ix.finished_at ? `Checked ${timeAgo(ix.finished_at)}` : `${plural(st.library.media, "item")}`),
+      h("p", { class: "one-row" }, ix.finished_at ? `Checked ${timeAgo(ix.finished_at)}` : `${plural(st.library.media, "item")}`),
       h("button", { type: "button", class: "btn small", onclick: async () => { try { await api("POST", "/index/start"); pollSoon(); } catch (e) { toast(e.message, 6000); } } }, sum.stopped ? "Continue" : "Check for new files"));
   }
+  fitOneRow(card);
 }
+
+// With big system text, "Checked 5 minutes ago" would wrap onto two rows in the
+// narrow sidebar card. Shrink such lines (class "one-row") until they fit one row,
+// but never below 10px.
+function fitOneRow(root) {
+  for (const el of root.querySelectorAll(".one-row")) {
+    el.style.fontSize = "";
+    let pct = 100;
+    while (el.scrollWidth > el.clientWidth + 1 && pct > 40) {
+      pct *= 0.92;
+      el.style.fontSize = `${pct}%`;
+      if (parseFloat(getComputedStyle(el).fontSize) <= 10) break;
+    }
+  }
+}
+window.addEventListener("resize", () => { const c = document.getElementById("index-card"); if (c) fitOneRow(c); });
 
 function renderBanner(st) {
   const box = $("#banner");

@@ -83,11 +83,15 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .nav-item:hover { background: var(--hover-soft); color: var(--text); }
 .nav-item[aria-current="page"] { background: var(--neutral-bg); color: var(--text-strong); }
 .nav-item[aria-current="page"] svg { color: var(--accent); }
+/* With big Windows text: a long name ends in "…" instead of pushing the count out of the sidebar. */
+.nav-item svg { flex: none; }
 .nav-count { margin-left: auto; font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .spacer { flex: 1; }
 
 .index-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
 .index-card h3 { margin: 0; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.index-card .btn { white-space: normal; text-align: center; padding-block: 4px; }   /* wraps between words with big text */
+.index-card p.one-row { white-space: nowrap; overflow: hidden; }
 .index-card p { margin: 0; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--good); flex: none; }
 .dot.busy { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }

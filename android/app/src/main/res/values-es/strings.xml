@@ -37,6 +37,8 @@
     <string name="pc">ImageSorter en el PC</string>
     <!-- Short label for the top switch; must fit on one line on small phones. -->
     <string name="pc_short">En el PC</string>
+    <string name="phone_short">Móvil</string>
+    <string name="pc_name">PC</string>
     <string name="pc_checking">Comprobando…</string>
     <string name="pc_ok">Accesible · subida activada</string>
     <string name="resume">Reanudar</string>

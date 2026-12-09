@@ -135,8 +135,10 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 /* Bottom tabs ----------------------------------------------------------------- */
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--tabs-bg);
   border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); backdrop-filter: blur(10px); }
-.tabs button { flex: 1; border: 0; background: none; color: var(--faint); height: var(--tab-h); display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 2px; font-size: 12px; }
+.tabs button { flex: 1 1 0; min-width: 0; border: 0; background: none; color: var(--faint); height: var(--tab-h); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 2px; font-size: 12px; padding: 0 2px; }
+/* One line, never split mid-word: with big system text the labels shrink together (fitText in m.js), then end in "…". */
+.tabs button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tabs button[aria-current="page"] { color: var(--accent); }
 
 /* Viewer ------------------------------------------------------------------------ */
@@ -385,7 +387,7 @@ body.sheet-open { overflow: hidden; }
 #view-albums .btn { display: inline-flex; align-items: center; gap: 8px; }
 #view-albums .btn svg { width: 20px; height: 20px; }
 .album-switch { margin: 14px 0 0; }
-.album-switch button { flex: 1; min-height: 44px; font-size: 15px; }
+.album-switch button { flex: 1 1 0; min-width: 0; min-height: 44px; font-size: 15px; padding: 6px 8px; }
 .album-switch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .events-loading, .events-note { margin: 12px 2px 0; font-size: 14px; }
 .event-chips { display: flex; gap: 8px; overflow-x: auto; margin: 14px -14px 0; padding: 0 14px 4px; scrollbar-width: none; }

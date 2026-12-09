@@ -37,6 +37,8 @@
     <string name="pc">ImageSorter am PC</string>
     <!-- Short label for the top switch; must fit on one line on small phones. -->
     <string name="pc_short">Am PC</string>
+    <string name="phone_short">Handy</string>
+    <string name="pc_name">PC</string>
     <string name="pc_checking">Wird geprüft…</string>
     <string name="pc_ok">Erreichbar · Hochladen ist an</string>
     <string name="resume">Fortsetzen</string>

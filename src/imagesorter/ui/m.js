@@ -972,9 +972,10 @@ const STAR = '<path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8
 const BURST = '<rect x="7" y="7" width="13" height="13" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>';
 
 function albumSwitch() {
-  const b = (part, label) => h("button", { type: "button", "aria-pressed": String(ev.part === part),
+  const b = (part, label, short) => h("button", { type: "button", "aria-pressed": String(ev.part === part),
+    "data-full": short ? tr(label) : null, "data-short": short ? tr(short) : null,   // "My albums", or "Albums" where it would wrap (fitText)
     onclick: () => { if (ev.part !== part) { ev.part = part; renderAlbums(true); } } }, label);
-  return h("div", { class: "segmented album-switch", role: "group", "aria-label": "Albums" }, b("events", "Events"), b("albums", "My albums"),
+  return h("div", { class: "segmented album-switch", role: "group", "aria-label": "Albums" }, b("events", "Events"), b("albums", "My albums", "Albums"),
     b("folders", "Folders"));
 }
 
@@ -1567,6 +1568,43 @@ function show(view, cached = false) {
   if (view === "places") renderPlaces(cached);
   if (!cached) scrollTo(0, 0);
 }
+// Big system text (Android's font size reaches the page as bigger text) must not push a word out of its box: in CSS a
+// word too wide for its box is never split, it runs out of it. So the boxes where that can happen shrink their text:
+// the bottom tabs and the buttons of a switch together (one size for all), a page title alone; never under 10px.
+function fitTogether(els) {
+  els = els.filter((e) => e.isConnected && e.offsetParent !== null);
+  if (!els.length) return;
+  for (const e of els) e.style.fontSize = "";
+  const full = parseFloat(getComputedStyle(els[0]).fontSize);
+  const floor = Math.min(1, 10 / full);
+  const over = () => els.some((e) => e.scrollWidth > e.clientWidth + 0.5);
+  for (let k = 1; over() && k > floor;) {
+    k = Math.max(floor, k * 0.92);
+    for (const e of els) e.style.fontSize = `${(k * 100).toFixed(1)}%`;   // a share of the parent's size, so text zoom is not applied twice
+  }
+}
+const textRows = (el) => {
+  const r = document.createRange(); r.selectNodeContents(el);
+  return new Set([...r.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top))).size;
+};
+function fitText() {
+  fitTogether([...document.querySelectorAll(".tabs button span")]);
+  for (const g of document.querySelectorAll("main .segmented")) {
+    const bs = [...g.querySelectorAll("button")], long = bs.filter((b) => b.dataset.short);
+    for (const b of long) b.textContent = b.dataset.full;
+    fitTogether(bs);
+    // A label with a short form ("My albums" → "Albums") uses it where the long one would take a second row.
+    if (long.some((b) => textRows(b) > 1)) { for (const b of long) if (textRows(b) > 1) b.textContent = b.dataset.short; fitTogether(bs); }
+  }
+  for (const t of document.querySelectorAll("main h1")) fitTogether([t]);
+  fitWatch.takeRecords();   // its own changes are no reason to fit again
+}
+let fitQueued = false;
+const fitSoon = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitText(); }); } };
+new ResizeObserver(fitSoon).observe(document.querySelector(".tabs"));
+const fitWatch = new MutationObserver(fitSoon);
+fitWatch.observe(document.querySelector("main"), { childList: true, subtree: true });
+document.fonts && document.fonts.ready.then(fitSoon);
 for (const b of document.querySelectorAll(".tabs button")) {
   b.addEventListener("click", () => {
     // Travel again while on a trip or the pins: back to the trips.

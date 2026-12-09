@@ -1,5 +1,6 @@
 package io.github.patschgoo.imagesorter
 
+import androidx.compose.foundation.layout.PaddingValues
 import android.Manifest
 import android.os.Build
 import android.text.format.DateUtils
@@ -233,11 +234,15 @@ private fun StatusCard(store: Store, run: WorkInfo?, canRead: Boolean, pcUpload:
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (store.backupOn) {
-                OutlinedButton(onClick = { Backup.pause(ctx, !store.paused) }, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                    Text(stringResource(if (store.paused) R.string.resume else R.string.pause), color = C.text)
+                val fit = rememberFitGroup()   // large system text: wrap between words, shrink together, never split a word
+                OutlinedButton(onClick = { Backup.pause(ctx, !store.paused) }, modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                    FitText(stringResource(if (store.paused) R.string.resume else R.string.pause), C.text, 14.sp, maxLines = 2, group = fit)
                 }
                 OutlinedButton(onClick = { store.lastError = null; Backup.start(ctx) }, enabled = !store.paused && !running,
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp)) { Text(stringResource(R.string.send_now), color = C.text) }
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                    FitText(stringResource(R.string.send_now), C.text, 14.sp, maxLines = 2, group = fit)
+                }
             } else {
                 OutlinedButton(onClick = { if (canRead) { store.backupOn = true; store.paused = false; Backup.apply(ctx) } else onAsk() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) { Text(stringResource(R.string.turn_on), color = C.accent) }

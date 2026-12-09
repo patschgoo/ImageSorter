@@ -36,8 +36,11 @@
     <string name="pair_typed">Or type the address and the code shown under the QR code</string>
     <string name="pause">Pause</string>
     <string name="pc">ImageSorter on the PC</string>
-    <!-- Short label for the top switch; must fit on one line on small phones. -->
+    <!-- Labels of the top switch. The full ones are shown when they fit on one line; with large system text
+         the app uses phone_short and pc_name instead. -->
     <string name="pc_short">On the PC</string>
+    <string name="phone_short">Phone</string>
+    <string name="pc_name">PC</string>
     <string name="pc_checking">Checking…</string>
     <string name="pc_ok">Reachable · uploads are on</string>
     <string name="resume">Resume</string>

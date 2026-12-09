@@ -37,6 +37,8 @@
     <string name="pc">ImageSorter op de pc</string>
     <!-- Short label for the top switch; must fit on one line on small phones. -->
     <string name="pc_short">Op de pc</string>
+    <string name="phone_short">Telefoon</string>
+    <string name="pc_name">PC</string>
     <string name="pc_checking">Controleren…</string>
     <string name="pc_ok">Bereikbaar · uploaden staat aan</string>
     <string name="resume">Hervatten</string>
