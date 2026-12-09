@@ -50,6 +50,7 @@ object C {
     val good = Color(0xFF7FDCA5)
     val warn = Color(0xFFFFD08A)
     val bad = Color(0xFFFF7A6B)
+    val credit = Color(0xFFC4B5FD)    // "Made by patschgo" in Settings
 }
 
 @Composable

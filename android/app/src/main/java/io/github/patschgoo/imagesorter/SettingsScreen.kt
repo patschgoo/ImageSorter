@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -142,6 +143,8 @@ fun SettingsScreen(paired: Boolean, onClose: () -> Unit, onBackup: () -> Unit, o
                     Text(stringResource(R.string.set_updates_note), color = C.faint, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
                 }
                 Text(stringResource(R.string.set_language_note), color = C.faint, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+                Text("Made by patschgo", color = C.credit, fontSize = 13.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
     }

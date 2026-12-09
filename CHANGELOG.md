@@ -6,6 +6,8 @@ how to install.
 
 ## Unreleased
 
+- **"Made by patschgo":** a small light purple credit in Settings → About on the PC and NAS,
+  at the bottom of Help on the phone page, and at the bottom of Settings in the Android app.
 - **Android app with its version in the name:** the release page now offers the Android app as
   `ImageSorter-<version>-android.apk`, like the Windows setup and zip. The app's own updates and
   the QR code in Settings → Phone use the new name. A copy under the old name
