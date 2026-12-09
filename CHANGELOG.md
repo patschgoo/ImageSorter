@@ -4,7 +4,7 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.16.3
 
 - **patschgo as author:** the Windows setup, ImageSorter.exe (file properties), the Python
   package and the Docker image now name patschgo as publisher and author, with
