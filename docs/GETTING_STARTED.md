@@ -246,7 +246,9 @@ shows a QR code for it) and open it; Android asks once to allow apps from this s
 up), or **With my PC** and scan the pairing QR code from Settings → Phone. Paired, **Backup to PC**
 sends new photos and videos by itself (pick the folders, Wi-Fi only, while charging), **Share →
 ImageSorter** sends any photo, and the library opens inside the app. The app updates itself from
-the release page (Settings in the app). It has not been tried on a real phone yet.
+the release page (Settings in the app). The switch at the top moves between **This phone** and
+**On PC**, and the gear next to it opens Settings. At the largest system text size the buttons and
+tabs shrink together so words stay whole. It has not been tried on a real phone yet.
 
 **New phone photos without cables (iPhone, or without the app).** With [Syncthing](https://syncthing.net), the photos and
 videos you take on the phone are copied to the PC by themselves:

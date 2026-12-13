@@ -351,9 +351,18 @@ Under it, **milestone 1 (skeleton)**:
   graphics card → processor, reading without ExifTool, and more
   ([docs/FALLBACKS.md](docs/FALLBACKS.md))
 
-**Help everywhere** (next version): the **?** on each PC screen opens its help beside it, the Help
-page covers every feature, the phone page has its own help, and the Android app has **Settings →
-How it works**.
+**New icon and help everywhere** (0.16.1): a new icon, the **?** on each PC screen opens its help
+beside it, the Help page covers every feature, the phone page has its own help, and the Android app
+has **Settings → How it works**.
+
+**Finishing touches** (0.16.2 to 0.16.4):
+
+- **Made by patschgo** in Settings → About, on the phone page and in the Android app; the setup,
+  the exe, the package and the NAS image name patschgo as author
+- **The Android app's top switch** shows "This phone" and "On PC", with a gear for Settings; the
+  app on the release page carries its version in the name
+- **Words stay whole at the biggest system text** on the phone, in the Android app and on the PC,
+  and Settings on the PC has a gear icon too
 
 Next: checks on real devices (the globe's online map, the Android app, Sort folders on Windows,
 best shots on real photos) and measuring all of this on a graphics card (see
