@@ -4,6 +4,14 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **More help:** the Help page now also explains the phone page's bottom bar with Download and
+  Share, the Android app's switch at the top (This phone, On the PC) and its gear, and Settings →
+  Edited photos → Show originals next to their edits. The **?** on Settings also shows Starting,
+  updates and backups. In all six languages.
+- **New README** with a banner, a picture tour, screenshots of every feature and a quick start table.
+
 ## 0.16.4
 
 - **Words stay whole at the biggest system text:** with the largest text size on the phone, words
