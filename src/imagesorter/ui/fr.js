@@ -2055,5 +2055,8 @@ window.UI_FR = {
 "Find a topic": "Chercher un sujet",
 "Open Library": "Ouvrir la bibliothèque",
 "Open Albums": "Ouvrir les albums",
-"Open Places": "Ouvrir les lieux"
+"Open Places": "Ouvrir les lieux",
+"Settings → Edited photos → Show originals next to their edits puts the original in the library too, as a photo of its own.": "Réglages → Photos modifiées → Afficher les originaux à côté de leurs retouches ajoute aussi l’original à la bibliothèque, comme une photo à part.",
+"On the phone page the bar at the bottom has Library, People, Places, Travel and Albums (with Events and Folders). Under each photo, Download and Share give you the file itself, HEIC and RAW as the original or as a JPEG. The ? at the top has a short help of its own.": "Sur la page du téléphone, la barre du bas contient Bibliothèque, Personnes, Lieux, Voyages et Albums (avec les Événements et les Dossiers). Sous chaque photo, Télécharger et Partager vous donnent le fichier lui-même, HEIC et RAW tels quels ou en JPEG. Le ? en haut a sa propre aide courte.",
+"At the top of the app, This phone shows the phone’s own photos and On the PC shows the library on this PC; the gear opens the app’s Settings, with How it works and Check for updates.": "En haut de l’app, Ce téléphone montre les photos du téléphone et Sur le PC la bibliothèque de ce PC ; la roue dentée ouvre les Réglages de l’app, avec Comment ça marche et Rechercher des mises à jour."
 };

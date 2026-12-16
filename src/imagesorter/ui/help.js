@@ -69,6 +69,7 @@ const HELP = [
     "Old screenshots and downloads: screenshots, screen recordings and pictures from the internet older than a year, favourites left out, to clear away in one go. Copies also lists drives that are not connected now, such as a backup drive; connect it to put its copies away.",
     "Bin on drives: what you put away on USB sticks and memory cards. Put back returns it to where it was; Delete for good really deletes it, after a warning.",
     "Edited: a photo or video you edited and saved as a new file is kept with its original (iPhone’s IMG_E…, Google Photos’ -edited, Lightroom’s -Edit, or the same camera and second). The library shows the edit; Edited / Original in the viewer switches. Clean up never offers one of them as a duplicate of the other, and its Edited tab can keep only the edit or only the original. Stars, albums and a kind or place you set move to the edit.",
+    "Settings → Edited photos → Show originals next to their edits puts the original in the library too, as a photo of its own.",
   ]],
   ["sortfolders", "Sort folders", [
     "Clean up → Sort folders tidies the real folders on your drive, so they make sense without ImageSorter too: by year and month with events (2024 / 2024-08-02 Riva del Garda), by year and month, or by country, town and year.",
@@ -103,12 +104,14 @@ const HELP = [
     "New phone photos without cables: on Android, the ImageSorter app backs them up to this PC by itself (see The Android app). From any phone, Upload on the phone page sends photos and videos, once Upload from the phone is on in Settings → Phone. They go into a “Phone uploads” folder in your library.",
     "Or let Syncthing copy the phone’s camera folder to a folder on this PC and add that folder to ImageSorter; it is checked every 2 minutes. On Android use Syncthing-Fork from F-Droid.",
     "Install (Settings → Downloads and space, or Phone) installs Tailscale or Syncthing for you with winget, Windows’ own installer; For the phone… shows QR codes to the phone apps.",
+    "On the phone page the bar at the bottom has Library, People, Places, Travel and Albums (with Events and Folders). Under each photo, Download and Share give you the file itself, HEIC and RAW as the original or as a JPEG. The ? at the top has a short help of its own.",
   ]],
   ["android", "The Android app", [
     "Download ImageSorter-<version>-android.apk from the release page (Settings → Phone shows a QR code for it) and pair it with this PC like the phone page.",
     "Backup to PC sends new photos and videos to this PC by itself, over Tailscale, into a “Phone uploads” folder. Share → ImageSorter sends any photo from another app. The app also shows the phone page.",
     "On this phone sorts the phone’s own photos without a PC: kinds, stars, albums, places and Clean up. Free up space lists only what this PC already has. Stars and albums reach the PC with the next backup.",
     "The app updates itself (Settings in the app) and can wake this PC at home (see This PC).",
+    "At the top of the app, This phone shows the phone’s own photos and On the PC shows the library on this PC; the gear opens the app’s Settings, with How it works and Check for updates.",
   ]],
   ["downloads", "Downloads and space", [
     "Settings → Downloads and space lists what each AI feature downloads, how big it is and about how long it takes, and how much room the index takes on the disk.",
@@ -193,7 +196,7 @@ function renderHelp() {
 const HELP_FOR = {
   library: ["library", "search"], people: ["people"], places: ["places"], travel: ["places"],
   albums: ["events", "select"], cleanup: ["cleanup", "sortfolders"], folders: ["start"],
-  settings: ["downloads", "thispc", "xmp", "phone"],
+  settings: ["running", "downloads", "thispc", "xmp", "phone"],
 };
 let helpJump = null;
 

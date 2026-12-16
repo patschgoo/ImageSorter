@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- Source of the README's banner and tour pictures. Render with Playwright:
+     node docs/readme/render.js "$PWD/docs/readme" (writes banner.png and tour.png next to this file). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #0E1013; font-family: Inter, "Segoe UI", system-ui, sans-serif; color: #F2F3F5; }
+  .frame { position: relative; overflow: hidden; background:
+      radial-gradient(900px 500px at 85% 20%, rgba(245,165,36,.18), transparent 60%),
+      radial-gradient(700px 500px at 0% 100%, rgba(245,165,36,.08), transparent 60%), #0E1013; }
+  #banner { width: 1640px; height: 560px; }
+  #banner .text { position: absolute; left: 96px; top: 120px; width: 640px; }
+  #banner .icon { width: 128px; height: 128px; border-radius: 28px; box-shadow: 0 18px 50px rgba(245,165,36,.25); }
+  #banner h1 { font-size: 96px; font-weight: 800; letter-spacing: -2px; margin-top: 28px; }
+  #banner p { font-size: 34px; color: #B8BCC4; margin-top: 14px; line-height: 1.35; }
+  #banner p b { color: #F5A524; font-weight: 600; }
+  .shot { position: absolute; border-radius: 18px; border: 2px solid #2A2E35; box-shadow: 0 30px 80px rgba(0,0,0,.6); overflow: hidden; background: #000; }
+  .shot img { display: block; width: 100%; }
+  #banner .pc { left: 790px; top: 80px; width: 860px; transform: rotate(-3deg); }
+  #banner .ph { left: 1360px; top: 120px; width: 230px; border-radius: 30px; border: 6px solid #22262D; transform: rotate(4deg); }
+
+  #tour { width: 1640px; height: 940px; }
+  #tour .pc { left: 70px; top: 70px; width: 1180px; }
+  #tour .ph1 { left: 1140px; top: 150px; width: 300px; border-radius: 34px; border: 7px solid #22262D; }
+  #tour .ph2 { left: 1330px; top: 260px; width: 280px; border-radius: 34px; border: 7px solid #22262D; }
+  #tour .cap { position: absolute; left: 70px; bottom: 44px; font-size: 26px; color: #B8BCC4; }
+  #tour .cap b { color: #F5A524; }
+</style>
+</head>
+<body>
+<div id="banner" class="frame">
+  <div class="text">
+    <img class="icon" src="icon.png" alt="">
+    <h1>ImageSorter</h1>
+    <p>Describe a moment in plain words and <b>jump to the exact second.</b> Your photos and videos, sorted on your own PC.</p>
+  </div>
+  <div class="shot pc"><img src="../screenshots/search.webp" alt=""></div>
+  <div class="shot ph"><img src="../screenshots/phone-events.webp" alt=""></div>
+</div>
+
+<div id="tour" class="frame">
+  <div class="shot pc"><img src="../screenshots/globe.webp" alt=""></div>
+  <div class="shot ph1"><img src="../screenshots/phone-travel.webp" alt=""></div>
+  <div class="shot ph2"><img src="../screenshots/android-library.webp" alt=""></div>
+  <div class="cap">On the PC, in the phone’s browser and in the Android app. <b>Everything runs at home.</b></div>
+</div>
+</body>
+</html>

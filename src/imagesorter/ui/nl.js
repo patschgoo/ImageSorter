@@ -2055,5 +2055,8 @@ window.UI_NL = {
 "Find a topic": "Zoek een onderwerp",
 "Open Library": "Bibliotheek openen",
 "Open Albums": "Albums openen",
-"Open Places": "Plaatsen openen"
+"Open Places": "Plaatsen openen",
+"Settings → Edited photos → Show originals next to their edits puts the original in the library too, as a photo of its own.": "Instellingen → Bewerkte foto’s → Originelen naast hun bewerkingen tonen zet het origineel ook in de bibliotheek, als een eigen foto.",
+"On the phone page the bar at the bottom has Library, People, Places, Travel and Albums (with Events and Folders). Under each photo, Download and Share give you the file itself, HEIC and RAW as the original or as a JPEG. The ? at the top has a short help of its own.": "Op de telefoonpagina heeft de balk onderaan Bibliotheek, Personen, Plaatsen, Reizen en Albums (met Gebeurtenissen en Mappen). Onder elke foto geven Downloaden en Delen je het bestand zelf, HEIC en RAW als origineel of als JPEG. Het ? bovenaan heeft een eigen korte hulp.",
+"At the top of the app, This phone shows the phone’s own photos and On the PC shows the library on this PC; the gear opens the app’s Settings, with How it works and Check for updates.": "Bovenaan in de app toont Deze telefoon de foto’s van de telefoon zelf en Op de pc de bibliotheek op deze pc; het tandwiel opent de Instellingen van de app, met Zo werkt het en Naar updates zoeken."
 };
