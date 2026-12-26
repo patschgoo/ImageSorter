@@ -180,3 +180,31 @@ def test_page_scripts_do_not_declare_the_same_name_twice():
             for name in re.findall(r"^(?:const|let|class)\s+([A-Za-z_$][\w$]*)", (UI / src).read_text(encoding="utf-8"), re.M):
                 assert name not in seen, f"{page}: {name} in {seen.get(name)} and {src}"
                 seen[name] = src
+
+
+def test_no_null_is_written_on_a_page():
+    """The browser's own append() and replaceChildren() write null as the word "null"; only h() leaves it out."""
+    bad = []
+    for path in sorted(UI.glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"\.(?:append|prepend|replaceChildren)\(", text):
+            depth, i, quote, own = 1, m.end(), None, ""      # own: what is written directly in the call
+            while depth and i < len(text):
+                c = text[i]
+                if quote:
+                    if c == "\\":
+                        i += 1
+                    elif c == quote:
+                        quote = None
+                elif c in "\"'`":
+                    quote = c
+                elif c in "([{":
+                    depth += 1
+                elif c in ")]}":
+                    depth -= 1
+                elif depth == 1:
+                    own += c
+                i += 1
+            if re.search(r":\s*(?:null|undefined|false)\b|&&", own):
+                bad.append(f"{path.name}:{text.count(chr(10), 0, m.start()) + 1}")
+    assert bad == []

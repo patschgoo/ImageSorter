@@ -105,6 +105,8 @@ BOOL_SETTINGS = {"honor_nomedia": True, "skip_cloud_only": True, "search_gpu": T
 MAP_TILES = "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
 MAP_CREDIT = "Map: © OpenStreetMap contributors, SRTM · style: © OpenTopoMap (CC-BY-SA)"
 HOUR = 3600
+SEARCH_PENDING = "search_download"         # setting: the search model being downloaded, to go on after a restart
+RESUME_WAITS = (0, 60, 300, 900, 3600)     # seconds between the tries to go on with model downloads
 
 
 class ApiError(Exception):
@@ -203,8 +205,48 @@ class AppServer:
         threading.Thread(target=self._phone_loop, name="phone", daemon=True).start()
         threading.Thread(target=self._keep_sorted_loop, name="keep-sorted", daemon=True).start()
         threading.Thread(target=self._xmp_loop, name="xmp-loop", daemon=True).start()
+        threading.Thread(target=self._resume_loop, name="resume-downloads", daemon=True).start()
         if not self.server:   # on a NAS, nas.py looks for new files every hour, and updates come with the image
             threading.Thread(target=self._background_loop, name="background", daemon=True).start()
+
+    def _resume_loop(self) -> None:
+        """Model downloads that were cut off (ImageSorter or the PC was closed) go on at the next start.
+        Tried a few times, because right after the PC starts there may be no internet yet."""
+        for wait in RESUME_WAITS:
+            if self._closing.wait(wait):
+                return
+            try:
+                if not self.resume_downloads():
+                    return
+            except Exception:  # noqa: BLE001 - tried again next round
+                log.warning("could not go on with a model download", exc_info=True)
+
+    def resume_downloads(self) -> bool:
+        """Start the downloads of what is turned on but not there yet. False when nothing is missing."""
+        with self.db() as conn:
+            pending = ai_models.MODELS.get(get_setting(conn, SEARCH_PENDING) or "")
+            faces = faces_stage.enabled(conn) and not ai_models.is_ready(self.data_dir, ai_faces.FACES)
+            audio = _audio_needs(self, conn) if speech_stage.enabled(conn) else []
+            videos = understand_stage.model(conn) if understand_stage.enabled(conn) else None
+            # The model for this PC differs with and without a graphics card. When the card is only missing
+            # right now, another gigabyte is not downloaded without being asked.
+            if audio and not get_setting(conn, "speech_model") and self._any_ready(ai_speech.MODELS):
+                audio = [m for m in audio if m.id not in ai_speech.MODELS]
+            if videos and (ai_models.is_ready(self.data_dir, videos)
+                           or not get_setting(conn, "understand_model") and self._any_ready(ai_vlm.MODELS)):
+                videos = None
+        if pending and not self.downloader.is_running():
+            self.use_model(pending)
+        if faces:
+            self.face_downloader.start(ai_faces.FACES)
+        if audio:
+            self.audio_downloader.start(*audio)
+        if videos:
+            self.understand_downloader.start(videos)
+        return bool(pending or faces or audio or videos)
+
+    def _any_ready(self, specs: dict) -> bool:
+        return any(ai_models.is_ready(self.data_dir, m) for m in specs.values())
 
     def _background_loop(self) -> None:
         """Every hour: look for new files (Settings, on at first). Once a week: ask GitHub for a
@@ -487,6 +529,7 @@ class AppServer:
         with self.db() as conn:
             with transaction(conn):
                 set_setting(conn, "search_model", spec.id)
+                set_setting(conn, SEARCH_PENDING, "")
             visual.requeue(conn)
         self.indexer.start()
         threading.Thread(target=self._warm_search, name="warm-search", daemon=True).start()
@@ -498,6 +541,8 @@ class AppServer:
             return "ready"
         if self.downloader.is_running():
             raise ApiError(409, "A download is already running.")
+        with self.db() as conn, transaction(conn):
+            set_setting(conn, SEARCH_PENDING, spec.id)
         self.downloader.start(spec)
         return "downloading"
 
@@ -1333,6 +1378,8 @@ def api_search_model(h: _Handler) -> None:
 
 def api_search_cancel(h: _Handler) -> None:
     h.app.downloader.cancel()
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, SEARCH_PENDING, "")
     h._json({"ok": True})
 
 
@@ -1535,8 +1582,7 @@ def api_people_enable(h: _Handler) -> None:
     with app.db() as conn, transaction(conn):
         set_setting(conn, "faces", "yes" if on else "no")
     if on and not ai_models.is_ready(app.data_dir, ai_faces.FACES):
-        if not app.face_downloader.is_running():
-            app.face_downloader.start(ai_faces.FACES)
+        app.face_downloader.start(ai_faces.FACES)
         return h._json({"status": "downloading"})
     if on:
         app.indexer.start()
@@ -1577,9 +1623,9 @@ def _audio_state(app: AppServer, conn) -> dict:
 def _start_audio(app: AppServer, conn) -> str:
     need = _audio_needs(app, conn)
     if need:
-        if not app.audio_downloader.is_running():
-            app.audio_downloader.start(*need)
+        app.audio_downloader.start(*need)   # instead of a model that is still downloading
         return "downloading"
+    app.audio_downloader.cancel()           # all there: a model chosen before is not needed any more
     app.indexer.start()
     return "on"
 
@@ -1668,9 +1714,9 @@ def _understand_state(app: AppServer, conn) -> dict:
 def _start_understand(app: AppServer, conn) -> str:
     spec = understand_stage.model(conn)
     if not ai_models.is_ready(app.data_dir, spec):
-        if not app.understand_downloader.is_running():
-            app.understand_downloader.start(spec)
+        app.understand_downloader.start(spec)   # instead of a model that is still downloading
         return "downloading"
+    app.understand_downloader.cancel()          # it is there: a model chosen before is not needed any more
     app.indexer.start()
     return "on"
 

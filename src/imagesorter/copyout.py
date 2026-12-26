@@ -2,8 +2,9 @@
 
 The originals are copied as they are (not the previews), sorted one of three ways:
 flat (all in the folder), by date (2024/2024-08-14/…) or by place (Spain/Palma/…).
-A name that is taken gets " (2)"; a file that is already there with the same size is
-skipped, so copying the same thing again only adds what is new. Files on drives that are
+A name that is taken gets " (2)"; a file that is already there with the same content is
+skipped, so copying the same thing again only adds what is new. A file gets its name only once
+it is copied completely, so a full disk or a pulled cable leaves no half photo behind. Files on drives that are
 not connected are skipped and counted. Nothing in the library changes.
 
 On a NAS the browser gets a zip file instead (zip_stream).
@@ -21,9 +22,11 @@ import zipfile
 from pathlib import Path
 
 from imagesorter import library
+from imagesorter.content_id import content_id
 
 log = logging.getLogger(__name__)
 
+PART = ".imagesorter-part"   # a copy that is not finished yet
 LAYOUTS = ("flat", "date", "place")
 MAX_ITEMS = 20000
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -69,9 +72,12 @@ def plan(conn: sqlite3.Connection, cids: list[str], layout: str) -> list[dict]:
     return out
 
 
-def _free_name(dest_dir: Path, name: str, size: int, taken: set[str]) -> Path | None:
-    """Where to copy a file of this name and size; None when the same file is there already."""
+def _free_name(dest_dir: Path, name: str, src: str, taken: set[str]) -> Path | None:
+    """Where to copy src under this name; None when the same file is there already. The same size is
+    not enough: uncompressed RAW photos all have one size, and cameras use their file names again."""
     stem, ext = os.path.splitext(name)
+    size = os.path.getsize(src)
+    src_id: str | None = None
     k = 1
     while True:
         candidate = dest_dir / (name if k == 1 else f"{stem} ({k}){ext}")
@@ -80,13 +86,41 @@ def _free_name(dest_dir: Path, name: str, size: int, taken: set[str]) -> Path | 
             if not candidate.exists():
                 taken.add(key)
                 return candidate
-            try:
-                if candidate.stat().st_size == size:
+            if _size(candidate) == size:
+                src_id = src_id or content_id(src)
+                if _content(candidate) == src_id:
                     taken.add(key)
                     return None
-            except OSError:
-                pass
         k += 1
+
+
+def _size(path: Path) -> int | None:
+    try:
+        return path.stat().st_size if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _content(path: Path) -> str | None:
+    """What is in a file at the target, or None when it cannot be read (then it is not taken for the same)."""
+    try:
+        return content_id(path)
+    except OSError:
+        return None
+
+
+def _copy(src: str, target: Path) -> None:
+    """Copy under a temporary name first; the real name appears only when everything is written."""
+    part = target.with_name(target.name + PART)
+    try:
+        shutil.copy2(src, part)
+        os.replace(part, target)
+    except BaseException:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            log.warning("could not remove the unfinished copy %s", part)
+        raise
 
 
 class Copier:
@@ -136,11 +170,11 @@ class Copier:
                     try:
                         folder = dest / it["folder"]
                         folder.mkdir(parents=True, exist_ok=True)
-                        target = _free_name(folder, it["name"], os.path.getsize(it["src"]), taken)
+                        target = _free_name(folder, it["name"], it["src"], taken)
                         if target is None:
                             counts["already"] += 1
                         else:
-                            shutil.copy2(it["src"], target)
+                            _copy(it["src"], target)
                             counts["copied"] += 1
                     except OSError:
                         log.warning("could not copy %s", it["src"], exc_info=True)

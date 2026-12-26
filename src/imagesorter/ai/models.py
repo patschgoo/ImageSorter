@@ -29,6 +29,7 @@ import shutil
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -89,6 +90,10 @@ class ModelSpec:
         """Where to get a file, in order: the user's mirror, Hugging Face, this project's copy."""
         urls = [self.url(f, _mirror)] if _mirror else []
         return urls + [self.url(f), MIRROR_RELEASE + mirror_name(f)]
+
+
+def _host(url: str) -> str:
+    return urllib.parse.urlsplit(url).netloc
 
 
 def mirror_name(f: ModelFile) -> str:
@@ -331,6 +336,7 @@ class Downloader:
 
     WINDOW = 1.0   # seconds of download that one speed measurement covers
     CHUNK = 1 << 20
+    TIMEOUT = 20   # seconds without an answer (or without any more data) before trying again
 
     def __init__(self, data_dir: Path, opener=None) -> None:
         self.data_dir = Path(data_dir)
@@ -338,6 +344,10 @@ class Downloader:
         self._lock = threading.Lock()
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
+        self._active = False                      # the worker has a download to do (changed under the lock)
+        self._specs: tuple[ModelSpec, ...] = ()   # what it downloads now
+        self._next: tuple[ModelSpec, ...] = ()    # what it downloads instead, once it has stopped
+        self._down: set[str] = set()              # sources that did not answer during this download
         self._state = {"running": False, "model": None, "done": 0, "total": 0, "error": None, "finished": None,
                        "rate": None, "eta_s": None}
         self.on_finished = None  # callback(spec) after a successful download
@@ -371,21 +381,34 @@ class Downloader:
             self._win_t, self._win_bytes = t, 0
 
     def start(self, spec: ModelSpec, *more: ModelSpec) -> bool:
-        """Download one model, or several one after the other with one progress bar."""
+        """Download one model, or several one after the other with one progress bar. If something else is
+        downloading, that stops (what is there of it is kept) and this comes next. False: already on it."""
         specs = (spec, *more)
         with self._lock:
-            if self._thread and self._thread.is_alive():
-                return False
-            self._cancel.clear()
-            self._state.update(running=True, model=spec.id, done=0, total=sum(s.download_bytes for s in specs),
-                               error=None, finished=None, rate=None, eta_s=None)
-            self._win_t, self._win_bytes, self._streamed, self._stream_s = 0.0, 0, 0, 0.0
-            self._thread = threading.Thread(target=self._run, args=specs, name="model-download", daemon=True)
+            if self._active:
+                if not self._cancel.is_set() and [s for s in self._specs if not is_ready(self.data_dir, s)] == list(specs):
+                    return False
+                self._next = specs
+                self._cancel.set()
+                return True
+            self._begin(specs)
+            self._thread = threading.Thread(target=self._work, name="model-download", daemon=True)
             self._thread.start()
             return True
 
+    def _begin(self, specs: tuple[ModelSpec, ...]) -> None:
+        """Set everything for a new download. The lock is held."""
+        self._active, self._specs, self._next = True, specs, ()
+        self._cancel.clear()
+        self._down.clear()
+        self._state.update(running=True, model=specs[0].id, done=0, total=sum(s.download_bytes for s in specs),
+                           error=None, finished=None, rate=None, eta_s=None)
+        self._win_t, self._win_bytes, self._streamed, self._stream_s = 0.0, 0, 0, 0.0
+
     def cancel(self, wait: float = 0) -> None:
-        self._cancel.set()
+        with self._lock:
+            self._next = ()
+            self._cancel.set()
         if wait and self._thread:
             self._thread.join(wait)
 
@@ -397,11 +420,16 @@ class Downloader:
         with self._lock:
             self._state.update(kw)
 
-    def _run(self, spec: ModelSpec, *more: ModelSpec) -> None:
+    def _work(self) -> None:
+        while self._run(self._specs):
+            pass
+
+    def _run(self, specs: tuple[ModelSpec, ...]) -> bool:
+        """Download these; True when another download was asked for meanwhile and comes next."""
         error = None
         try:
             offset = 0
-            for s in (spec, *more):
+            for s in specs:
                 if not is_ready(self.data_dir, s):
                     self.download(s, offset)
                 offset += s.download_bytes
@@ -411,12 +439,18 @@ class Downloader:
         except Exception as e:
             log.exception("model download failed")
             error = _friendly(e)
-        finally:
-            self._set(running=False, error=error, finished=time.time(), eta_s=None)
-            if self._streamed >= (20 << 20) and self._stream_s > 0:
-                save_speed(self.data_dir, self._streamed / self._stream_s)
-        if error is None and not self._cancel.is_set() and self.on_finished:
-            self.on_finished(spec)
+        if self._streamed >= (20 << 20) and self._stream_s > 0:
+            save_speed(self.data_dir, self._streamed / self._stream_s)
+        with self._lock:
+            if self._next:
+                self._begin(self._next)
+                return True
+            self._active = False
+            cancelled = self._cancel.is_set()
+            self._state.update(running=False, error=error, finished=time.time(), eta_s=None)
+        if error is None and not cancelled and self.on_finished:
+            self.on_finished(specs[0])
+        return False
 
     def download(self, spec: ModelSpec, offset: int = 0) -> None:
         target = model_dir(self.data_dir, spec)
@@ -441,9 +475,11 @@ class Downloader:
             return
         part = dest.with_suffix(dest.suffix + ".part")
         first_error: Exception | None = None
-        for url in spec.sources(f):
+        # A source that did not answer for one file is asked last for the others: a model has up to seven.
+        urls = sorted(spec.sources(f), key=lambda u: _host(u) in self._down)
+        for url in urls:
             try:
-                self._fetch_from(url, f, part, done_before)
+                self._fetch_from(url, f, part, done_before, last=url == urls[-1])
             except Cancelled:
                 raise
             except (urllib.error.URLError, OSError, TimeoutError) as e:
@@ -456,14 +492,21 @@ class Downloader:
             return
         raise first_error or OSError(f"{f.name} could not be downloaded.")
 
-    def _fetch_from(self, url: str, f: ModelFile, part: Path, done_before: int) -> None:
+    def _fetch_from(self, url: str, f: ModelFile, part: Path, done_before: int, last: bool = True) -> None:
+        """Get a file from one source. One that sends nothing at all gets no second try while there is
+        another source; a connection that breaks off on the way is resumed."""
         for attempt in range(4):
             have, h = self._resume_point(part, f.size)
+            before = have
             try:
                 have, h = self._stream(url, f, part, h, have, done_before)
                 break
             except (urllib.error.URLError, OSError, TimeoutError) as e:
-                if self._cancel.is_set() or attempt == 3 or isinstance(e, urllib.error.HTTPError) and e.code < 500:
+                if self._cancel.is_set() or isinstance(e, urllib.error.HTTPError) and e.code < 500:
+                    raise
+                silent = not part.exists() or part.stat().st_size <= before
+                if attempt == 3 or silent and not last:
+                    self._down.add(_host(url))
                     raise
                 log.warning("download of %s interrupted (%s), resuming", f.name, e)
                 time.sleep(2 * (attempt + 1))
@@ -492,7 +535,7 @@ class Downloader:
         if have:
             headers["Range"] = f"bytes={have}-"
         req = urllib.request.Request(url, headers=headers)
-        with self._opener(req, timeout=60) as r:
+        with self._opener(req, timeout=self.TIMEOUT) as r:
             status = getattr(r, "status", 200)
             if have and status != 206:  # server ignored the range: start over
                 have = 0

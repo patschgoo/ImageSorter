@@ -1174,7 +1174,7 @@ function renameEvent(e) {
       h("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: closePick }, h("span", { "aria-hidden": "true" }, "×"))),
     h("form", { class: "rename-form", onsubmit: (x) => { x.preventDefault(); if (name.value.trim()) save(name.value.trim()); } },
       name, h("button", { type: "submit", class: "btn primary" }, "Save")),
-    e.named ? h("button", { type: "button", class: "btn", onclick: () => save(null) }, "Back to the name ImageSorter gave it") : null);
+    ...(e.named ? [h("button", { type: "button", class: "btn", onclick: () => save(null) }, "Back to the name ImageSorter gave it")] : []));
   name.focus();
 }
 

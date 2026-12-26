@@ -202,7 +202,7 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .banner ul { margin: 6px 0 0; padding-left: 18px; color: var(--accent-text-soft); font-size: 13px; }
 
 /* Viewer ------------------------------------------------------------------ */
-.viewer { position: fixed; inset: 0; z-index: 50; display: flex; background: rgba(6, 7, 9, 0.97); }
+.viewer { position: fixed; inset: 0; z-index: 50; display: flex; background: rgba(6, 7, 9, 0.97); color: var(--text); }
 .viewer .stage { position: relative; flex: 1; min-width: 0; display: grid; place-items: center; padding: 24px 64px; }
 .viewer .stage img, .viewer .stage video { max-width: 100%; max-height: calc(100vh - 48px); object-fit: contain; border-radius: 4px; background: #000; }
 .viewer .stage video { width: 100%; height: calc(100vh - 48px); }

@@ -1185,7 +1185,7 @@ function renderIndexCard(st) {
       h("div", { class: `bar ${scanning ? "indeterminate" : ""}`, role: "progressbar", "aria-label": ix.label, ...(scanning ? {} : { "aria-valuenow": Math.round(pct), "aria-valuemin": 0, "aria-valuemax": 100 }) },
         h("span", { style: scanning ? "" : `width:${pct}%` })),
       h("p", {}, ix.phase === "scan" ? `${fmtNum(ix.found)} files found` : `${fmtNum(ix.done)} of ${fmtNum(ix.total)}`),
-      ix.compute?.fallback ? h("p", { class: "warn", title: ix.compute.reason || "" }, "Running on the processor, slower: the graphics card stopped working. It is tried again by itself.") : null,
+      ...(ix.compute?.fallback ? [h("p", { class: "warn", title: ix.compute.reason || "" }, "Running on the processor, slower: the graphics card stopped working. It is tried again by itself.")] : []),
       h("button", { type: "button", class: "btn small", onclick: async () => { try { await api("POST", "/index/stop"); toast("Pausing… finished work is kept."); } catch (e) { toast(e.message, 6000); } } }, "Pause"));
   } else {
     const sum = ix.summary || {};

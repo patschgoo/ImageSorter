@@ -6,6 +6,14 @@ how to install.
 
 ## Unreleased
 
+- **Copying out is safer:** a photo is no longer skipped when a different one with the same name and
+  size is already in the folder (it gets " (2)"), and a copy that fails, for example on a full disk,
+  leaves no half file behind.
+- **Model downloads go on by themselves** after ImageSorter or the PC was closed. Choosing another
+  speech or description model during a download now switches to it, and when Hugging Face does not
+  answer, ImageSorter changes to its own copy after 20 seconds instead of many minutes.
+- **Display:** the word "null" no longer shows under the progress bar and in four other places, and
+  the best-shot score in the viewer is readable in light mode.
 - **More help:** the Help page now also explains the phone page's bottom bar with Download and
   Share, the Android app's switch at the top (This phone, On the PC) and its gear, and Settings →
   Edited photos → Show originals next to their edits. The **?** on Settings also shows Starting,

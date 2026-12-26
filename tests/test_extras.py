@@ -111,6 +111,48 @@ def test_copy_out_by_date_skips_what_is_there(tmp_path, resolver, conn):
         copyout.plan(conn, cids, "sideways")
 
 
+def _copy_all(items, out):
+    copier = copyout.Copier()
+    copier.start(items, str(out))
+    for _ in range(200):
+        if copier.snapshot()["phase"] != "copying":
+            break
+        time.sleep(0.02)
+    return copier.snapshot()
+
+
+@pytest.mark.parametrize("size", [50_000, 9 << 20])        # hashed whole, and sampled
+def test_copy_out_keeps_a_different_photo_of_the_same_name_and_size(tmp_path, size):
+    out, src = tmp_path / "out", tmp_path / "card" / "DSC00001.ARW"
+    out.mkdir()
+    src.parent.mkdir()
+    (out / "DSC00001.ARW").write_bytes(b"a" * size)
+    src.write_bytes(b"b" * size)
+    items = [{"cid": "c1:1", "src": str(src), "folder": Path(), "name": src.name}]
+    got = _copy_all(items, out)
+    assert (got["copied"], got["already"]) == (1, 0)
+    assert (out / "DSC00001.ARW").read_bytes()[:1] == b"a" and (out / "DSC00001 (2).ARW").read_bytes() == src.read_bytes()
+    got = _copy_all(items, out)                             # again: it is there, under its second name
+    assert (got["copied"], got["already"]) == (0, 1) and len(list(out.iterdir())) == 2
+
+
+def test_copy_out_leaves_no_half_photo_behind(tmp_path, monkeypatch):
+    src = tmp_path / "a.jpg"
+    src.write_bytes(b"x" * 50_000)
+    out = tmp_path / "out"
+    real = copyout.shutil.copy2
+
+    def full(a, b):
+        Path(b).write_bytes(b"x" * 20_000)
+        raise OSError(28, "No space left on device")
+
+    items = [{"cid": "c1:1", "src": str(src), "folder": Path(), "name": "a.jpg"}]
+    monkeypatch.setattr(copyout.shutil, "copy2", full)
+    assert _copy_all(items, out)["failed"] == 1 and list(out.iterdir()) == []
+    monkeypatch.setattr(copyout.shutil, "copy2", real)
+    assert _copy_all(items, out)["copied"] == 1 and (out / "a.jpg").read_bytes() == src.read_bytes()
+
+
 def test_copy_out_names_and_zip(tmp_path):
     src = tmp_path / "a.jpg"
     src.write_bytes(b"one")

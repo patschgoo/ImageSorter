@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import threading
 import urllib.error
 
 import pytest
@@ -15,11 +16,17 @@ from PIL import Image
 from test_metadata import _make_library, needs_tools
 
 from imagesorter import indexer, jobs, updates
+from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.ai import runtime
+from imagesorter.ai import sounds as ai_sounds
+from imagesorter.ai import speech as ai_speech
+from imagesorter.ai import vlm as ai_vlm
 from imagesorter.ai.models import Downloader, ModelFile, ModelSpec
+from imagesorter.db import set_setting, transaction
 from imagesorter.jobs import Stage
 from imagesorter.scanner import add_root, scan_all
+from imagesorter.server import AppServer
 from imagesorter.stages import metadata
 
 A = bytes(range(256)) * 1024
@@ -373,3 +380,124 @@ def test_basic_reading_of_a_real_video(tmp_path):
            "-metadata", "creation_time=2022-01-02T03:04:05Z", str(clip))
     tags = metadata.read_basic(str(clip), "video", "ffmpeg")
     assert tags["QuickTime:CreateDate"] == "2022:01:02 03:04:05" and (tags["QuickTime:ImageWidth"], tags["QuickTime:ImageHeight"]) == (64, 48)
+
+
+def test_a_source_that_hangs_is_left_after_one_try(tmp_path):
+    spec = tiny(files={"a.onnx": A, "b.onnx": B, "c.json": b"c"})
+    serve = {ai_models.MIRROR_RELEASE + ai_models.mirror_name(f): d for f, d in zip(spec.files, (A, B, b"c"))}
+    good, asked = web(serve)
+    hung = []
+
+    def opener(req, timeout=60):
+        if req.full_url.startswith(ai_models.HF):
+            hung.append(timeout)
+            raise TimeoutError("timed out")
+        return good(req, timeout)
+
+    Downloader(tmp_path, opener=opener).download(spec)
+    assert ai_models.is_ready(tmp_path, spec) and len(asked) == 3
+    assert hung == [Downloader.TIMEOUT] and Downloader.TIMEOUT <= 20      # once, not four times for every file
+
+
+def test_the_only_source_left_gets_all_its_tries(tmp_path):
+    asked = []
+
+    def opener(req, timeout=60):
+        asked.append(req.full_url)
+        raise TimeoutError("timed out")
+
+    spec = tiny(files={"a.onnx": A})
+    with pytest.raises(OSError):
+        Downloader(tmp_path, opener=opener).download(spec)
+    assert len(asked) == 5                                               # one for Hugging Face, four for the copy
+
+
+# -- switching and going on -----------------------------------------------------------------------
+
+def test_another_model_takes_the_place_of_the_one_downloading(tmp_path):
+    one, two = tiny("one", {"a.onnx": A}), tiny("two", {"b.onnx": B})
+    waiting, go = threading.Event(), threading.Event()
+    serve, _ = web({one.url(one.files[0]): A, two.url(two.files[0]): B})
+
+    def opener(req, timeout=60):
+        if req.full_url == one.url(one.files[0]):
+            waiting.set()
+            go.wait(10)
+        return serve(req, timeout)
+
+    d = Downloader(tmp_path, opener=opener)
+    finished = []
+    d.on_finished = finished.append
+    assert d.start(one) and waiting.wait(10)
+    assert not d.start(one)                       # already on it
+    assert d.start(two)
+    go.set()
+    d._thread.join(20)
+    assert finished == [two] and ai_models.is_ready(tmp_path, two) and not ai_models.is_ready(tmp_path, one)
+    snap = d.snapshot()
+    assert not snap["running"] and snap["model"] == "two" and snap["error"] is None
+
+
+def test_cancel_also_drops_the_model_that_was_to_come_next(tmp_path):
+    one, two = tiny("one", {"a.onnx": A}), tiny("two", {"b.onnx": B})
+    waiting, go = threading.Event(), threading.Event()
+
+    def opener(req, timeout=60):
+        waiting.set()
+        go.wait(10)
+        return Resp(A)
+
+    d = Downloader(tmp_path, opener=opener)
+    d.start(one)
+    assert waiting.wait(10)
+    d.start(two)
+    d.cancel()
+    go.set()
+    d._thread.join(20)
+    assert not d.is_running() and not d.snapshot()["running"]
+    assert not ai_models.is_ready(tmp_path, one) and not ai_models.is_ready(tmp_path, two)
+
+
+def test_downloads_go_on_after_a_restart(tmp_path, resolver, monkeypatch):
+    monkeypatch.setenv("IMAGESORTER_MODELS", str(tmp_path / "models"))
+    started = []
+    monkeypatch.setattr(Downloader, "start", lambda self, *specs: started.append([s.id for s in specs]) or True)
+    s = AppServer(tmp_path / "data", resolver_factory=lambda: resolver)
+    try:
+        assert not s.resume_downloads() and started == []                 # nothing is turned on
+        assert s.use_model(ai_models.BEST) == "downloading"
+        with s.db() as conn, transaction(conn):
+            for key, value in (("faces", "yes"), ("audio", "yes"), ("speech_model", ai_speech.SMALL.id),
+                               ("understand", "yes"), ("understand_model", ai_vlm.QWEN35_2B.id)):
+                set_setting(conn, key, value)
+    finally:
+        s.httpd.server_close()
+    started.clear()
+    s = AppServer(tmp_path / "data", resolver_factory=lambda: resolver)
+    try:
+        assert s.resume_downloads()
+        assert started == [[ai_models.BEST.id], [ai_faces.FACES.id], [ai_speech.SMALL.id, ai_sounds.CLAP.id],
+                           [ai_vlm.QWEN35_2B.id]]
+        monkeypatch.setattr(ai_models, "is_ready", lambda d, spec: True)
+        s._model_downloaded = lambda spec: None
+        started.clear()
+        s.resume_downloads()
+        assert started == []                                              # everything is there
+    finally:
+        s.httpd.server_close()
+
+
+def test_a_missing_graphics_card_does_not_start_another_big_download(tmp_path, resolver, monkeypatch):
+    monkeypatch.setenv("IMAGESORTER_MODELS", str(tmp_path / "models"))
+    started = []
+    monkeypatch.setattr(Downloader, "start", lambda self, *specs: started.append([s.id for s in specs]) or True)
+    have = {ai_vlm.QWEN3_VL_2B.id, ai_speech.TURBO_GPU.id, ai_sounds.CLAP.id}     # what a PC with a card uses
+    monkeypatch.setattr(ai_models, "is_ready", lambda d, spec: spec.id in have)
+    s = AppServer(tmp_path / "data", resolver_factory=lambda: resolver)
+    try:
+        with s.db() as conn, transaction(conn):
+            set_setting(conn, "audio", "yes")
+            set_setting(conn, "understand", "yes")
+        assert not s.resume_downloads() and started == []
+    finally:
+        s.httpd.server_close()

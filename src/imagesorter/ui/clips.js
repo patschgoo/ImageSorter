@@ -411,7 +411,7 @@ async function openClipBin() {
     h("h2", {}, items.length ? `Clip bin: ${plural(items.length, "moment")}, ${fmtDuration(secs)}` : "Clip bin"),
     items.length ? h("p", { class: "sub" }, "This is the order in the video or timeline. Moments you mark on the phone show up here too.")
       : h("p", {}, "No moments yet. Open a video and press Add to clip bin, or mark one on the phone."),
-    items.length ? list : null,
+    ...(items.length ? [list] : []),
     h("div", { class: "actions" },
       items.length ? h("button", { type: "button", class: "btn", onclick: async () => {
         if (!(await dialogKeep({ title: "Clear the clip bin?", message: "The moments are taken out of the bin. The videos are not changed.", okLabel: "Clear", danger: true }))) return;

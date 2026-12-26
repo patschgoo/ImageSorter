@@ -98,7 +98,7 @@ async function renderScope() {
     } catch (e) { toast(e.message); }
   } }, p.hidden ? "Show in People" : "Hide");
   box.append(
-    p.cover ? h("img", { class: "face", src: faceUrl(p.cover), alt: "" }) : null,
+    ...(p.cover ? [h("img", { class: "face", src: faceUrl(p.cover), alt: "" })] : []),
     h("div", { class: "who" }, name, h("span", {}, `${plural(p.items, "photo")} and videos · a wrong photo? Open it and remove this person there.`)),
     h("div", { class: "tools" }, merge, hide, close));
 }
@@ -556,14 +556,14 @@ function gpsLogsBox() {
           h("p", { class: "sub" }, "A camera without GPS saves when, not where. Add where you were from your phone — a GPX file from a tracking app or watch, or your Google location history (Timeline export, Records.json, or a Takeout .zip) — and photos taken within 15 minutes of a point get that place. The log stays on this PC.")),
         h("button", { type: "button", class: "btn", onclick: () => file.click() }, icon("map"), "Add a GPS log…")),
       file,
-      logs.length ? h("div", { class: "gps-list", role: "list" }, logs.map((l) => h("div", { class: "row", role: "listitem" },
+      ...(logs.length ? [h("div", { class: "gps-list", role: "list" }, logs.map((l) => h("div", { class: "row", role: "listitem" },
         h("div", { class: "txt" }, h("strong", {}, nm(l.name)),
           h("span", { class: "sub" }, `${l.first.slice(0, 10)} to ${l.last.slice(0, 10)} · ${plural(l.points, "point")} · ${l.placed ? `${plural(l.placed, "photo")} placed from it` : "no photo placed from it yet"}`)),
         h("button", { type: "button", class: "btn small", onclick: async () => {
           const ok = await dialog({ title: `Remove ${nm(l.name)}?`, message: "Its points are taken out of the index, and the places that came from them. The file itself stays where it is.", okLabel: "Remove" });
           if (!ok) return;
           try { fill((await api("DELETE", `/gps-logs/${l.id}`)).logs); toast("GPS log removed."); renderPlaces(true); } catch (e) { toast(e.message); }
-        } }, "Remove")))) : null);
+        } }, "Remove"))))] : []));
   };
   file.addEventListener("change", async () => {
     const f = file.files[0];
