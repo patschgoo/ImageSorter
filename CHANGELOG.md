@@ -4,7 +4,7 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.17.0
 
 - **Set up everything:** one card above your photos turns on smart search, People, speech and
   descriptions together, instead of one offer after another. Smart search and People are ticked at
