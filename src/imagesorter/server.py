@@ -169,6 +169,7 @@ class AppServer:
         self._sync_checked = 0.0
         self.updater = updates.Installer(self.data_dir)
         self.update_info: dict | None = None     # a newer release found by the weekly check
+        self._look_at_last_update()
         self.quit_app = None                     # set by the desktop app: close ImageSorter
         self.restart_app = None                  # set by the desktop app: start it again
         self.show_app = None                     # set by the desktop app: show the window (from the tray)
@@ -302,6 +303,19 @@ class AppServer:
                     self.xmp.start(wait=True)
             except Exception:  # noqa: BLE001 - tried again next round
                 log.warning("writing XMP sidecars failed", exc_info=True)
+
+    def _look_at_last_update(self) -> None:
+        """An update that closed ImageSorter but was not installed is offered again, with a note."""
+        missing = self.updater.recover()
+        if not missing:
+            return
+        self.update_info = {"latest": missing, "newer": True, "url": updates.RELEASES_PAGE,
+                            "setup": {"name": f"ImageSorter-{missing}-setup.exe"}}   # "Update now" asks GitHub again
+        try:
+            with closing(connect(self.db_path)) as conn, transaction(conn):
+                set_setting(conn, "update_dismissed", "")
+        except Exception:  # noqa: BLE001 - only a note
+            log.warning("could not show the note about the update", exc_info=True)
 
     def check_update_now(self) -> dict:
         info = updates.check()
@@ -1550,7 +1564,7 @@ def api_update_install(h: _Handler) -> None:
         raise ApiError(400, "This copy of ImageSorter cannot update itself. Download the setup from the release page.")
 
     def ready(path: Path) -> None:
-        updates.Installer.launch(path)
+        app.updater.launch(path)
         time.sleep(0.5)
         app.quit_app()
 

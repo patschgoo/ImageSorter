@@ -1112,6 +1112,7 @@ window.UI_IT = {
 "The port must be a number from 1024 to 65535.": "La porta deve essere un numero da 1024 a 65535.",
 "The sound model is not downloaded yet.": "Il modello dei suoni non è ancora scaricato.",
 "The speech model is not downloaded yet.": "Il modello di parlato non è ancora scaricato.",
+"The setup did not finish, so this is still the old version. Try again, and wait until ImageSorter opens by itself.": "L’installazione non è terminata, quindi questa è ancora la versione precedente. Riprova e aspetta che ImageSorter si apra da solo.",
 "The update did not work.": "L’aggiornamento non è riuscito.",
 "The very same file in more than one place. ImageSorter shows it once; here is where each copy is. Pick a drive to tidy it, also a backup drive that is not connected now.": "Esattamente lo stesso file in più di un posto. ImageSorter lo mostra una volta; ecco dove si trova ogni copia. Scegli un’unità per riordinarla, anche un disco di backup non collegato ora.",
 "The viewer": "Il visualizzatore",

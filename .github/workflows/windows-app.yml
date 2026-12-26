@@ -77,6 +77,21 @@ jobs:
           $p = Start-Process -FilePath "$dir\ImageSorter.exe" -ArgumentList @("--check", "--data-dir", "$data-2") -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "The updated app failed its self-test (exit code $($p.ExitCode))" }
 
+          # "Update now": the app's own way of starting the setup after it has closed, which then opens ImageSorter.
+          $py = "import subprocess, sys; from pathlib import Path; sys.path.insert(0, 'src'); from imagesorter.updates import Installer; " +
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(3)']); i = Installer(Path(sys.argv[1])); " +
+            "i.folder.mkdir(parents=True, exist_ok=True); i.launch(Path(sys.argv[2]), p.pid); p.wait()"
+          $upd = Join-Path $env:RUNNER_TEMP "update now"
+          uv run --no-sync python -c $py $upd $setup
+          $app = $null
+          for ($i = 0; $i -lt 180 -and -not $app; $i++) { Start-Sleep 1; $app = Get-Process ImageSorter -ErrorAction SilentlyContinue }
+          $log = Join-Path $upd "updates\setup.log"
+          if (-not (Test-Path $log)) { throw "Update now did not start the setup" }
+          if (-not (Select-String -Path $log -Pattern "Installation process succeeded" -Quiet)) { Get-Content $log -Tail 40; throw "Update now did not install" }
+          if (-not $app) { throw "ImageSorter was not opened again after Update now" }
+          $app | Stop-Process -Force
+          Start-Sleep 3
+
           # A silent uninstall removes the app but keeps the library index.
           New-Item -ItemType Directory -Force $keep | Out-Null
           Set-Content (Join-Path $keep "keep.txt") "index"

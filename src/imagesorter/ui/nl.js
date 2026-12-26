@@ -1112,6 +1112,7 @@ window.UI_NL = {
 "The port must be a number from 1024 to 65535.": "De poort moet een getal van 1024 tot 65535 zijn.",
 "The sound model is not downloaded yet.": "Het geluidsmodel is nog niet gedownload.",
 "The speech model is not downloaded yet.": "Het spraakmodel is nog niet gedownload.",
+"The setup did not finish, so this is still the old version. Try again, and wait until ImageSorter opens by itself.": "De installatie is niet voltooid, dus dit is nog de oude versie. Probeer het opnieuw en wacht tot ImageSorter vanzelf opent.",
 "The update did not work.": "De update is niet gelukt.",
 "The very same file in more than one place. ImageSorter shows it once; here is where each copy is. Pick a drive to tidy it, also a backup drive that is not connected now.": "Precies hetzelfde bestand op meer dan één plek. ImageSorter toont het één keer; hier staat waar elke kopie is. Kies een schijf om hem op te ruimen, ook een back-upschijf die nu niet aangesloten is.",
 "The viewer": "De viewer",

@@ -163,3 +163,43 @@ def test_setup_asset_finds_the_signed_sums():
                       ("ImageSorter-9.9.9-setup.exe", "ImageSorter-9.9.9-SHA256SUMS.txt", "ImageSorter-9.9.9-SHA256SUMS.txt.sig")]}
     a = updates.setup_asset(rel, "9.9.9")
     assert a["sums_url"].endswith("SHA256SUMS.txt") and a["sig_url"].endswith(".sig")
+
+
+def test_launch_starts_the_setup_with_a_console(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(updates.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(updates.subprocess, "DETACHED_PROCESS", 0x00000008, raising=False)
+    monkeypatch.setattr(updates.subprocess, "Popen", lambda cmd, **kw: seen.update(cmd=cmd, **kw))
+    inst = updates.Installer(tmp_path)
+    inst.folder.mkdir()
+    inst.launch(inst.folder / "ImageSorter-99.0.0-setup.exe", pid=42, app=Path("O'Neil/ImageSorter.exe"))
+    assert seen["creationflags"] == 0x08000000    # PowerShell runs nothing with DETACHED_PROCESS
+    assert "-Id 42 " in seen["cmd"][-1] and "/RELAUNCH=1" in seen["cmd"][-1] and "O''Neil" in seen["cmd"][-1]
+    assert json.loads((inst.folder / "pending.json").read_text())["version"] == "99.0.0"
+
+
+def test_an_update_that_was_not_installed_is_shown_once(tmp_path):
+    inst = updates.Installer(tmp_path)
+    assert inst.recover() is None and inst.snapshot()["phase"] == "idle"
+    inst.folder.mkdir()
+    for version, missing in (("99.0.0", "99.0.0"), (imagesorter.__version__, None)):
+        (inst.folder / "pending.json").write_text(json.dumps({"version": version}))
+        inst = updates.Installer(tmp_path)
+        assert inst.recover() == missing
+        assert inst.snapshot()["phase"] == ("failed" if missing else "idle")
+        assert updates.Installer(tmp_path).recover() is None
+    (inst.folder / "pending.json").write_text("broken")
+    assert inst.recover() is None
+
+
+def test_the_app_offers_a_failed_update_again(tmp_path):
+    from imagesorter.server import AppServer
+
+    (tmp_path / "updates").mkdir()
+    (tmp_path / "updates" / "pending.json").write_text(json.dumps({"version": "99.0.0"}))
+    app = AppServer(tmp_path)
+    try:
+        assert app.update_info["latest"] == "99.0.0"
+        assert app.updater.snapshot()["error"] == updates.NOT_INSTALLED
+    finally:
+        app.httpd.server_close()

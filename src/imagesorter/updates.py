@@ -55,6 +55,10 @@ RELEASE_KEY_E = 65537
 _SHA256_INFO = bytes.fromhex("3031300d060960864801650304020105000420")   # DER prefix of a SHA-256 DigestInfo
 
 
+NOT_INSTALLED = ("The setup did not finish, so this is still the old version. Try again, and wait until "
+                 "ImageSorter opens by itself.")
+
+
 class UpdateError(Exception):
     pass
 
@@ -290,16 +294,47 @@ class Installer:
             raise unsigned
         return expected
 
-    @staticmethod
-    def launch(setup_path: Path, pid: int | None = None) -> None:
-        """Run the setup quietly as soon as this ImageSorter (pid) has closed; it starts the app again."""
+    def launch(self, setup_path: Path, pid: int | None = None, app: Path | None = None) -> None:
+        """Run the setup quietly as soon as this ImageSorter (pid) has closed; it starts the app again.
+        When the setup did not work, the old app (app) is opened again, and says so (see recover)."""
         pid = pid or os.getpid()
-        args = "'/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/RELAUNCH=1'"
-        script = (f"Wait-Process -Id {pid} -Timeout 120 -ErrorAction SilentlyContinue; "
-                  f"Start-Process -FilePath {_ps(str(setup_path))} -ArgumentList {args}")
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        if app is None and getattr(sys, "frozen", False):
+            app = Path(sys.executable)
+        m = re.fullmatch(r"ImageSorter-([0-9.]+)-setup\.exe", setup_path.name)
+        self._pending.write_text(json.dumps({"version": m[1] if m else ""}), encoding="utf-8")
+        args = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1", f'/LOG="{self.folder / "setup.log"}"']
+        reopen = f"if ($code -ne 0) {{ Start-Process -FilePath {_ps(str(app))} }}" if app else ""
+        script = (f"Wait-Process -Id {pid} -Timeout 120 -ErrorAction SilentlyContinue; $code = 1; "
+                  f"try {{ $p = Start-Process -FilePath {_ps(str(setup_path))} -ArgumentList {','.join(map(_ps, args))} "
+                  "-PassThru -ErrorAction Stop; $null = $p.Handle; $p.WaitForExit(); $code = $p.ExitCode } catch { }; "
+                  f"{reopen}")
+        # Never DETACHED_PROCESS here: without a console PowerShell ends at once and runs nothing
+        # (this is why "Update now" up to 0.17.0 closed ImageSorter and installed nothing).
         subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
-                         creationflags=flags, close_fds=True)
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True)
+
+    @property
+    def _pending(self) -> Path:
+        return self.folder / "pending.json"
+
+    def recover(self) -> str | None:
+        """At the start: did the update that closed ImageSorter work? The version that is still
+        missing when it did not (the state then says so), else None."""
+        try:
+            version = str(json.loads(self._pending.read_text(encoding="utf-8")).get("version") or "")
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, AttributeError):
+            version = ""
+        try:
+            self._pending.unlink(missing_ok=True)
+        except OSError:
+            log.warning("could not remove %s", self._pending)
+        if not is_newer(version):
+            return None
+        log.warning("the update to %s was not installed, see %s", version, self.folder / "setup.log")
+        self._set(phase="failed", error=NOT_INSTALLED)
+        return version
 
 
 def due(last_check: str | None, now: float | None = None) -> bool:
