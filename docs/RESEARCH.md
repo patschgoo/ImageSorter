@@ -8,7 +8,7 @@ Status (December 2026, 0.17.0): **all milestones (1 to 7) are built**, plus the 
 Docker (0.6.0), the GPS log (0.7.0), edited photos (0.8.0), phone upload, Travel and four more
 languages (0.9.0), the photo globe and fullscreen calendar (0.10.0), the Android app (0.10.0 to
 0.13.0), events, best shots and Sort folders (0.14.0), XMP sidecars and This PC (0.15.0), video
-moments and fallbacks (0.16.0) help everywhere (0.16.1) and one set-up for all AI features (0.17.0). See [GETTING_STARTED.md](GETTING_STARTED.md), section 10 and [CHANGELOG.md](../CHANGELOG.md).
+moments and fallbacks (0.16.0), help everywhere (0.16.1) and one set-up for all AI features (0.17.0). See [GETTING_STARTED.md](GETTING_STARTED.md), section 10 and [CHANGELOG.md](../CHANGELOG.md).
 VRAM figures and throughput numbers are still estimates: nothing has been measured on the target
 graphics card yet.
 
