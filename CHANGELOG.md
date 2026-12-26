@@ -4,7 +4,7 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
-## Unreleased
+## 0.17.1
 
 - **Update now works:** in the installed Windows app it downloaded the new version and closed
   ImageSorter, but then nothing was installed. **Versions up to 0.17.0 have this mistake
