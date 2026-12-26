@@ -1,6 +1,5 @@
 "use strict";
-// What happens in a video or photo: the Settings card, the offer and download
-// banner, the viewer's "What happens" section and the tag filter.
+// What happens in a video or photo: the Settings card, the viewer's "What happens" section and the tag filter.
 // Uses the helpers in app.js and audio.js (h, api, icon, S, downloadBar, ...) only when called,
 // so it loads before app.js, which draws the tag filter on start.
 
@@ -118,38 +117,10 @@ function renderUnderstandSettings(st) {
   return card;
 }
 
-function understandBanner(st, box) {
-  const u = st.understand;
-  if (!u) return;
-  const dl = u.download;
-  if (dl.running) {
-    if (S.view === "settings") return;
-    box.append(h("div", { class: "banner info" },
-      h("span", { class: "grow" }, h("strong", {}, "Downloading the model that describes videos… "), ...downloadBar(dl)),
-      h("button", { type: "button", class: "btn small", onclick: cancelUnderstandDownload }, "Cancel")));
-  } else if (dl.error && u.enabled) {
-    box.append(h("div", { class: "banner" },
-      h("span", { class: "grow" }, h("strong", {}, "The download of the description model stopped. "), dl.error),
-      h("button", { type: "button", class: "btn primary small", onclick: () => enableUnderstand(true) }, "Try again")));
-  } else if (!u.enabled && st.library.videos > 0 && st.search?.ready &&
-      // One offer at a time: this one comes after the speech offer was answered.
-      (st.audio?.enabled || localStorage.getItem("hideAudioOffer") === "1") &&
-      localStorage.getItem("hideUnderstandOffer") !== "1") {
-    box.append(h("div", { class: "banner offer" },
-      h("span", { class: "ico" }, icon("video")),
-      h("span", { class: "grow" }, h("strong", {}, "Know what happens in each video. "),
-        "Get a short description of every part, and tags like “beach” or “birthday”, to find the right clip quickly. ",
-        u.bytes ? `One-time download of ${fmtSize(u.bytes)}; everything then runs on this PC.` : "Everything runs on this PC."),
-      h("button", { type: "button", class: "btn primary small", onclick: () => enableUnderstand(true) }, "Turn on"),
-      h("button", { type: "button", class: "btn small", onclick: () => { localStorage.setItem("hideUnderstandOffer", "1"); renderBanner(st); } }, "Not now")));
-  }
-}
-
 function onUnderstandState(prev, st) {
   if (!prev || S.view !== "settings") return;
   const a = prev.understand || {}, b = st.understand || {};
-  if (a.enabled !== b.enabled || a.ready !== b.ready || a.download?.running !== b.download?.running ||
-      (b.download?.running && Date.now() - (S.lastUnderstand || 0) > 1500) ||
+  if (a.enabled !== b.enabled || a.ready !== b.ready ||
       (b.done !== a.done && Date.now() - (S.lastUnderstand || 0) > 5000)) {
     S.lastUnderstand = Date.now();
     renderSettings();

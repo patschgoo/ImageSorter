@@ -8,7 +8,7 @@ const HELP = [
     "Click Add folder (in Folders or on the left) and choose the folders with your photos and videos: Pictures, a phone backup, a USB drive, a NAS share. Folders inside are included.",
     "ImageSorter reads them in the background: dates, places and cameras first, then previews. You can use the library while it works; the card at the bottom left shows what it is doing, and Pause stops it until you continue.",
     "Your files are never moved, changed or uploaded. ImageSorter keeps its index and previews in its own folder (Settings → Your library index).",
-    "Smart search, People, speech and descriptions are switched on in Settings. Each downloads its AI model once; after that everything runs on this PC.",
+    "Smart search, People, speech and descriptions each download an AI model once; after that everything runs on this PC. Tick what you want on the Set up everything card above your photos. The rest can be added any time in Settings → Downloads and space.",
   ]],
   ["library", "Library and dates", [
     "The library shows everything, newest first, by month. Filter by Photos or Videos, by where it came from (camera, WhatsApp, Telegram…), by kind and by tag.",
@@ -115,7 +115,8 @@ const HELP = [
   ]],
   ["downloads", "Downloads and space", [
     "Settings → Downloads and space lists what each AI feature downloads, how big it is and about how long it takes, and how much room the index takes on the disk.",
-    "While a model downloads you see its speed and the time left. Times are estimated from your last download (50 Mbit/s before the first). After a download ImageSorter goes through the library once; that takes much longer than the download.",
+    "Set up the rest turns on every feature that is still missing; Download and turn on does it for one.",
+    "Models download one after another. One bar shows how much is done and the time left, and after a restart it goes on by itself. Times are estimated from your last download (50 Mbit/s before the first). After a download ImageSorter goes through the library once; that takes much longer than the download.",
     "Included and not downloaded: ExifTool, FFmpeg, the towns and world map, and Windows’ text recognition. Tailscale, Syncthing and Claude Desktop are separate programs.",
   ]],
   ["fallbacks", "When a download or the graphics card fails", [

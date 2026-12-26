@@ -25,22 +25,22 @@ function modelRows(st) {
   if (s) {
     for (const m of s.models) {
       if (m.gpu_only && !s.gpu && !m.ready) continue;
-      rows.push({ feature: "Smart search", title: m.title, bytes: m.bytes, ready: m.ready,
+      rows.push({ feature: "Smart search", key: m.id === s.model && !s.ready ? "search" : null, title: m.title, bytes: m.bytes, ready: m.ready,
         dl: s.download.running && s.download.model === m.id ? s.download : null });
     }
   }
-  if (st.people) rows.push({ feature: "People", title: "Face models", bytes: st.people.bytes, ready: st.people.ready,
+  if (st.people) rows.push({ feature: "People", key: "people", title: "Face models", bytes: st.people.bytes, ready: st.people.ready,
     dl: st.people.download.running ? st.people.download : null });
   if (st.audio) {
     const a = st.audio;
     const cur = (a.models || []).find((m) => m.id === a.model);
-    rows.push({ feature: "What is said and heard", title: cur ? cur.title : "Speech and sound models",
+    rows.push({ feature: "What is said and heard", key: "speech", title: cur ? cur.title : "Speech and sound models",
       bytes: a.ready ? (cur?.bytes || 0) : a.bytes, ready: a.ready, dl: a.download.running ? a.download : null });
   }
   if (st.understand) {
     const u = st.understand;
     const cur = (u.models || []).find((m) => m.id === u.model);
-    rows.push({ feature: "What happens in videos and Ask", title: cur ? cur.title : "Description model",
+    rows.push({ feature: "What happens in videos and Ask", key: "videos", title: cur ? cur.title : "Description model",
       bytes: cur?.bytes || u.bytes, ready: u.ready, dl: u.download.running ? u.download : null });
   }
   return rows;
@@ -63,18 +63,21 @@ async function fillDownloadsCard(card, st) {
     "Each AI feature downloads its model once, from Hugging Face, when you turn it on; after that it runs on this PC without the internet."));
 
   // AI models
+  const rest = setupRest(st, bps);        // setup.js
+  if (rest) card.append(rest);
   const table = h("div", { class: "dl-table", role: "table", "aria-label": "AI models" });
   table.append(h("div", { class: "dl-row head", role: "row" },
     h("span", { role: "columnheader" }, "Feature"), h("span", { role: "columnheader" }, "Size"),
     h("span", { role: "columnheader" }, "Status")));
   for (const r of modelRows(st)) {
-    const status = r.dl ? h("span", {}, "Downloading: ", dlText(r.dl))
+    const status = r.dl ? r.dl.waiting ? h("span", {}, dlText(r.dl)) : h("span", {}, "Downloading: ", dlText(r.dl))
       : r.ready ? h("span", { class: "ok" }, icon("check"), "Downloaded")
       : h("span", { class: "sub" }, `Not downloaded · ${dlEstimate(r.bytes, bps)} to download`);
+    const get = r.key && !r.ready && !r.dl ? h("button", { type: "button", class: "btn small", onclick: () => startSetup([r.key]) }, "Download and turn on") : null;
     table.append(h("div", { class: "dl-row", role: "row" },
       h("span", { role: "cell" }, h("strong", {}, r.feature), h("span", { class: "sub" }, r.title)),
       h("span", { role: "cell", class: "num" }, fmtSize(r.bytes)),
-      h("span", { role: "cell" }, status)));
+      h("span", { role: "cell", class: "dl-status" }, status, get)));
   }
   card.append(table);
   card.append(h("p", { class: "sub" }, bps

@@ -8,11 +8,13 @@ import hashlib
 import io
 import json
 import threading
+import time
 import urllib.error
 
 import pytest
 from conftest import HAS_FFMPEG, write
 from PIL import Image
+from test_app import call
 from test_metadata import _make_library, needs_tools
 
 from imagesorter import indexer, jobs, updates
@@ -500,4 +502,135 @@ def test_a_missing_graphics_card_does_not_start_another_big_download(tmp_path, r
             set_setting(conn, "understand", "yes")
         assert not s.resume_downloads() and started == []
     finally:
+        s.httpd.server_close()
+
+
+# -- set up everything: one start, one after another, one cancel ---------------------
+
+def held_web(files: dict[str, bytes]):
+    """Like web(), but every file waits for its own go."""
+    serve, _ = web(files)
+    asked, go = [], {url: threading.Event() for url in files}
+
+    def opener(req, timeout=60):
+        asked.append(req.full_url)
+        assert go[req.full_url].wait(10)
+        return serve(req, timeout)
+
+    return opener, asked, go
+
+
+def until(check, seconds=10):
+    end = time.time() + seconds
+    while not check():
+        assert time.time() < end, "took too long"
+        threading.Event().wait(0.01)       # sleep() does nothing in these tests
+
+
+def test_downloads_that_share_a_queue_run_one_after_another(tmp_path):
+    specs = [tiny("one", {"a.onnx": A}), tiny("two", {"b.onnx": B}), tiny("three", {"c.onnx": A})]
+    urls = [s.url(s.files[0]) for s in specs]
+    opener, asked, go = held_web(dict(zip(urls, (A, B, A))))
+    line = ai_models.DownloadQueue()
+    first, second, third = (Downloader(tmp_path, opener=opener, queue=line) for _ in specs)
+    for d, spec in zip((first, second, third), specs):
+        assert d.start(spec)
+    until(lambda: asked == urls[:1])
+    assert [d.snapshot()["waiting"] for d in (first, second, third)] == [False, True, True]
+    second.cancel(wait=5)                                # one that waits can be cancelled at once
+    assert not second.is_running() and not second.snapshot()["running"] and asked == urls[:1]
+    go[urls[0]].set()
+    until(lambda: asked == [urls[0], urls[2]])           # the third moves up
+    assert ai_models.is_ready(tmp_path, specs[0]) and not third.snapshot()["waiting"]
+    go[urls[2]].set()
+    third._thread.join(10)
+    assert ai_models.is_ready(tmp_path, specs[2]) and not ai_models.is_ready(tmp_path, specs[1])
+
+
+def test_a_failed_download_lets_the_next_one_start_and_can_be_dropped(tmp_path):
+    bad, good = tiny("bad", {"a.onnx": A}), tiny("good", {"b.onnx": B})
+    line = ai_models.DownloadQueue()
+    opener = web({good.url(good.files[0]): B})[0]
+    d1, d2 = Downloader(tmp_path, opener=opener, queue=line), Downloader(tmp_path, opener=opener, queue=line)
+    d1.start(bad)
+    d2.start(good)
+    d1._thread.join(20)
+    d2._thread.join(20)
+    assert "answered 404" in d1.snapshot()["error"] and ai_models.is_ready(tmp_path, good)
+    d1.cancel()
+    assert d1.snapshot()["error"] is None
+
+
+def test_set_up_everything(tmp_path, resolver, monkeypatch):
+    monkeypatch.setenv("IMAGESORTER_MODELS", str(tmp_path / "models"))
+    search, faces, small, clap, vlm = (tiny(n, {f"{n}.onnx": A}) for n in ("s", "f", "w", "c", "v"))
+    monkeypatch.setattr("imagesorter.server.visual.active_model", lambda conn: search)
+    monkeypatch.setitem(ai_models.MODELS, "s", search)
+    monkeypatch.setattr(ai_faces, "FACES", faces)
+    monkeypatch.setattr("imagesorter.server.speech_stage.speech_model", lambda conn: small)
+    monkeypatch.setattr(ai_sounds, "CLAP", clap)
+    monkeypatch.setattr("imagesorter.server.understand_stage.model", lambda conn: vlm)
+    urls = {s.id: s.url(s.files[0]) for s in (search, faces, small, clap, vlm)}
+    opener, asked, go = held_web({u: A for u in urls.values()})
+    s = AppServer(tmp_path / "data", resolver_factory=lambda: resolver)
+    s.indexer.start = lambda *a: None
+    s._warm_search = lambda: None
+    for d in s.downloaders.values():
+        d._opener = opener
+    threading.Thread(target=s.httpd.serve_forever, daemon=True).start()
+    try:
+        assert call(s, "POST", "/api/setup/start", {"features": []})[0] == 400
+        assert call(s, "POST", "/api/setup/start", {"features": ["nope"]})[0] == 400
+        assert call(s, "GET", "/api/state")[1]["downloads"] == {
+            "running": False, "done": 0, "total": 0, "parts": [], "speed_bps": None, "eta_s": None}
+        status, out, _ = call(s, "POST", "/api/setup/start", {"features": ["search", "people", "speech", "videos"]})
+        assert status == 200 and set(out["status"].values()) == {"downloading"}
+        until(lambda: asked == [urls["s"]])
+        st = call(s, "GET", "/api/state")[1]
+        assert [(p["key"], p["status"]) for p in st["downloads"]["parts"]] == [
+            ("search", "now"), ("people", "waiting"), ("speech", "waiting"), ("videos", "waiting")]
+        assert st["downloads"]["running"] and st["downloads"]["total"] == 5 * len(A)
+        assert st["search"]["offer_dismissed"] and st["people"]["enabled"] and st["audio"]["enabled"] and st["understand"]["enabled"]
+        go[urls["s"]].set()
+        go[urls["f"]].set()
+        until(lambda: asked[-1] == urls["w"])
+        until(lambda: call(s, "GET", "/api/state")[1]["search"]["ready"])
+        parts = call(s, "GET", "/api/state")[1]["downloads"]["parts"]
+        assert [p["status"] for p in parts] == ["ready", "ready", "now", "waiting"]
+        # Cancel: what is ready stays on, the rest is off and does not come back after a restart.
+        assert call(s, "POST", "/api/setup/cancel")[0] == 200
+        go[urls["w"]].set()
+        until(lambda: not call(s, "GET", "/api/state")[1]["downloads"]["running"])
+        st = call(s, "GET", "/api/state")[1]
+        assert st["search"]["ready"] and st["people"]["enabled"] and not st["audio"]["enabled"] and not st["understand"]["enabled"]
+        assert urls["c"] not in asked and urls["v"] not in asked and st["search"]["offer_dismissed"]
+        assert not s.resume_downloads()
+    finally:
+        s.httpd.shutdown()
+        s.httpd.server_close()
+
+
+def test_cancelling_the_set_up_before_search_is_there_offers_it_again(tmp_path, resolver, monkeypatch):
+    monkeypatch.setenv("IMAGESORTER_MODELS", str(tmp_path / "models"))
+    s = AppServer(tmp_path / "data", resolver_factory=lambda: resolver)
+    threading.Thread(target=s.httpd.serve_forever, daemon=True).start()
+    go = threading.Event()
+
+    def opener(req, timeout=60):
+        go.wait(10)
+        raise urllib.error.URLError("offline")
+
+    for d in s.downloaders.values():
+        d._opener = opener
+    try:
+        call(s, "POST", "/api/setup/start", {"features": ["search", "people"]})
+        assert call(s, "GET", "/api/state")[1]["search"]["offer_dismissed"]
+        call(s, "POST", "/api/setup/cancel")
+        go.set()
+        until(lambda: not call(s, "GET", "/api/state")[1]["downloads"]["running"])
+        st = call(s, "GET", "/api/state")[1]
+        assert not st["search"]["offer_dismissed"] and not st["people"]["enabled"] and not st["downloads"]["parts"]
+        assert not s.resume_downloads()
+    finally:
+        s.httpd.shutdown()
         s.httpd.server_close()

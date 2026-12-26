@@ -331,6 +331,39 @@ class Cancelled(Exception):
     pass
 
 
+class DownloadQueue:
+    """Lets downloads that share it run one after another, in the order they were started."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._line: list = []
+        self.since = 0.0   # when the line last went from empty to busy: these downloads belong together
+
+    def join(self, who) -> None:
+        with self._cond:
+            if not self._line:
+                self.since = time.time()
+            if who not in self._line:
+                self._line.append(who)
+
+    def leave(self, who) -> None:
+        with self._cond:
+            if who in self._line:
+                self._line.remove(who)
+            self._cond.notify_all()
+
+    def wait(self, who, cancel: threading.Event) -> bool:
+        """Until it is this one's turn. False: it was cancelled first."""
+        with self._cond:
+            while not cancel.is_set() and self._line[0] is not who:
+                self._cond.wait()
+            return not cancel.is_set()
+
+    def wake(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+
 class Downloader:
     """Downloads one model in a background thread; `snapshot()` reports progress."""
 
@@ -338,8 +371,9 @@ class Downloader:
     CHUNK = 1 << 20
     TIMEOUT = 20   # seconds without an answer (or without any more data) before trying again
 
-    def __init__(self, data_dir: Path, opener=None) -> None:
+    def __init__(self, data_dir: Path, opener=None, queue: DownloadQueue | None = None) -> None:
         self.data_dir = Path(data_dir)
+        self._queue = queue or DownloadQueue()
         self._opener = opener or urllib.request.urlopen
         self._lock = threading.Lock()
         self._cancel = threading.Event()
@@ -349,7 +383,7 @@ class Downloader:
         self._next: tuple[ModelSpec, ...] = ()    # what it downloads instead, once it has stopped
         self._down: set[str] = set()              # sources that did not answer during this download
         self._state = {"running": False, "model": None, "done": 0, "total": 0, "error": None, "finished": None,
-                       "rate": None, "eta_s": None}
+                       "rate": None, "eta_s": None, "waiting": False, "started": None}
         self.on_finished = None  # callback(spec) after a successful download
         self._win_t = 0.0        # speed: bytes received in the current one-second window
         self._win_bytes = 0
@@ -390,6 +424,7 @@ class Downloader:
                     return False
                 self._next = specs
                 self._cancel.set()
+                self._queue.wake()
                 return True
             self._begin(specs)
             self._thread = threading.Thread(target=self._work, name="model-download", daemon=True)
@@ -397,18 +432,23 @@ class Downloader:
             return True
 
     def _begin(self, specs: tuple[ModelSpec, ...]) -> None:
-        """Set everything for a new download. The lock is held."""
+        """Set everything for a new download, last in the line (or where the one it replaces was).
+        The lock is held."""
+        self._queue.join(self)
         self._active, self._specs, self._next = True, specs, ()
         self._cancel.clear()
         self._down.clear()
         self._state.update(running=True, model=specs[0].id, done=0, total=sum(s.download_bytes for s in specs),
-                           error=None, finished=None, rate=None, eta_s=None)
+                           error=None, finished=None, rate=None, eta_s=None, waiting=True, started=time.time())
         self._win_t, self._win_bytes, self._streamed, self._stream_s = 0.0, 0, 0, 0.0
 
     def cancel(self, wait: float = 0) -> None:
         with self._lock:
             self._next = ()
             self._cancel.set()
+            if not self._active:
+                self._state["error"] = None   # nothing left to try again
+        self._queue.wake()
         if wait and self._thread:
             self._thread.join(wait)
 
@@ -428,6 +468,9 @@ class Downloader:
         """Download these; True when another download was asked for meanwhile and comes next."""
         error = None
         try:
+            if not self._queue.wait(self, self._cancel):
+                raise Cancelled
+            self._set(waiting=False)
             offset = 0
             for s in specs:
                 if not is_ready(self.data_dir, s):
@@ -447,7 +490,8 @@ class Downloader:
                 return True
             self._active = False
             cancelled = self._cancel.is_set()
-            self._state.update(running=False, error=error, finished=time.time(), eta_s=None)
+            self._state.update(running=False, waiting=False, error=error, finished=time.time(), eta_s=None)
+            self._queue.leave(self)
         if error is None and not cancelled and self.on_finished:
             self.on_finished(specs[0])
         return False

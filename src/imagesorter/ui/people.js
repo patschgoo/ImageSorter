@@ -360,19 +360,6 @@ function renderPeopleSettings(st) {
   return card;
 }
 
-function peopleBanner(st, box) {
-  const ps = st.people;
-  if (!ps || !ps.download) return;
-  if (ps.download.running && S.view !== "people") {
-    const dl = ps.download;
-    const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
-    box.append(h("div", { class: "banner info" },
-      h("span", { class: "grow" }, h("strong", {}, "Downloading the face models… "), dlText(dl),
-        h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` }))),
-      h("button", { type: "button", class: "btn small", onclick: async () => { await api("POST", "/people/cancel"); pollSoon(); } }, "Cancel")));
-  }
-}
-
 function onPeopleState(prev, st) {
   $("#nav-places").textContent = st.places?.items ? fmtNum(st.places.items) : "";
   if (!prev) return;

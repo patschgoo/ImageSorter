@@ -6,6 +6,12 @@ how to install.
 
 ## Unreleased
 
+- **Set up everything:** one card above your photos turns on smart search, People, speech and
+  descriptions together, instead of one offer after another. Smart search and People are ticked at
+  first; you see the size and time before you start. The models download one after another with one
+  progress bar and one Cancel. Settings → Downloads and space has **Set up the rest** and a
+  **Download and turn on** button for each missing feature. Turning a feature off also stops its
+  download. In all six languages.
 - **Copying out is safer:** a photo is no longer skipped when a different one with the same name and
   size is already in the folder (it gets " (2)"), and a copy that fails, for example on a full disk,
   leaves no half file behind.

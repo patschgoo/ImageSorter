@@ -261,6 +261,24 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .banner.offer { border-color: var(--accent-line); background: linear-gradient(90deg, var(--offer-a), var(--offer-b)); }
 .banner.offer .ico svg { width: 22px; height: 22px; stroke: var(--accent); }
 .banner .bar { margin-top: 8px; max-width: 420px; }
+
+/* Set up everything (setup.js) */
+.su-card { display: block; max-width: 760px; }
+.su-card h2 { margin: 0 0 6px; font-size: 18px; color: var(--text-strong); }
+.su { display: flex; gap: 12px; align-items: center; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.su:first-child { border-top: 0; }
+.su input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.su-t { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--text); }
+.su-t span, .su-sum { color: var(--muted); font-size: 13px; }
+.su-n { white-space: nowrap; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
+.su-sum { margin: 12px 0 10px; }
+.su-b { display: flex; gap: 8px; flex-wrap: wrap; }
+.su-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.su-chip { display: inline-flex; gap: 6px; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line-strong); color: var(--text); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.su-chip.ready b { color: var(--good); }
+.su-chip.now { border-color: var(--accent); }
+.su-chip.error { border-color: var(--warn); }
+.su-chip.error b { color: var(--warn); }
 .choice { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line-strong); }
 .choice.on { border-color: var(--accent); background: var(--accent-bg); }
 .choice .txt { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
@@ -631,6 +649,7 @@ body.selecting .tile .src { display: none; }
 .dl-row.head { color: var(--muted); font-size: 12.5px; border-top: 0; padding-bottom: 4px; }
 .dl-row > span:first-child { display: flex; flex-direction: column; }
 .dl-row .sub, #downloads-card .sub { color: var(--muted); font-size: 13px; }
+.dl-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .dl-row .num, .space-parts .num { font-variant-numeric: tabular-nums; }
 #downloads-card .ok, .program .ok { color: var(--good); display: inline-flex; align-items: center; gap: 5px; }
 #downloads-card .ok svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; }

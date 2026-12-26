@@ -81,6 +81,18 @@ def test_every_page_text_has_german():
     assert not missing, missing[:20]
 
 
+def test_every_set_up_text_has_german():
+    """The texts of the "Set up everything" card, banner and buttons (setup.js) are all in de.js."""
+    d = _dictionary()
+    js = re.sub(r"^\s*//.*$|\s//\s.*$", "", (UI / "setup.js").read_text(encoding="utf-8"), flags=re.M)
+    texts = re.findall(r'"([A-Z][^"]*[a-z][^"]*)"', js)
+    texts += [re.sub(r"\$\{[^}]*\}", "{0}", t) for t in re.findall(r"`([A-Z][^`]*)`", js) if "{fmtSize" not in t]
+    texts += [f"One download of {{0}}, {{1}} {how}. Everything then runs on this PC." for how in ("at 50 Mbit/s", "on your connection")]
+    assert len(texts) > 25
+    missing = sorted({t for t in texts if t not in d and t.strip() not in d} - {"POST"})
+    assert not missing, missing
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
 def test_tr_in_german_and_english():
     script = """

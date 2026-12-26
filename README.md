@@ -102,7 +102,7 @@ Tap a topic to open it. The tiles above jump to their topic.
 </p>
 
 Type what you remember. Without the AI it finds file and folder names, cameras, apps, dates and text
-in pictures. Each AI part is switched on in Settings and downloads its model once.
+in pictures. **Set up everything** turns on the AI parts you tick; each downloads its model once.
 
 - **Smart search**: describe a scene ("dog in the snow", "ein Zug am Bahnhof", "receipt") in English,
   German and many other languages. Videos are looked at every 2 seconds, so a match opens at its second

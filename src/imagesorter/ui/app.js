@@ -121,6 +121,7 @@ function fmtWait(sec) {
 }
 // Progress of a model download: "42% · 210 MB of 504 MB · 6.1 MB/s · about 1 min left".
 function dlText(dl) {
+  if (dl.waiting) return "Waiting for its turn";
   const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
   const parts = [`${pct}%`, `${fmtSize(dl.done)} of ${fmtSize(dl.total)}`];
   if (dl.rate) parts.push(`${fmtDec(dl.rate / 1e6, dl.rate < 1e7 ? 1 : 0)} MB/s`);
@@ -1216,6 +1217,7 @@ window.addEventListener("resize", () => { const c = document.getElementById("ind
 
 function renderBanner(st) {
   const box = $("#banner");
+  const focused = box.contains(document.activeElement) ? document.activeElement : null;
   box.innerHTML = "";
   const setup = st.setup;
   if (setup.installing) {
@@ -1227,32 +1229,8 @@ function renderBanner(st) {
       setup.winget ? h("button", { type: "button", class: "btn primary small", onclick: installExiftool }, "Install automatically") : null,
       h("button", { type: "button", class: "btn small", onclick: chooseExiftool }, "Choose exiftool.exe…")));
   }
-  const ss = st.search;
-  if (ss && ss.download.running) {
-    const dl = ss.download;
-    const pct = dl.total ? Math.round((100 * dl.done) / dl.total) : 0;
-    box.append(h("div", { class: "banner info" },
-      h("span", { class: "grow" }, h("strong", {}, "Downloading smart search… "), dlText(dl),
-        h("div", { class: "bar", role: "progressbar", "aria-label": "Download", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` }))),
-      h("button", { type: "button", class: "btn small", onclick: cancelDownload }, "Cancel")));
-  } else if (ss && ss.download.error) {
-    box.append(h("div", { class: "banner" },
-      h("span", { class: "grow" }, h("strong", {}, "The smart search download stopped. "), ss.download.error),
-      h("button", { type: "button", class: "btn primary small", onclick: () => useModel(ss.download.model) }, "Try again")));
-  } else if (ss && !ss.ready && !ss.offer_dismissed && st.library.media > 0) {
-    const m = ss.models.find((x) => x.id === ss.model) || ss.models[0];
-    box.append(h("div", { class: "banner offer" },
-      h("span", { class: "ico" }, icon("spark")),
-      h("span", { class: "grow" }, h("strong", {}, "Turn on smart search. "),
-        "Describe what you’re looking for, like “dog in the snow” or “birthday cake”, and ImageSorter finds it, even the right moment in a video. ",
-        `One-time download of ${fmtSize(m.bytes)}; everything then runs on this PC.`),
-      h("button", { type: "button", class: "btn primary small", onclick: () => useModel(m.id) }, "Turn on"),
-      h("button", { type: "button", class: "btn small", onclick: async () => { try { await api("POST", "/search/dismiss"); pollSoon(); } catch (e) { toast(e.message, 6000); } } }, "Not now")));
-  }
+  setupBanner(st, box);                   // setup.js
   updateBanner(st, box);                  // settings2.js
-  peopleBanner(st, box);
-  audioBanner(st, box);
-  understandBanner(st, box);
   if (typeof clipsBanner === "function") clipsBanner(st, box);
   const problems = st.indexer.problems || [];
   if (problems.length && !st.indexer.running && sessionStorage.getItem("hideProblems") !== String(st.indexer.finished_at)) {
@@ -1262,6 +1240,7 @@ function renderBanner(st) {
         h("button", { type: "button", class: "link", onclick: (e) => { list.hidden = !list.hidden; e.target.textContent = tr(list.hidden ? "Show" : "Hide"); } }, "Show"), list),
       h("button", { type: "button", class: "btn small", onclick: () => { sessionStorage.setItem("hideProblems", String(st.indexer.finished_at)); renderBanner(st); } }, "Dismiss")));
   }
+  if (focused && box.contains(focused)) focused.focus({ preventScroll: true });   // the set-up card stays between polls
 }
 
 let pollTimer;
@@ -1272,8 +1251,7 @@ async function poll() {
   try {
     onState(await api("GET", "/state"));
   } catch { /* server restarting or closing */ }
-  const busy = S.state?.indexer.running || S.state?.search?.download.running || S.state?.people?.download.running ||
-    S.state?.audio?.download.running || S.state?.move?.phase === "copying" || S.state?.copy?.phase === "copying" ||
+  const busy = S.state?.indexer.running || S.state?.downloads?.running || S.state?.move?.phase === "copying" || S.state?.copy?.phase === "copying" ||
     S.state?.update?.install?.phase === "downloading";
   pollTimer = setTimeout(poll, busy ? 1000 : 3000);
 }
@@ -1291,15 +1269,11 @@ function onState(st) {
     ? "Describe what you’re looking for: dog in the snow, receipt, sunset at the beach…"
     : "Search file names, text in pictures, cameras, apps, dates…");
   if (prev && prev.search?.ready !== smart && S.filters.q) loadMore(true);
-  if (prev && S.view === "settings" && (prev.search?.download.running !== st.search?.download.running ||
-      (st.search?.download.running && Date.now() - (S.lastSettings || 0) > 1500))) {
-    S.lastSettings = Date.now();
-    renderSettings();
-  }
   $("#nav-count").textContent = st.library.media ? fmtNum(st.library.media) : "";
   onPeopleState(prev, st);
   onAudioState(prev, st);
   onUnderstandState(prev, st);
+  onSetupState(prev, st);                  // setup.js
   onExtrasState(prev, st);                 // settings2.js, collect.js
   const changed = !prev || prev.indexer.phase !== st.indexer.phase || prev.indexer.running !== st.indexer.running ||
     prev.library.roots !== st.library.roots;

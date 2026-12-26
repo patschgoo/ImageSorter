@@ -79,9 +79,14 @@ the mouse along it to see the month under it, and click (or drag and let go) to 
 On the phone page the calendar button next to *All / Photos / Videos* opens the month view, with
 the years above it to jump between them.
 
-**Smart search.** After the first indexing, a banner offers **Turn on smart search**. It downloads
-the search model once (504 MB; you can keep using the app meanwhile, and an interrupted download
-continues where it stopped). Then a new step, *Making pictures searchable*, looks at every photo and
+**Set up everything.** After your first folder, one card above your photos lists the four AI
+features (smart search, People, what is said and heard, what happens in videos and Ask) with their
+sizes. Smart search and People are ticked at first; tick what you want and click the button. The
+models are downloaded one after another, with one bar for all of them and one **Cancel**. You can keep
+using the app meanwhile, and an interrupted download continues where it stopped, also after a
+restart. What you leave out can be added any time in Settings → Downloads and space.
+
+**Smart search.** Its model is downloaded once (504 MB). Then a new step, *Making pictures searchable*, looks at every photo and
 at every video every 2 seconds. With a graphics card this is quick; on the processor alone it can
 take around an hour per 10,000 photos, so leave it running. Pause works as for the other steps,
 and you can search while it works (pictures it has not looked at yet are not found yet).
@@ -457,7 +462,8 @@ happens in videos).
 the world map, Windows' text recognition), what each AI feature downloads, how big it is and about
 how long it takes on your connection (50 Mbit/s is assumed until the first download measures yours),
 and how much room the index takes, part by part. While a model downloads, its speed and the time left
-are shown. Under **Programs you can add**, **Install** installs Tailscale or Syncthing with winget,
+are shown. **Set up the rest** turns on every feature that is still missing, **Download and turn on** one
+of them. Under **Programs you can add**, **Install** installs Tailscale or Syncthing with winget,
 the installer built into Windows (Windows may ask for permission; without winget you get the
 download page), and **For the phone…** shows QR codes to the phone apps. ImageSorter cannot install
 anything on a phone; the Android app comes from the QR code in Settings → Phone.

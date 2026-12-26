@@ -1,5 +1,5 @@
 "use strict";
-// Speech and sounds: the Settings card, the offer and download banner, and
+// Speech and sounds: the Settings card and
 // what the viewer shows about what is said in a video.
 // Uses the helpers in app.js (h, api, icon, S, ...).
 
@@ -100,36 +100,10 @@ function renderAudioSettings(st) {
   return card;
 }
 
-function audioBanner(st, box) {
-  const a = st.audio;
-  if (!a) return;
-  const dl = a.download;
-  if (dl.running) {
-    if (S.view === "settings") return;
-    box.append(h("div", { class: "banner info" },
-      h("span", { class: "grow" }, h("strong", {}, "Downloading the speech and sound models… "), ...downloadBar(dl)),
-      h("button", { type: "button", class: "btn small", onclick: cancelAudioDownload }, "Cancel")));
-  } else if (dl.error && a.enabled) {
-    box.append(h("div", { class: "banner" },
-      h("span", { class: "grow" }, h("strong", {}, "The speech and sound download stopped. "), dl.error),
-      h("button", { type: "button", class: "btn primary small", onclick: () => enableAudio(true) }, "Try again")));
-  } else if (!a.enabled && st.library.videos > 0 && (st.search?.ready || st.search?.offer_dismissed) &&
-      localStorage.getItem("hideAudioOffer") !== "1") {
-    box.append(h("div", { class: "banner offer" },
-      h("span", { class: "ico" }, icon("sound")),
-      h("span", { class: "grow" }, h("strong", {}, "Search what is said and heard. "),
-        "Find the moment someone says “happy birthday”, or where a dog barks, in all your videos. ",
-        a.bytes ? `One-time download of ${fmtSize(a.bytes)}; everything then runs on this PC.` : "Everything runs on this PC."),
-      h("button", { type: "button", class: "btn primary small", onclick: () => enableAudio(true) }, "Turn on"),
-      h("button", { type: "button", class: "btn small", onclick: () => { localStorage.setItem("hideAudioOffer", "1"); renderBanner(st); } }, "Not now")));
-  }
-}
-
 function onAudioState(prev, st) {
   if (!prev || S.view !== "settings") return;
   const a = prev.audio || {}, b = st.audio || {};
-  if (a.enabled !== b.enabled || a.ready !== b.ready || a.download?.running !== b.download?.running ||
-      (b.download?.running && Date.now() - (S.lastAudio || 0) > 1500) ||
+  if (a.enabled !== b.enabled || a.ready !== b.ready ||
       (b.speech_done !== a.speech_done && Date.now() - (S.lastAudio || 0) > 5000)) {
     S.lastAudio = Date.now();
     renderSettings();

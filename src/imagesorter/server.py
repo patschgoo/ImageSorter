@@ -132,14 +132,17 @@ class AppServer:
         self.token = secrets.token_urlsafe(18)
         self.indexer = Indexer(self.db_path, resolver_factory)
         self.search = Search(self.data_dir)
-        self.downloader = ai_models.Downloader(self.data_dir)
+        self.download_queue = ai_models.DownloadQueue()   # models are downloaded one after another
+        self.downloader = ai_models.Downloader(self.data_dir, queue=self.download_queue)
         self.downloader.on_finished = self._model_downloaded
-        self.face_downloader = ai_models.Downloader(self.data_dir)
+        self.face_downloader = ai_models.Downloader(self.data_dir, queue=self.download_queue)
         self.face_downloader.on_finished = lambda spec: self.indexer.start()
-        self.audio_downloader = ai_models.Downloader(self.data_dir)
+        self.audio_downloader = ai_models.Downloader(self.data_dir, queue=self.download_queue)
         self.audio_downloader.on_finished = lambda spec: self.indexer.start()
-        self.understand_downloader = ai_models.Downloader(self.data_dir)
+        self.understand_downloader = ai_models.Downloader(self.data_dir, queue=self.download_queue)
         self.understand_downloader.on_finished = lambda spec: self.indexer.start()
+        self.downloaders = {"search": self.downloader, "people": self.face_downloader,
+                            "speech": self.audio_downloader, "videos": self.understand_downloader}
         self.hardware: dict = {"checked": False, "gpu": False, "gpu_name": None, "ocr": None}
         self.setup = {"installing": False, "message": None}
         self.programs = programs.Installer()
@@ -315,10 +318,10 @@ class AppServer:
         self._phone_wake.set()
         with self._phone_lock:
             self._close_phone()
-        self.downloader.cancel(wait=5)
-        self.face_downloader.cancel(wait=5)
-        self.audio_downloader.cancel(wait=5)
-        self.understand_downloader.cancel(wait=5)
+        for d in self.downloaders.values():   # all first, or the next in line would start
+            d.cancel()
+        for d in self.downloaders.values():
+            d.cancel(wait=5)
         self.indexer.stop(wait=10)
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -539,11 +542,9 @@ class AppServer:
         if ai_models.is_ready(self.data_dir, spec):
             self._model_downloaded(spec)
             return "ready"
-        if self.downloader.is_running():
-            raise ApiError(409, "A download is already running.")
         with self.db() as conn, transaction(conn):
             set_setting(conn, SEARCH_PENDING, spec.id)
-        self.downloader.start(spec)
+        self.downloader.start(spec)   # instead of a model that is still downloading
         return "downloading"
 
     def install_exiftool(self) -> None:
@@ -926,6 +927,7 @@ def api_state(h: _Handler) -> None:
         "people": people_state,
         "audio": audio_state,
         "understand": understand_state,
+        "downloads": _downloads_state(app),
         "places": {"items": placed},
         "version": __version__,
         "indexer": app.indexer.snapshot(),
@@ -939,6 +941,33 @@ def api_state(h: _Handler) -> None:
         "server": {"folders": [str(f) for f in app.server.folders], "login": h.login,
                    "password_from_env": bool(app.server.password)} if app.server else None,
     })
+
+
+def _downloads_state(app: AppServer) -> dict:
+    """The model downloads that run now or belong to the same go, as one: for the progress banner."""
+    parts, running = [], False
+    done = total = 0
+    rate = None
+    for key, d in app.downloaders.items():
+        s = d.snapshot()
+        if not s["started"] or s["started"] < app.download_queue.since and not s["error"]:
+            continue
+        if s["running"]:
+            status = "waiting" if s["waiting"] else "now"
+            running, rate = True, rate or s["rate"]
+        elif s["error"]:
+            status = "error"
+        elif s["done"] >= s["total"]:
+            status = "ready"
+        else:
+            continue   # cancelled
+        parts.append({"key": key, "status": status, "done": s["done"], "total": s["total"], "error": s["error"]})
+        if status != "error":
+            done, total = done + s["done"], total + s["total"]
+    speed = ai_models.last_speed(app.data_dir)
+    rate = rate or speed
+    return {"running": running, "done": done, "total": total, "parts": parts,
+            "speed_bps": speed, "eta_s": round((total - done) / rate) if running and rate else None}
 
 
 def _search_state(app: AppServer, conn) -> dict:
@@ -1377,9 +1406,7 @@ def api_search_model(h: _Handler) -> None:
 
 
 def api_search_cancel(h: _Handler) -> None:
-    h.app.downloader.cancel()
-    with h.app.db() as conn, transaction(conn):
-        set_setting(conn, SEARCH_PENDING, "")
+    _stop_download(h.app, "search")
     h._json({"ok": True})
 
 
@@ -1549,6 +1576,60 @@ def api_install_exiftool(h: _Handler) -> None:
     h._json({"ok": True})
 
 
+# -- set up everything ---------------------------------------------------------
+
+FEATURE_SETTINGS = {"people": "faces", "speech": "audio", "videos": "understand"}   # smart search has no switch
+
+
+def _stop_download(app: AppServer, key: str) -> None:
+    """Cancel a feature's download, and turn the feature off so that it does not start again by itself."""
+    app.downloaders[key].cancel()
+    with app.db() as conn, transaction(conn):
+        if key == "search":
+            set_setting(conn, SEARCH_PENDING, "")
+        else:
+            set_setting(conn, FEATURE_SETTINGS[key], "no")
+
+
+def api_setup_start(h: _Handler) -> None:
+    """Turn on several AI features at once; what they need is downloaded one after another."""
+    app = h.app
+    wanted = h.body().get("features")
+    if not isinstance(wanted, list) or not wanted or any(k not in app.downloaders for k in wanted):
+        raise ApiError(400, "Unknown feature.")
+    status = {}
+    with app.db() as conn:
+        with transaction(conn):
+            set_setting(conn, "search_offer_dismissed", "yes")
+            for key, setting in FEATURE_SETTINGS.items():
+                if key in wanted:
+                    set_setting(conn, setting, "yes")
+        search = ai_models.MODELS.get(get_setting(conn, SEARCH_PENDING) or "") or visual.active_model(conn)
+        if "search" in wanted:
+            status["search"] = app.use_model(search)
+        if "people" in wanted:
+            status["people"] = _start_people(app)
+        if "speech" in wanted:
+            status["speech"] = _start_audio(app, conn)
+        if "videos" in wanted:
+            status["videos"] = _start_understand(app, conn)
+    h._json({"status": status})
+
+
+def api_setup_cancel(h: _Handler) -> None:
+    """Stop every model download that runs, waits or failed. What is there of them is kept."""
+    app = h.app
+    now = {key: d.snapshot() for key, d in app.downloaders.items()}
+    # Last in line first, so that none of the waiting ones starts meanwhile.
+    for key in sorted((k for k, s in now.items() if s["running"] or s["error"]), key=lambda k: not now[k]["waiting"]):
+        _stop_download(app, key)
+    with app.db() as conn:
+        if any(s["running"] for s in now.values()) and not ai_models.is_ready(app.data_dir, visual.active_model(conn)):
+            with transaction(conn):
+                set_setting(conn, "search_offer_dismissed", "")   # the set-up card is offered again
+    h._json({"ok": True})
+
+
 # -- people -------------------------------------------------------------------
 
 def _people_state(app: AppServer, conn) -> dict:
@@ -1576,17 +1657,22 @@ def api_people(h: _Handler) -> None:
     h._json({**state, "people": shown, "few": rest})
 
 
+def _start_people(app: AppServer) -> str:
+    if not ai_models.is_ready(app.data_dir, ai_faces.FACES):
+        app.face_downloader.start(ai_faces.FACES)
+        return "downloading"
+    app.indexer.start()
+    return "on"
+
+
 def api_people_enable(h: _Handler) -> None:
     on = bool(h.body().get("on", True))
-    app = h.app
-    with app.db() as conn, transaction(conn):
-        set_setting(conn, "faces", "yes" if on else "no")
-    if on and not ai_models.is_ready(app.data_dir, ai_faces.FACES):
-        app.face_downloader.start(ai_faces.FACES)
-        return h._json({"status": "downloading"})
-    if on:
-        app.indexer.start()
-    h._json({"status": "on" if on else "off"})
+    if not on:
+        _stop_download(h.app, "people")
+        return h._json({"status": "off"})
+    with h.app.db() as conn, transaction(conn):
+        set_setting(conn, "faces", "yes")
+    h._json({"status": _start_people(h.app)})
 
 
 def _audio_needs(app: AppServer, conn) -> list:
@@ -1633,10 +1719,13 @@ def _start_audio(app: AppServer, conn) -> str:
 def api_audio_enable(h: _Handler) -> None:
     on = bool(h.body().get("on", True))
     app = h.app
+    if not on:
+        _stop_download(app, "speech")
+        return h._json({"status": "off"})
     with app.db() as conn:
         with transaction(conn):
-            set_setting(conn, "audio", "yes" if on else "no")
-        h._json({"status": _start_audio(app, conn) if on else "off"})
+            set_setting(conn, "audio", "yes")
+        h._json({"status": _start_audio(app, conn)})
 
 
 def api_audio_model(h: _Handler) -> None:
@@ -1655,9 +1744,7 @@ def api_audio_model(h: _Handler) -> None:
 
 
 def api_audio_cancel(h: _Handler) -> None:
-    h.app.audio_downloader.cancel()
-    with h.app.db() as conn, transaction(conn):
-        set_setting(conn, "audio", "no")
+    _stop_download(h.app, "speech")
     h._json({"ok": True})
 
 
@@ -1724,12 +1811,14 @@ def _start_understand(app: AppServer, conn) -> str:
 def api_understand_enable(h: _Handler) -> None:
     on = bool(h.body().get("on", True))
     app = h.app
+    if not on:
+        _stop_download(app, "videos")
+        understand_stage.release()
+        return h._json({"status": "off"})
     with app.db() as conn:
         with transaction(conn):
-            set_setting(conn, "understand", "yes" if on else "no")
-        if not on:
-            understand_stage.release()
-        h._json({"status": _start_understand(app, conn) if on else "off"})
+            set_setting(conn, "understand", "yes")
+        h._json({"status": _start_understand(app, conn)})
 
 
 def api_understand_photos(h: _Handler) -> None:
@@ -1776,9 +1865,7 @@ def api_understand_language(h: _Handler) -> None:
 
 
 def api_understand_cancel(h: _Handler) -> None:
-    h.app.understand_downloader.cancel()
-    with h.app.db() as conn, transaction(conn):
-        set_setting(conn, "understand", "no")
+    _stop_download(h.app, "videos")
     h._json({"ok": True})
 
 
@@ -1805,9 +1892,7 @@ def api_understand_remove(h: _Handler) -> None:
 
 
 def api_people_cancel(h: _Handler) -> None:
-    h.app.face_downloader.cancel()
-    with h.app.db() as conn, transaction(conn):
-        set_setting(conn, "faces", "no")
+    _stop_download(h.app, "people")
     h._json({"ok": True})
 
 
@@ -2663,7 +2748,7 @@ def api_index_move(h: _Handler) -> None:
 
     def before() -> None:
         app.indexer.stop(wait=60)
-        for d in (app.downloader, app.face_downloader, app.audio_downloader, app.understand_downloader):
+        for d in app.downloaders.values():
             try:
                 d.cancel()
             except Exception:  # noqa: BLE001 - nothing to cancel
@@ -3750,6 +3835,8 @@ ROUTES = [
     ("POST", r"/api/search/model", api_search_model),
     ("POST", r"/api/search/cancel", api_search_cancel),
     ("POST", r"/api/search/dismiss", api_search_dismiss),
+    ("POST", r"/api/setup/start", api_setup_start),
+    ("POST", r"/api/setup/cancel", api_setup_cancel),
     ("DELETE", r"/api/search/model/([a-z0-9-]+)", api_search_remove),
     ("GET", r"/api/people", api_people),
     ("POST", r"/api/people/enable", api_people_enable),
