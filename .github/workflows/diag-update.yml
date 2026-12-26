@@ -1,0 +1,51 @@
+name: real update test (temporary)
+on:
+  push:
+    branches: [claude/project-thread-jdywzw]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with: { python-version: "3.12" }
+      - run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - run: ./packaging/build_windows.ps1
+      - name: Click Update now in the real app
+        run: |
+          $setup = (Get-ChildItem dist\ImageSorter-*-setup.exe).FullName
+          $dir = "$env:RUNNER_TEMP\My Folder\ImageSorter"; $data = "$env:LOCALAPPDATA\ImageSorter"
+          function Ver { (Get-Item "$dir\ImageSorter.exe").VersionInfo.ProductVersion }
+          function Api($m, $path) {
+            $r = Get-Content "$data\app-running.json" | ConvertFrom-Json
+            $a = @{ Method = $m; Uri = "http://127.0.0.1:$($r.port)/api$path"; Headers = @{ "X-Token" = $r.token } }
+            if ($m -eq "POST") { $a.Body = "{}"; $a.ContentType = "application/json" }
+            Invoke-RestMethod @a
+          }
+          function WaitNew($old) {
+            for ($i = 0; $i -lt 150; $i++) { Start-Sleep 1; $p = Get-Process ImageSorter -ErrorAction SilentlyContinue | Where-Object Id -ne $old; if ($p) { Start-Sleep 8; return $p[0].Id } }
+            return 0
+          }
+          Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER","/DIR=`"$dir`"" -Wait
+          Write-Host "installed $(Ver)"
+          $p = Start-Process "$dir\ImageSorter.exe" -PassThru; Start-Sleep 12
+          Write-Host "== 1. the setup is blocked (as if ImageSorter was open)"
+          $m = New-Object System.Threading.Mutex($false, "ImageSorterRunning")
+          Api POST /update/install | ConvertTo-Json -Compress
+          $new = WaitNew $p.Id
+          Write-Host "reopened pid=$new version=$(Ver)"
+          (Api GET /state).update | ConvertTo-Json -Compress
+          $m.Dispose()
+          Write-Host "== 2. try again"
+          Api POST /update/install | ConvertTo-Json -Compress
+          $new2 = WaitNew $new
+          Write-Host "reopened pid=$new2 version=$(Ver)"
+          (Api GET /state).version
+          Get-Content "$data\logs\app.log"
+          Get-Content "$data\updates\setup.log" -Tail 5
+          Get-ChildItem "$data\updates" | Format-Table Name,Length
+          if ((Ver) -ne "0.17.0" -or -not $new2) { throw "not updated" }
+          exit 0
