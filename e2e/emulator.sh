@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # emulator.sh <api> <WxH> <density>: installs the system image, starts the emulator, waits until it is up.
-set -euo pipefail
+set -eu
 API=$1; SIZE=$2; DPI=$3
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 sudo chmod 666 /dev/kvm
 IMG="system-images;android-$API;google_apis;x86_64"
 for i in 1 2 3; do (yes || true) | sdkmanager --install emulator platform-tools "$IMG" > /tmp/sdk.log 2>&1 && break; tail -5 /tmp/sdk.log; sleep 10; done
 echo no | avdmanager create avd -f -n t -k "$IMG" --sdcard 2048M > /dev/null
-C=$(find ~/.android/avd ~/.config/.android/avd -name config.ini 2>/dev/null | head -1)
+C=$(find ~/.android/avd ~/.config/.android/avd -name config.ini 2>/dev/null | head -1 || true)
+echo "avd config: $C"
 { echo "hw.lcd.width=${SIZE%x*}"; echo "hw.lcd.height=${SIZE#*x}"; echo "hw.lcd.density=$DPI"; echo "hw.ramSize=3072"; echo "disk.dataPartition.size=8G"; echo "hw.keyboard=yes"; echo "hw.gpu.enabled=yes"; } >> "$C"
 nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 3 > /tmp/emu.log 2>&1 &
 adb wait-for-device
