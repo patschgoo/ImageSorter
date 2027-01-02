@@ -50,9 +50,20 @@ def search(q):
 def clear_search():
     n = lib.ui.find("✕"); 
     if n: lib.ui.tap(n)
-def total_tiles():
-    """Every tile in the grid, by scrolling through it (small grids)."""
-    return len(lib.ui.tiles())
+def count_all():
+    """How many photos the list holds, by its headings (scrolls to the end and back)."""
+    got = {}; same = 0
+    for _ in range(14):
+        ns = [n for n in lib.ui.nodes() if n.pkg == PKG and n.text]; n0 = len(got)
+        for a, b in zip(ns, ns[1:]):
+            if re.fullmatch(r"\d+", b.text) and not a.click and a.b[0] < 80 and a.b[1] > 250 and not b.anc and abs(a.c[1] - b.c[1]) < 30 and a.text not in KINDS(): got[a.text] = int(b.text)
+        same = same + 1 if len(got) == n0 else 0
+        if same >= 2: break
+        lib.ui.swipe_v(part=.35)
+    for _ in range(7): lib.ui.swipe_v(True)
+    return sum(got.values())
+def KINDS(): return {T(k) for k in ("kind_camera", "kind_screenshots", "kind_whatsapp", "kind_downloads", "kind_other")}
+def LIB(t=15): return lib.ui.wait(pred=lambda n: n.cls.endswith("EditText") and n.pkg == PKG, t=t)
 
 # ---- scenarios -----------------------------------------------------------------------------
 def first_start():
@@ -61,13 +72,13 @@ def first_start():
     ui.shot("start")
     ui.tap(T("start_phone")); n = permission("all")
     check("Android asks for access to photos", n >= 1, f"{n} dialogs")
-    check("library opens after Allow", ui.wait(T("lib_search"), t=10)); time.sleep(3); ui.shot("library")
+    check("library opens after Allow", LIB(10)); time.sleep(3); ui.shot("library")
     got = chips(); want = {}
     for i in MAN:
         k = {"DCIM/Camera": "kind_camera", "Pictures/Screenshots": "kind_screenshots", "Pictures/WhatsApp Images": "kind_whatsapp", "Download": "kind_downloads"}.get(i["folder"], "kind_other")
         want[k] = want.get(k, 0) + 1
     check("kinds and counts match the phone", all(got.get(k) == v for k, v in want.items()), f"app {got}, files {want}")
-    stop(); launch(); check("restart goes straight to the library", ui.wait(T("lib_search"), t=10) and not ui.find(T("start_title")))
+    stop(); launch(); check("restart goes straight to the library", LIB(10) and not ui.find(T("start_title")))
 
 def deny():
     ui = lib.ui; clear(); adb(f"pm reset-permissions"); 
@@ -102,10 +113,10 @@ def library():
         if k == "f_videos": check("Videos shows only videos", len(tl) == sum(x["video"] for x in MAN) == len(ui.tiles()), f"{len(tl)}")
         if k == "f_photos": check("Photos shows no videos", tl and not vids)
         if k == "f_starred": check("Starred is empty at first", ui.wait(T("lib_empty"), t=4))
-    ui.tap(pred=lambda n: n.text == T("kind_screenshots")); n = len(ui.tiles()); check("Screenshots filter", n == len(grid_of("Pictures/Screenshots")), n); ui.shot("screenshots")
+    ui.tap(pred=lambda n: n.text == T("kind_screenshots")); n = count_all(); check("Screenshots filter", n == len(grid_of("Pictures/Screenshots")), n); ui.shot("screenshots")
     ui.tap(pred=lambda n: n.text == T("kind_screenshots"))
     for q, want in (("panorama", 1), ("insta", 1), ("whatsapp", 4), ("100%", 1), ("zzzz", 0)):
-        search(q); n = len(ui.tiles()); check(f"search '{q}'", n == want, f"{n} shown, {want} expected"); 
+        search(q); n = count_all() if want else len(ui.tiles()); check(f"search '{q}'", n == want, f"{n} shown, {want} expected"); 
         if q == "panorama": ui.shot("search")
         clear_search()
     d = datetime.fromisoformat(MAN[12]["when"]); q = d.strftime("%B %Y") if lib.S.lang == "en" else None
@@ -124,9 +135,9 @@ def viewer():
     ui.swipe_v(True); ui.swipe_v(True); ui.swipe_v(True); ui.swipe_v(True)
     ui.tap(pred=lambda n: n.text == T("kind_screenshots")); n = len(ui.tiles()); ui.tap(ui.tiles()[0]); viewer_name(); ui.back(); time.sleep(1)
     check("Back keeps the chosen filter", len(ui.tiles()) == n, f"{n} tiles with the filter, {len(ui.tiles())} after Back"); ui.shot("filter_after_back")
-    stop(); launch(); ui.need(T("lib_search")); time.sleep(2); search("insta"); ui.tap(ui.tiles()[0]); viewer_name(); ui.back(); time.sleep(1)
+    stop(); launch(); LIB(); time.sleep(2); search("insta"); ui.tap(ui.tiles()[0]); viewer_name(); ui.back(); time.sleep(1)
     check("Back keeps the search", ui.find(pred=lambda n: n.text == "insta"), f"{len(ui.tiles())} tiles, texts {ui.texts()[:8]}")
-    clear_search(); stop(); launch(); ui.need(T("lib_search")); time.sleep(2)
+    clear_search(); stop(); launch(); LIB(); time.sleep(2)
     ui.tap(ui.tiles()[0]); a = viewer_name(); W, H = ui.size(); ui.d.swipe(W * .85, H * .3, W * .1, H * .3, .15); time.sleep(1.5); b = viewer_name(); check("swipe goes to the next photo", a != b, f"{a} → {b}")
     ui.d.swipe(W * .1, H * .3, W * .85, H * .3, .15); time.sleep(1.5); check("swipe back", viewer_name() == a)
     # turning the phone
@@ -137,7 +148,7 @@ def viewer():
     adb("settings put system user_rotation 0")
     # star
     nm = viewer_name(); ui.tap(pred=lambda n: n.text == T("star")); time.sleep(.5); ui.shot("starred"); ui.back(); ui.tap(rx=rf"^(★ )?{re.escape(T('f_starred'))}$"); check("a starred photo is under Starred", len(ui.tiles()) == 1, len(ui.tiles()))
-    ui.tap(ui.tiles()[0]); check("it is the same photo", viewer_name() == nm); stop(); launch(); ui.need(T("lib_search")); time.sleep(2); ui.tap(rx=rf"^(★ )?{re.escape(T('f_starred'))}$"); check("stars are kept after a restart", len(ui.tiles()) == 1)
+    ui.tap(ui.tiles()[0]); check("it is the same photo", viewer_name() == nm); stop(); launch(); LIB(); time.sleep(2); ui.tap(rx=rf"^(★ )?{re.escape(T('f_starred'))}$"); check("stars are kept after a restart", len(ui.tiles()) == 1)
     ui.tap(ui.tiles()[0]); viewer_name(); ui.tap(pred=lambda n: n.text == T("star")); ui.back(); ui.tap(rx=rf"^(★ )?{re.escape(T('f_starred'))}$"); check("unstar", ui.find(T("lib_empty")))
     ui.tap(T("f_all"))
     # special files
@@ -170,7 +181,7 @@ def places():
     want = {}
     for i in MAN:
         if i["gps"]: want[tuple(i["gps"])] = want.get(tuple(i["gps"]), 0) + 1
-    pts = db("library", "select count(*) from points where lat is not null"); check("every photo and video with a position is found", str(sum(want.values())) == pts, f"{pts} found, {sum(want.values())} expected {want}")
+    note("without a position", sorted(set(i["name"] for i in MAN if i["gps"]) - {r["name"] for r in media_rows() + media_rows(True) if ("i:" + r["id"]) in db("library", "select item from points where lat is not null").split() or (r["name"].endswith("mp4") and "v:" + r["id"] in db("library", "select item from points where lat is not null").split())})); pts = db("library", "select count(*) from points where lat is not null"); check("every photo and video with a position is found", str(sum(want.values())) == pts, f"{pts} found, {sum(want.values())} expected {want}")
     got = db("library", "select printf('%.2f,%.2f',lat,lon),count(*) from points where lat is not null group by 1"); note("points", got); note("cells", db("library", "select * from cells"))
     exp = {"%.2f,%.2f" % k: v for k, v in want.items()}; g = dict((a.split("|")[0], int(a.split("|")[1])) for a in got.splitlines() if "|" in a); check("positions are right, south and west too", g == exp, f"{g} vs {exp}")
     card = ui.find(pred=lambda n: n.click and n.h > 150 and n.b[1] > 150 and n.w > ui.size()[0] * .7); ui.tap(card); time.sleep(1); ui.shot("place"); c = ui.find(rx=f"^{lib.S.rx('count_items')}$"); n = int(re.sub(r"\D", "", c.text)) if c else -1; check("a place opens with its photos", n == len(ui.tiles()) and n > 0, f"says {n}, shows {len(ui.tiles())}")

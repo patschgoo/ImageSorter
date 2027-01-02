@@ -43,13 +43,13 @@ class Node:
     def __repr__(s): return f"<{s.text or s.desc or s.id or s.cls.split('.')[-1]} {s.b}>"
 
 class UI:
-    def __init__(self): self.d = None; self.connect()
+    def __init__(self): self.d = None; self.dialogs = []; self.connect()
     def connect(self):
         for i in range(4):
             try: self.d = u2.connect(); self.d.info; return
             except Exception as e: print("u2 connect", e); time.sleep(5)
         raise RuntimeError("uiautomator2 does not connect")
-    def nodes(self):
+    def nodes(self, depth=0):
         for i in range(4):
             try: x = self.d.dump_hierarchy(compressed=False); break
             except Exception as e:
@@ -63,6 +63,11 @@ class UI:
                 if n.click: anc = n
             for k in e: walk(k, anc)
         walk(ET.fromstring(x), None)
+        bad = next((n for n in out if re.search(r"(has|keeps) stopp|isn.t responding", n.text)), None)
+        if bad and depth < 6:            # a dialog of the emulator's own programs: away with it (ours are found in the log)
+            if bad.text not in self.dialogs: self.dialogs.append(bad.text); print("SYSTEM DIALOG", bad.text, flush=True)
+            b = next((n for n in out if n.text.lower() in ("close app", "wait", "close", "app info") ), None)
+            if b: self.d.click(*b.c); time.sleep(1); return self.nodes(depth + 1)
         return out
     def texts(self): return [n.text or n.desc for n in self.nodes() if (n.text or n.desc)]
     def find(self, text=None, rx=None, id=None, pred=None, ns=None):

@@ -124,7 +124,7 @@ def interrupt():
     left = [str(p) for p in (lib.pc.lib / "Phone uploads").rglob(".*.part")]; check("no half files left on the PC", not left, left); time.sleep(5); ui.shot("big_done")
 
 def favs(): return lib.pc.call("GET", "/api/albums")["favorites"]
-def albums(): return {a["name"]: a for a in lib.pc.call("GET", "/api/albums")["albums"]}
+def pc_albums(): return {a["name"]: a for a in lib.pc.call("GET", "/api/albums")["albums"]}
 def until(f, t=60):
     end = time.time() + t
     while time.time() < end:
@@ -138,11 +138,11 @@ def marks():
     check("stars go to the PC", until(lambda: favs() == 2), favs())
     M.nav("nav_albums"); ui.tap(rx=f"^{re.escape(T('album_new'))}$"); ui.tap(pred=EDIT); ui.type("Lake trip"); ui.tap(T("ok")); M.nav("nav_library")
     for i in (0, 2): ui.tap(ui.tiles()[i]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("album") and n.c[1] > ui.size()[1] * .7); ui.tap("Lake trip"); ui.tap(T("done")); ui.back(); time.sleep(.5)
-    check("an album goes to the PC with its photos", until(lambda: albums().get("Lake trip", {}).get("count") == 2), albums())
+    check("an album goes to the PC with its photos", until(lambda: pc_albums().get("Lake trip", {}).get("count") == 2), pc_albums())
     ids = [i["id"] for i in lib.pc.media()["items"]][-2:]; lib.pc.call("POST", "/api/favorite", {"ids": ids, "on": True}); n = favs()
     ui.tap(ui.tiles()[0]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("star")); ui.back(); check("taking a star away on the phone takes it away on the PC, the PC's own stars stay", until(lambda: favs() == n - 1), f"{n} → {favs()}")
-    M.nav("nav_albums"); ui.tap("Lake trip"); time.sleep(1); ui.tap(ui.tiles()[0]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("album") and n.c[1] > ui.size()[1] * .7); ui.tap(pred=lambda n: n.text == "Lake trip" and n.pkg == PKG and n.w > 50 and n.anc is not None); ui.tap(T("done")); ui.back(); check("taking a photo out of the album", until(lambda: albums().get("Lake trip", {}).get("count") == 1), albums())
-    ui.tap(max((n for n in ui.nodes() if n.click and n.c[1] < ui.size()[1] * .32 and n.c[0] > ui.size()[0] * .8), key=lambda n: n.c[1])); ui.tap(T("album_delete")); ui.tap(pred=lambda n: n.text == T("album_delete") and n.c[1] > ui.need(T("album_delete_sub")).c[1]); time.sleep(8); check("deleting the album on the phone keeps it on the PC", "Lake trip" in albums(), albums())
+    M.nav("nav_albums"); ui.tap("Lake trip"); time.sleep(1); ui.tap(ui.tiles()[0]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("album") and n.c[1] > ui.size()[1] * .7); ui.tap(pred=lambda n: n.text == "Lake trip" and n.pkg == PKG and n.w > 50 and n.anc is not None); ui.tap(T("done")); ui.back(); check("taking a photo out of the album", until(lambda: pc_albums().get("Lake trip", {}).get("count") == 1), pc_albums())
+    ui.tap(max((n for n in ui.nodes() if n.click and n.c[1] < ui.size()[1] * .32 and n.c[0] > ui.size()[0] * .8), key=lambda n: n.c[1])); ui.tap(T("album_delete")); ui.tap(pred=lambda n: n.text == T("album_delete") and n.c[1] > ui.need(T("album_delete_sub")).c[1]); time.sleep(8); check("deleting the album on the phone keeps it on the PC", "Lake trip" in pc_albums(), pc_albums())
     # a burst of taps while a run is going on
     M.nav("nav_library"); base = favs()
     for i in range(5): ui.tap(ui.tiles()[4 + i], settle=.2); ui.need(T("star")); ui.tap(pred=lambda n: n.text == T("star"), settle=.1); ui.back()
@@ -163,8 +163,8 @@ def share():
     send(wa[0]); check("sharing before pairing opens the app to pair", ui.wait(T("start_title"), t=5) or ui.find(T("pair_title")), ui.texts()[:5]); ui.shot("share_unpaired")
     do_pair(); send(wa[0]); ui.need(T("share_title", 1)); ui.shot("share_sheet"); ui.tap(T("send")); s = wait_name(wa[0], 40); check("a shared photo arrives", s is not None, s)
     if s is not None: check("and is identical", sha(lib.pc.files()[wa[0]]) == sha(M.MEDIA / "sdcard/Pictures/WhatsApp Images" / wa[0]))
-    send(wa[1]); ui.tap(rx="^" + re.escape(T("share_album")) + ": "); ui.tap(T("share_new_album")); ui.tap(pred=EDIT); ui.type("From chat"); adb("input keyevent 111"); ui.shot("share_album"); ui.tap(T("send")); check("into a new album", until(lambda: albums().get("From chat", {}).get("count") == 1, 60), albums())
-    send(wa[2]); ui.need(T("share_title", 1)); ui.tap(rx="^" + re.escape(T("share_album")) + ": "); ui.tap("From chat"); ui.tap(T("send")); check("into an album there is", until(lambda: albums().get("From chat", {}).get("count") == 2, 60), albums())
+    send(wa[1]); ui.tap(rx="^" + re.escape(T("share_album")) + ": "); ui.tap(T("share_new_album")); ui.tap(pred=EDIT); ui.type("From chat"); adb("input keyevent 111"); ui.shot("share_album"); ui.tap(T("send")); check("into a new album", until(lambda: pc_albums().get("From chat", {}).get("count") == 1, 60), pc_albums())
+    send(wa[2]); ui.need(T("share_title", 1)); ui.tap(rx="^" + re.escape(T("share_album")) + ": "); ui.tap("From chat"); ui.tap(T("send")); check("into an album there is", until(lambda: pc_albums().get("From chat", {}).get("count") == 2, 60), pc_albums())
     send(wa[3]); ui.need(T("share_title", 1)); ui.tap(T("cancel")); time.sleep(5); check("Cancel sends nothing", wa[3] not in lib.pc.files())
     lib.pc.stop(); send(wa[3]); time.sleep(16); ui.shot("share_pc_off"); note("share with the PC off", ui.texts()); b = ui.find(T("send")); ui.tap(b); time.sleep(4); lib.pc.start(); s = wait_name(wa[3], 240); check("shared while the PC was off: goes when it is back", s is not None, s)
 
