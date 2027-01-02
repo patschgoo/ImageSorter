@@ -182,7 +182,7 @@ def crashes():
     bad = []
     L = log.splitlines()
     for i, l in enumerate(L):
-        if "FATAL EXCEPTION" in l and any(PKG in x for x in L[i:i + 3]): bad.append("\n".join(x.split("): ", 1)[-1] for x in L[i:i + 18]))
+        if "FATAL EXCEPTION" in l and any(PKG in x for x in L[i:i + 3]): bad.append("\n".join(x.split("): ", 1)[-1] for x in L[i:i + 50]))
         if re.search(rf"ANR in {re.escape(PKG)}", l): bad.append("\n".join(L[i:i + 6]))
     adb("logcat -c"); return bad
 

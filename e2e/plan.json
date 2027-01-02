@@ -1,26 +1,18 @@
 [
  {
-  "tag": "m30",
-  "api": 30,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "monkey:5/8000 monkey:6/8000 monkey:10/8000",
-  "media": ""
- },
- {
-  "tag": "m30b",
-  "api": 30,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "monkey:5/8000 monkey:6/8000",
-  "media": ""
- },
- {
-  "tag": "m31",
+  "tag": "k31",
   "api": 31,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "monkey:5/8000 monkey:6/8000",
+  "run": "keys monkey:5/8000",
+  "media": ""
+ },
+ {
+  "tag": "k34",
+  "api": 34,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "keys",
   "media": ""
  }
 ]
