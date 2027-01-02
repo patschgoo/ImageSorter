@@ -5,7 +5,7 @@ FROM = os.environ.get("SUITE_N", "0.16.4"); NEW = "0.17.1"; ver, _, how = FROM.p
 root = Path("C:/Photos/Phone backup")
 if ver == "built":      # the current source, built exactly like a release but calling itself 0.17.0.9, so the real 0.17.1 is newer for it
     src = Path.cwd() / "src/imagesorter/__init__.py"; t = src.read_text(); import re; src.write_text(re.sub(r'__version__ = ".*?"', '__version__ = "0.17.0.9"', t)); print(src.read_text()[-200:])
-    subprocess.run(["pip", "install", "-q", "uv"], check=True); subprocess.run(["powershell", "-File", "packaging/build_windows.ps1"], check=True); setup = next(Path("dist").glob("*-setup.exe")).resolve(); rc = install("built", setup)
+    subprocess.run(["pip", "install", "-q", "uv"], check=True); subprocess.run(["pwsh", "-File", "packaging/build_windows.ps1"], check=True); setup = next(Path("dist").glob("*-setup.exe")).resolve(); rc = install("built", setup)
 else: rc = install(ver)
 check("old version installed", rc == 0); note("installed", file_version()); EXE.exists()
 photos.library(root, str(APP / "ffmpeg/ffmpeg.exe"), n_home=25, odd=False); before = tree(root)

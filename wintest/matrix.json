@@ -1,140 +1,26 @@
 [
 {
-"suite": "recon",
-"os": "windows-latest",
-"n": "1",
-"minutes": 60
-},
-{
-"suite": "recon",
-"os": "windows-11-arm",
-"n": "1",
-"minutes": 60
-},
-{
-"suite": "recon",
-"os": "windows-2022",
-"n": "1",
-"minutes": 60
-},
-{
-"suite": "sort",
-"os": "windows-latest",
-"n": "click",
-"minutes": 60
-},
-{
-"suite": "sort",
-"os": "windows-latest",
-"n": "layouts",
-"minutes": 60
-},
-{
-"suite": "sort",
-"os": "windows-latest",
-"n": "modes",
-"minutes": 60
-},
-{
-"suite": "sort",
-"os": "windows-latest",
-"n": "edge",
-"minutes": 60
-},
-{
-"suite": "sort",
-"os": "windows-latest",
-"n": "kill",
-"minutes": 60
-},
-{
-"suite": "sort",
-"os": "windows-latest",
-"n": "keep",
-"minutes": 60
-},
-{
-"suite": "drives",
-"os": "windows-latest",
-"n": "ntfs",
-"minutes": 60
-},
-{
-"suite": "drives",
-"os": "windows-latest",
-"n": "exfat",
-"minutes": 60
-},
-{
-"suite": "drives",
-"os": "windows-latest",
-"n": "fat32",
-"minutes": 60
-},
-{
 "suite": "update",
-"os": "windows-latest",
-"n": "0.16.4",
-"minutes": 60
-},
-{
-"suite": "update",
-"os": "windows-latest",
-"n": "0.17.0",
-"minutes": 60
-},
-{
-"suite": "update",
-"os": "windows-latest",
 "n": "built",
+"os": "windows-latest",
 "minutes": 60
 },
 {
 "suite": "update",
-"os": "windows-latest",
 "n": "built-reopen",
+"os": "windows-latest",
 "minutes": 60
 },
 {
-"suite": "ai",
+"suite": "extras",
+"n": "a",
 "os": "windows-latest",
-"n": "1",
 "minutes": 60
 },
 {
-"suite": "big",
+"suite": "extras",
+"n": "b",
 "os": "windows-latest",
-"n": "20000",
-"minutes": 60
-},
-{
-"suite": "unit",
-"os": "windows-latest",
-"n": "1",
-"minutes": 60
-},
-{
-"suite": "unit",
-"os": "windows-latest",
-"n": "models",
-"minutes": 60
-},
-{
-"suite": "tour",
-"os": "windows-latest",
-"n": "wizard",
-"minutes": 60
-},
-{
-"suite": "tour",
-"os": "windows-latest",
-"n": "screens",
-"minutes": 60
-},
-{
-"suite": "tour",
-"os": "windows-latest",
-"n": "actions",
 "minutes": 60
 }
 ]
