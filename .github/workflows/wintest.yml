@@ -5,11 +5,13 @@ on:
     branches: [claude/project-thread-f9uknm]
 permissions:
   contents: read
-concurrency: {group: wintest-${{ github.sha }}}
+concurrency:
+  group: wintest-${{ github.sha }}
 jobs:
   plan:
     runs-on: ubuntu-latest
-    outputs: {matrix: "${{ steps.m.outputs.m }}"}
+    outputs:
+      matrix: ${{ steps.m.outputs.m }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - id: m
