@@ -479,7 +479,7 @@ class Exporter:
         if editor == "video" and how == "list":
             how = "exact"          # a video of its own: always a real file
         if not ffmpeg:
-            raise ClipError("FFmpeg is needed for this (Settings → Tools).")
+            raise ClipError("FFmpeg is needed for this (Settings → Downloads and space).")
         if all(not it["src"] for it in items):
             raise ClipError("The videos are on drives that are not connected.")
         with self._lock:

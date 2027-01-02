@@ -69,6 +69,8 @@ function monthLabel(key) {
   const [y, m] = key.split("-");
   return new Date(+y, +m - 1, 1).toLocaleDateString(UI.locale, { month: "long", year: "numeric" });
 }
+// Monday to Sunday, one letter each, in the language in use (5 January 2026 is a Monday).
+const weekLetters = () => [5, 6, 7, 8, 9, 10, 11].map((d) => new Date(2026, 0, d).toLocaleDateString(UI.locale, { weekday: "narrow" }));
 function plural(n, word, many) { return `${n.toLocaleString(UI.locale)} ${nounFor(n, word, many)}`; }
 
 // -- pairing ---------------------------------------------------------------------------------
@@ -308,7 +310,7 @@ function drawCalendar(days) {
   const first = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1);
   const len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const grid = h("div", { class: "cal-days" });
-  for (const w of ["M", "T", "W", "T", "F", "S", "S"]) grid.append(h("span", { class: "wd" }, w));
+  for (const w of weekLetters()) grid.append(h("span", { class: "wd" }, w));
   for (let i = 0; i < (first.getDay() + 6) % 7; i++) grid.append(h("span", {}));
   for (let n = 1; n <= len; n++) {
     const day = `${ym}-${pad2(n)}`;
@@ -437,7 +439,7 @@ async function fullCalMonth(box, gen) {
   const len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const weeks = Math.ceil(((first.getDay() + 6) % 7 + len) / 7);
   const grid = h("div", { class: "full-month", style: `grid-template-rows: auto repeat(${weeks}, minmax(0, 1fr))` });
-  for (const w of ["M", "T", "W", "T", "F", "S", "S"]) grid.append(h("span", { class: "wd" }, w));
+  for (const w of weekLetters()) grid.append(h("span", { class: "wd" }, w));
   for (let i = 0; i < (first.getDay() + 6) % 7; i++) grid.append(h("span", {}));
   for (let n = 1; n <= len; n++) {
     const day = `${ym}-${pad2(n)}`;
@@ -657,12 +659,12 @@ async function renderPlaces(cached = false) {
   if (!$("globe-box").hidden) showGlobe(r);
   const list = h("div", { class: "list" });
   for (const c of r.countries) {
-    const towns = c.towns.filter((t) => matches(t.name, t.region, c.name));
-    const hit = matches(c.name);
+    const towns = c.towns.filter((t) => matches(t.name, t.region, c.name, countryName(c.name)));
+    const hit = matches(c.name, countryName(c.name));
     if (!hit && !towns.length) continue;
     list.append(h("button", { type: "button", class: "row country",
-      onclick: () => { state.country = { cc: c.cc, name: nm(c.name) }; state.place = state.person = state.area = state.album = null; show("library"); reload(); } },
-      h("span", { class: "grow" }, nm(c.name)), h("span", { class: "n" }, c.count.toLocaleString(UI.locale))));
+      onclick: () => { state.country = { cc: c.cc, name: nmc(c.name) }; state.place = state.person = state.area = state.album = null; show("library"); reload(); } },
+      h("span", { class: "grow" }, nmc(c.name)), h("span", { class: "n" }, c.count.toLocaleString(UI.locale))));
     for (const t of (nameFilter() ? towns : c.towns.slice(0, 12))) {
       list.append(h("button", { type: "button", class: "row town",
         onclick: () => { state.place = { id: t.id, name: nm(t.name) }; state.country = state.person = state.area = state.album = null; show("library"); reload(); } },
@@ -689,12 +691,12 @@ function showPins(pins) {
     h("h2", {}, h("span", {}, "Places to visit"),
       can ? h("button", { type: "button", class: "link", onclick: () => { GLOBE.startPin(); up(); } }, "Pin a place") : null),
     pins.length ? h("div", { class: "list" }, pins.map((p) => h("button", { type: "button", class: "row pin", onclick: () => { GLOBE.showPin(p.id); up(); } },
-      h("span", { class: "grow" }, document.createTextNode(p.name), h("small", {}, document.createTextNode(" · " + ((p.note || "").split("\n")[0] || [p.city, p.country].filter(Boolean).join(", "))))))))
+      h("span", { class: "grow" }, document.createTextNode(p.name), h("small", {}, document.createTextNode(" · " + ((p.note || "").split("\n")[0] || [p.city, countryName(p.country)].filter(Boolean).join(", "))))))))
       : h("p", { class: "sub pins-none" }, can ? "No pins yet. Pin a place you want to go." : "No pins yet."));
 }
 
 function showGlobe(r) {
-  const towns = r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name })));
+  const towns = r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: countryName(c.name) })));
   if (!GLOBE) {
     const send = (method, path, body) => api(path, { method, body });
     GLOBE = Globe.create($("globe-box"), {
@@ -750,7 +752,7 @@ async function loadWorld() {
 async function showMap(r) {
   const same = MAP.points.length === r.points.length && MAP.points[0] && MAP.points[0][2] === r.points[0][2];
   MAP.points = r.points.map((p) => { const [x, y] = project(p[1], p[0]); return Object.assign([...p], { x, y }); });
-  MAP.towns = r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name })));
+  MAP.towns = r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: countryName(c.name) })));
   try { await loadWorld(); } catch { $("map-box").hidden = true; return; }
   if (!same || !MAP.fitted) { fitMap(); MAP.fitted = true; }
   drawMap();
@@ -1004,7 +1006,7 @@ function eventWhen(e) {
 
 function eventWhere(e) {
   if (e.kind === "home" || (e.kind === "party" && (e.km === null || e.km <= 3))) return tr("At home");
-  return [e.town, e.country].filter(Boolean).map(nm).filter((x, i, a) => a.indexOf(x) === i).join(", ");
+  return [e.town, countryName(e.country)].filter(Boolean).map(nm).filter((x, i, a) => a.indexOf(x) === i).join(", ");
 }
 
 function eventsPage(page, extra = {}) {
@@ -1053,7 +1055,7 @@ function renderEventList(v, r) {
       "aria-pressed": String(ev.kind === k), onclick: () => { ev.kind = k; renderEvents(true); } }, label))));
   }
   const shown = r.events.filter((e) => (!ev.kind || e.kind === ev.kind || nameFilter()) &&
-    matches(eventTitle(e), e.town || "", e.country || "", ...(e.people || [])));
+    matches(eventTitle(e), e.town || "", e.country || "", countryName(e.country) || "", ...(e.people || [])));
   if (!shown.length) { noneFound(v); return; }
   const years = new Map();
   for (const e of shown) {
@@ -1274,8 +1276,8 @@ function tripDates(t) {
 
 // "Florence, Siena and Rome", "Florenz, Siena und Rom": the names joined the way the language does.
 function tripTitle(t) {
-  const names = (t.names && t.names.length ? t.names : [t.title]).map(nm);
-  try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names); } catch { return nm(t.title); }
+  const names = (t.names && t.names.length ? t.names : [t.title]).map((n) => nm((t.countries || []).some((c) => c.name === n) || t.country === n ? countryName(n) : n));
+  try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names); } catch { return names.join(", "); }
 }
 
 const tripCounts = (photos, videos) => [photos ? plural(photos, "photo") : "", videos ? plural(videos, "video") : ""].filter(Boolean).join(", ");
@@ -1351,7 +1353,7 @@ function renderTripList(v, r) {
     travel.dayTrips ? "Day trips shown" : `Show ${plural(dayTrips, "day trip")} too`)));
   }
   const shown = r.trips.filter((t) => (travel.dayTrips || t.days > 1 || nameFilter()) &&
-    matches(...(t.names || [t.title]), ...t.towns.map((x) => x.name), ...t.countries.map((c) => c.name)));
+    matches(...(t.names || [t.title]), ...t.towns.map((x) => x.name), ...t.countries.flatMap((c) => [c.name, countryName(c.name)])));
   if (!shown.length) { if (nameFilter()) noneFound(v); return; }
   const years = new Map();
   for (const t of shown) {
@@ -1370,7 +1372,7 @@ function tripCard(t) {
   const covers = t.cover.slice(0, t.cover.length >= 3 ? 3 : 1);
   const named = new Set(t.names || [t.title]);
   const where = [...t.towns.slice(0, 3).map((x) => x.name).filter((x) => !named.has(x)),
-    ...t.countries.map((c) => c.name).filter((c) => !named.has(c))].slice(0, 4).map(nm).join(", ");
+    ...t.countries.map((c) => c.name).filter((c) => !named.has(c)).map(countryName)].slice(0, 4).map(nm).join(", ");
   return h("button", { type: "button", class: "trip-card", onclick: () => travelPage("trip", t) },
     h("span", { class: `trip-cover n${covers.length}` },
       covers.length ? covers.map((id) => h("img", { src: withKey(`/thumb/${id}`), alt: "", loading: "lazy", onerror: (e) => { e.target.style.visibility = "hidden"; } }))
@@ -1384,7 +1386,7 @@ function tripCard(t) {
 // One trip, day by day: the photos of each day oldest first, with the towns of that day.
 async function renderTrip(v, t) {
   const gen = ++travel.gen;
-  const countries = t.countries.map((c) => nm(c.name)).join(", ");
+  const countries = t.countries.map((c) => nmc(c.name)).join(", ");
   const head = h("div", { class: "trip-head" }, backButton(),
     h("h1", {}, tripTitle(t)),
     h("p", {}, `${tripDates(t)} · ${plural(t.days, "day")}`),
@@ -1457,7 +1459,7 @@ async function renderTravelPins(v, r) {
   for (const p of r.pins) {
     const near = pts.reduce((a, q) => a + (Math.abs(q[0] - p.lat) < 1 && kmBetween(p.lat, p.lon, q[0], q[1]) <= NEAR_KM ? q[5] || 1 : 0), 0);
     const been = r.trips.find((t) => t.towns.some((x) => x.lat != null && kmBetween(p.lat, p.lon, x.lat, x.lon) <= NEAR_KM));
-    const where = [p.city, p.country].filter(Boolean).map(nm).join(", ");
+    const where = [p.city, countryName(p.country)].filter(Boolean).map(nm).join(", ");
     const dlat = NEAR_KM / 111, dlon = NEAR_KM / (111 * Math.max(0.2, Math.cos(p.lat * Math.PI / 180)));
     const box = [p.lat - dlat, p.lon - dlon, p.lat + dlat, p.lon + dlon].map((x) => x.toFixed(4)).join(",");
     const name = nm(p.name) || where || "Pinned place";
@@ -1838,7 +1840,7 @@ async function fillViewer(version = null) {
   }
   if (d.place && d.place.cc) {
     const p = d.place;
-    const where = p.city ? [p.city, p.area || p.region, p.country].map(nm) : p.area ? [p.area, p.country].map(nm) : [`Somewhere in ${p.region ? nm(p.region) + ", " : ""}${nm(p.country)}`];
+    const where = p.city ? [p.city, p.area || p.region, countryName(p.country)].map(nm) : p.area ? [p.area, countryName(p.country)].map(nm) : [`Somewhere in ${p.region ? nm(p.region) + ", " : ""}${nmc(p.country)}`];
     info.append(h("div", { class: "where" }, [...new Set(where.filter(Boolean))].join(", ") +
       (p.how === "gps" || p.how === "log" || p.manual ? "" : " (probably)")));
   }

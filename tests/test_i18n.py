@@ -168,8 +168,8 @@ def test_names_are_marked_where_they_are_shown():
     must = {
         "collect.js": ["h(\"strong\", {}, nm(a.name))", "Album “${nm(name)}” made", "added to “${nm(name)}”"],
         "people.js": ["nm(p.name) || \"Add a name\"", "const name = nm(f.name) ||", "openPlace(\"place\", t.id, nm(t.name)",
-                      "`Somewhere in ${nm(c.name)}`"],
-        "travel.js": ["format(names.map(nm))", "nm(p.name) || where || \"Pinned place\""],
+                      "`Somewhere in ${nmc(c.name)}`"],
+        "travel.js": [".map((n) => nm((t.countries || [])", "nm(p.name) || where || \"Pinned place\""],
         "globe.js": ["`Near ${N(town.name)}`", "`Near ${N(pin.name)}`"],
         "m.js": ["name: nm(p.name) || \"Someone\"", "pick({ id: a.id, name: nm(a.name) })", "state.place = { id: t.id, name: nm(t.name) }",
                  "`Added to ${nm(a.name)}.`", "nm(f.name)))))"],
@@ -220,3 +220,36 @@ def test_no_null_is_written_on_a_page():
             if re.search(r":\s*(?:null|undefined|false)\b|&&", own):
                 bad.append(f"{path.name}:{text.count(chr(10), 0, m.start()) + 1}")
     assert bad == []
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_nas_words_and_country_names():
+    """On a NAS "this PC" reads NAS (with the right article); countries come in the language in use."""
+    script = """
+      const vm = require("vm"), fs = require("fs");
+      const run = (lang, server, path, code) => {
+        const html = { dataset: { langPref: lang, themePref: "dark", ...(server ? { server: "" } : {}) }, lang: "en" };
+        const ctx = { window: {}, location: { pathname: path }, document: { documentElement: html, querySelector: () => null, addEventListener() {}, readyState: "complete" },
+          navigator: { languages: ["en"] }, matchMedia: () => ({ matches: false, addEventListener() {} }), Intl, console };
+        vm.createContext(ctx);
+        if (lang !== "en") vm.runInContext(fs.readFileSync(`${process.argv[1]}/${lang}.js`, "utf8"), ctx);
+        return vm.runInContext(fs.readFileSync(process.argv[1] + "/i18n.js", "utf8") + ";" + code, ctx);
+      };
+      const own = 'tr("Everything runs on this PC.")', up = 'tr("Upload to your PC")', lost = 'tr("Only in the cloud (OneDrive), not on this PC.")';
+      const lands = '["The Netherlands", "Italy", "Turkey", "Nowhere"].map(countryName)';
+      console.log(JSON.stringify({
+        pc: run("de", false, "/", own), en: run("en", true, "/", own), de: run("de", true, "/", own), nl: run("nl", true, "/", own),
+        up: run("de", true, "/m", up), kept: run("de", true, "/", lost), name: run("en", true, "/", 'plainText(tr("Added to " + nm("this PC") + "."))'),
+        lands: run("de", false, "/", lands), same: run("en", false, "/", lands),
+      }));
+    """
+    out = subprocess.run(["node", "-e", script, str(UI)], capture_output=True, text=True, encoding="utf-8",
+                         timeout=30, check=True)
+    r = json.loads(out.stdout)
+    assert r["pc"] == "Alles läuft auf diesem PC."
+    assert r["en"] == "Everything runs on this NAS." and r["de"] == "Alles läuft auf diesem NAS."
+    assert r["nl"].endswith("deze NAS.")
+    assert r["up"] == "Auf deinen PC hochladen".replace("deinen PC", "dein NAS")
+    assert "PC" in r["kept"] and "this PC" in r["name"]
+    assert r["lands"] == ["Niederlande", "Italien", "Türkei", "Nowhere"]
+    assert r["same"] == ["The Netherlands", "Italy", "Turkey", "Nowhere"]

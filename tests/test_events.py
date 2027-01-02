@@ -186,3 +186,16 @@ def json_dumps(d):
     import json
 
     return json.dumps(d)
+
+
+def test_unreadable_photos_do_not_keep_it_looking(conn):
+    """A photo whose preview failed is not waited for: "Still looking" ends (Clean up, Events)."""
+    from imagesorter.server import _waiting
+
+    for n, error in enumerate((None, "UnidentifiedImageError: cannot identify image file")):
+        cid = f"c1:{n:032x}"
+        media(conn, cid, f"2024-05-0{n + 1}T10:00:00")
+        conn.execute("INSERT INTO stage_state(content_id, stage, version, status, attempts, error, updated_at)"
+                     " VALUES (?, 'thumbs', 1, 'pending', ?, ?, 0)", (cid, 1 if error else 0, error))
+    assert _waiting(conn, "media_hash", "hashes") == 1
+    assert _waiting(conn, "media_quality", "quality") == 1

@@ -4,6 +4,27 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Old file names no longer stop the check:** one file or folder whose name has characters that
+  cannot be read (often from an old computer) stopped its whole folder from being added. Now only
+  that file is left out, with a note that names it.
+- **Places:** the districts of very big cities count as the city (Tokyo, London, Lisbon), in the
+  search and in trip names too. You can search for a month, like "June 2023", in all six languages.
+- **Videos:** MKV files get their length. A video that cannot be read no longer stops the others
+  when clips are joined into one.
+- **NAS:** the texts say NAS where they said PC, a phone is offered the phone page, and ImageSorter
+  stops within seconds, also while it looks at photos.
+- **Sort folders** no longer forgets a folder that it did not remove, and exact copies stay where
+  they are when files are moved.
+- **Clean up** and **Events** no longer say "still looking" for ever because of photos that cannot
+  be read.
+- **Phone page:** the chosen button is easy to see in the light theme, the buttons under the
+  calendar fit on small screens, and the letters of the weekdays are in your language.
+- **Languages:** country names, the parts of Downloads and space, and about 30 messages are
+  translated too. The years beside the library no longer lie over the photos.
+- Choosing a model that is already there stops the download of another one.
+
 ## 0.17.1
 
 - **Update now works:** in the installed Windows app it downloaded the new version and closed
