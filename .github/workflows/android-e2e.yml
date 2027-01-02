@@ -1,0 +1,55 @@
+name: android-e2e
+# Test branch only: drives the released Android app on emulators. Not for main.
+on:
+  push:
+    branches: ["claude/project-thread-19xexe"]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      m: ${{ steps.p.outputs.m }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - id: p
+        run: echo "m=$(python3 -c 'import json;print(json.dumps(json.load(open("e2e/plan.json"))))')" >> "$GITHUB_OUTPUT"
+  e2e:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        t: ${{ fromJson(needs.plan.outputs.m) }}
+    name: ${{ matrix.t.tag }}
+    env:
+      E2E_TAG: ${{ matrix.t.tag }}
+      E2E_OUT: /tmp/out
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Tools and the PC app
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libimage-exiftool-perl ffmpeg > /dev/null
+          pip install -q uv && uv sync -q && uv pip install -q pillow-heif uiautomator2==3.17.0
+      - name: The released app
+        run: |
+          V=0.17.1
+          curl -fsSL -o /tmp/app.apk https://github.com/patschgoo/ImageSorter/releases/download/v$V/ImageSorter-$V-android.apk
+          curl -fsSL -o /tmp/app-old.apk https://github.com/patschgoo/ImageSorter/releases/download/v0.17.0/ImageSorter-0.17.0-android.apk
+          sha256sum /tmp/*.apk
+      - name: Emulator
+        timeout-minutes: 15
+        run: bash e2e/emulator.sh ${{ matrix.t.api }} ${{ matrix.t.size }} ${{ matrix.t.dpi }}
+      - name: Run
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb install -r /tmp/app.apk
+          .venv/bin/python e2e/make_media.py /tmp/media ${{ matrix.t.media }}
+          cd e2e && ../.venv/bin/python -c "import lib; lib.push_media('/tmp/media')"
+          ../.venv/bin/python run.py /tmp/media ${{ matrix.t.run }} 2>&1 | tee /tmp/run.log
+      - name: Pictures
+        if: always()
+        run: |
+          cd /tmp/out 2>/dev/null || exit 0
+          for f in *; do echo "@@FILE $f"; base64 -w 3000 "$f"; echo "@@END"; done
