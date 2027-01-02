@@ -1,14 +1,14 @@
 """20,000 pictures: how long it takes, whether the window stays quick, sorting and undoing all of them."""
 from h import *
-import photos, io
+import photos, io, random
 from datetime import datetime, timedelta
 from PIL import Image
 N = int(os.environ.get("SUITE_N", "20000")); install(); root = Path("D:/Big"); t = time.time()
 for i in range(N):
-    w = datetime(2005, 1, 1) + timedelta(hours=i * 9); im = Image.new("RGB", (160, 120), (i % 256, i // 256 % 256, 90)); im.putpixel((i % 160, i // 160 % 120), (255, 255, 255)); b = io.BytesIO(); im.save(b, "JPEG", exif=photos.exif(w, photos.GARDA if i % 50 < 10 else None), quality=80); photos.put(root / f"d{i // 500:03d}" / f"IMG_{i:05d}.jpg", b.getvalue(), w)
+    w = datetime(2005, 1, 1) + timedelta(hours=i * 9); im = Image.frombytes("RGB", (9, 8), random.Random(i).randbytes(216)).resize((160, 120), Image.BICUBIC); b = io.BytesIO(); im.save(b, "JPEG", exif=photos.exif(w, photos.GARDA if i % 50 < 10 else None), quality=80); photos.put(root / f"d{i // 500:03d}" / f"IMG_{i:05d}.jpg", b.getvalue(), w)
 note("made", round(time.time() - t)); a = App(); t = time.time(); a.post("/api/roots", {"path": str(root)}); last = None; slow = 0
 while True:
-    s = time.time(); st = a.get("/api/state")["indexer"]; slow = max(slow, time.time() - s)
+    s = time.time(); st = a.get("/api/state", timeout=900)["indexer"]; note("slow answer", (st.get("phase"), round(time.time() - s))) if time.time() - s > 3 else None; slow = max(slow, time.time() - s)
     if st.get("phase") != last: last = st.get("phase"); log("phase", last, round(time.time() - t))
     if not st["running"] and time.time() - t > 5: break
     time.sleep(.5)
