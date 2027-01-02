@@ -21,6 +21,7 @@ import re
 import secrets
 import shutil
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -336,7 +337,8 @@ class AppServer:
             d.cancel()
         for d in self.downloaders.values():
             d.cancel(wait=5)
-        self.indexer.stop(wait=10)
+        # Docker gives a container 10 s to end: finished work is saved, the file in hand is done again later.
+        self.indexer.stop(wait=6 if self.server else 10)
         self.httpd.shutdown()
         self.httpd.server_close()
         while not self._pool.empty():
@@ -554,6 +556,7 @@ class AppServer:
     def use_model(self, spec: ai_models.ModelSpec) -> str:
         """Switch smart search to this model; download it first if needed."""
         if ai_models.is_ready(self.data_dir, spec):
+            self.downloader.cancel()      # another one still downloading would take over when it is done
             self._model_downloaded(spec)
             return "ready"
         with self.db() as conn, transaction(conn):
@@ -1079,7 +1082,7 @@ def api_media(h: _Handler) -> None:
         filters, terms, names = q, library.terms_of(text), []
         if text:
             found = split_names(conn, text)
-            if found.people or found.places:
+            if found:
                 filters = {**q, **found.filters()}
                 terms = library.terms_of(found.rest) if found.rest else []
                 names = found.labels()
@@ -2092,12 +2095,20 @@ def _event(h: _Handler, conn, event_id: str) -> dict:
     return e
 
 
+def _can_be_checked(conn: sqlite3.Connection, stage: str) -> int:
+    """How many photos this step will have looked at when it is done: broken files never get there."""
+    return conn.execute(
+        f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT} AND NOT EXISTS ("
+        " SELECT 1 FROM stage_state s WHERE s.content_id=m.content_id AND s.status='failed' AND s.stage IN ('thumbs', ?))",
+        (stage,)).fetchone()[0]
+
+
 def api_events(h: _Handler) -> None:
     """Every event, newest first. ?hidden=1 lists the hidden ones too."""
     with h.app.db() as conn:
         evs = _events(h, conn)
         shown = [events.summary(e) for e in evs if not e["hidden"] or h.query.get("hidden") == "1"]
-        photos = conn.execute(f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT}").fetchone()[0]
+        photos = _can_be_checked(conn, "quality")
         scored = conn.execute("SELECT COUNT(*) FROM media_quality").fetchone()[0]
         h._json({"events": shown, "counts": events.counts(evs), "photos": photos, "scored": min(scored, photos),
                  "hidden": sum(1 for e in evs if e["hidden"])})
@@ -2991,7 +3002,7 @@ def api_cleanup(h: _Handler) -> None:
                 extra = {"edits": g["edits"], "originals": g["originals"]}
             out.append({"items": items, "best": g["best"], **extra})
         hashed = groups["hashed"]
-        photos = conn.execute(f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT}").fetchone()[0]
+        photos = _can_be_checked(conn, "hashes")
     h._json({"kind": kind, "groups": out, "offset": offset, "listed": len(listed), "drives": drives,
              "counts": {**{k: len(groups[k]) for k in ("series", "similar", "copies", "edited")},
                         "old": sum(g["count"] for g in old), "bin": bin_count},
@@ -3462,7 +3473,7 @@ def _query_cids(app: AppServer, conn, q: dict) -> list[str]:
     filters, terms = q, library.terms_of(text)
     if text:
         found = split_names(conn, text)
-        if found.people or found.places:
+        if found:
             filters = {**q, **found.filters()}
             terms = library.terms_of(found.rest) if found.rest else []
     where, args = library.filter_sql(filters, terms)

@@ -248,6 +248,7 @@ function showView(view) {
   if (view !== "places" && S.view === "places") stopMap();
   if (typeof closeHelpPanel === "function") closeHelpPanel(false);
   S.view = view;
+  document.body.dataset.view = view;
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   document.querySelectorAll(".nav-item").forEach((b) => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
@@ -433,9 +434,9 @@ function sentinelVisible() {
   const r = $("#sentinel").getBoundingClientRect();
   return r.top < window.innerHeight + 600;
 }
-new IntersectionObserver((entries) => {
+const endOfGrid = new IntersectionObserver((entries) => {
   if (entries.some((e) => e.isIntersecting) && S.view === "library") loadMore();
-}, { root: $("#main"), rootMargin: "600px" }).observe($("#sentinel"));
+}, { root: $("#main"), rootMargin: "600px" });       // watches from "Start" on: loadMore needs collect.js
 
 grid.addEventListener("click", (e) => {
   const tile = e.target.closest(".tile");
@@ -486,7 +487,7 @@ function renderLibraryEmpty() {
     box.append(h("div", { class: "empty" },
       h("img", { src: "/ui/icon.svg", alt: "", class: "hero" }),
       h("h2", {}, "Welcome to ImageSorter"),
-      h("p", {}, "Pick the folders or drives where your photos and videos are. ImageSorter only reads them: it never moves, changes or uploads your files."),
+      h("p", {}, "Pick the folders or drives where your photos and videos are. ImageSorter never changes or uploads your files, and only moves them when you ask for it in Clean up."),
       h("button", { type: "button", class: "btn primary big", onclick: addFolder }, icon("plus"), "Add a folder"),
       h("p", { class: "sub" }, "USB drives work too. They stay in your library when unplugged."),
       h("ol", { class: "welcome-next" },
@@ -896,7 +897,7 @@ async function renderFolders() {
   view.innerHTML = "";
   view.append(h("div", { class: "page-head" },
     h("div", {}, h("h1", {}, "Folders"),
-      h("p", {}, "ImageSorter reads these folders and everything inside them. It never moves, changes or uploads your files.")),
+      h("p", {}, "ImageSorter reads these folders and everything inside them. It never changes or uploads your files, and only moves them when you ask for it in Clean up.")),
     h("button", { type: "button", class: "btn primary", onclick: addFolder }, icon("plus"), "Add folder")));
   if (!roots.length) {
     view.append(h("div", { class: "card" }, h("h2", {}, "No folders yet"),
@@ -1296,5 +1297,6 @@ function onState(st) {
 document.addEventListener("DOMContentLoaded", () => {
   syncFilterUi();
   showView((location.hash || "#library").slice(1));
+  endOfGrid.observe($("#sentinel"));
   poll();
 });

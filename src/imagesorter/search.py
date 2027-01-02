@@ -59,7 +59,7 @@ SIMILAR_SMALL = 0.62   # libraries too small to measure a background (under 20 i
 SIMILAR_SHOWN = 300
 
 
-FILTER_KEYS = ("kind", "source", "year", "person", "place", "area", "country", "bbox", "tag", "from", "to", "md", "fav", "album", "made")
+FILTER_KEYS = ("kind", "source", "year", "person", "place", "city", "area", "country", "when", "bbox", "tag", "from", "to", "md", "fav", "album", "made")
 # Words that say nothing about what is in a picture: not looked for in descriptions.
 DESCRIPTION_STOP = {"a", "an", "the", "is", "are", "was", "of", "in", "on", "at", "with", "and", "or", "to", "for",
                     "from", "by", "my", "our", "his", "her", "their", "some", "photo", "photos", "picture",
@@ -80,26 +80,53 @@ class Names:
     """Names found in a search and what is left of the text."""
     people: list[tuple[int, str]] = field(default_factory=list)
     places: list[tuple[str, str, str]] = field(default_factory=list)   # (kind, id or cc, as typed)
+    when: tuple[str, str] | None = None     # ("2023-06", as typed)
     rest: str = ""
+
+    def __bool__(self) -> bool:
+        return bool(self.people or self.places or self.when)
 
     def filters(self) -> dict:
         out: dict = {}
         if self.people:
             out["person"] = tuple(p for p, _ in self.people)
-        towns = tuple(v for k, v, _ in self.places if k == "place")
-        countries = tuple(v for k, v, _ in self.places if k == "country")
-        areas = tuple(v for k, v, _ in self.places if k == "area")
-        if towns:
-            out["place"] = towns
-        if areas:
-            out["area"] = areas
-        if countries:
-            out["country"] = countries
+        for kind, value, _ in self.places:
+            key, value = places.name_filter(kind, value)
+            out[key] = (*out.get(key, ()), value)
+        if self.when:
+            out["when"] = self.when
         return out
 
     def labels(self) -> list[dict]:
         return [{"kind": "person", "id": p, "name": n} for p, n in self.people] + \
-               [{"kind": k, "id": v, "name": n} for k, v, n in self.places]
+               [{"kind": k, "id": v, "name": n} for k, v, n in self.places] + \
+               ([{"kind": "date", "id": self.when[0], "name": self.when[1]}] if self.when else [])
+
+
+# "June 2023", "5. Juni 2023", "5 de junio de 2023", "June 5, 2023" in the app's six languages.
+_MONTHS = [
+    "january|januar|jänner|janvier|enero|gennaio|januari|jan", "february|februar|février|fevrier|febrero|febbraio|februari|feb",
+    "march|märz|maerz|mars|marzo|maart|mar", "april|avril|abril|aprile|apr", "may|mai|mayo|maggio|mei",
+    "june|juni|juin|junio|giugno|jun", "july|juli|juillet|julio|luglio|jul", "august|août|aout|agosto|augustus|aug",
+    "september|septembre|septiembre|settembre|sept|sep", "october|oktober|octobre|octubre|ottobre|oct|okt",
+    "november|novembre|noviembre|nov", "december|dezember|décembre|decembre|diciembre|dicembre|dec|dez",
+]
+_MONTH_NO = {n: i for i, names in enumerate(_MONTHS, 1) for n in names.split("|")}
+_DATE = re.compile(
+    r"(?:(?P<d1>\d{1,2})(?:\.|er|st|nd|rd|th)?\s+(?:(?:de|of)\s+)?)?"
+    rf"(?P<m>{'|'.join(sorted(_MONTH_NO, key=len, reverse=True))})\.?\s+"
+    r"(?:(?P<d2>\d{1,2})(?:st|nd|rd|th)?,?\s+)?(?:(?:de|of)\s+)?(?P<y>(?:19|20)\d{2})[,.;:!?]?(?=\s|$)", re.IGNORECASE)
+
+
+def _date_at(text: str) -> tuple[str, str] | None:
+    """A month or day at the start of this text: ("2023-06" or "2023-06-05", the words)."""
+    m = _DATE.match(text)
+    if m is None:
+        return None
+    day = m["d1"] or m["d2"]
+    if day and not 1 <= int(day) <= 31:
+        return None
+    return f"{m['y']}-{_MONTH_NO[m['m'].lower()]:02d}" + (f"-{int(day):02d}" if day else ""), m[0].strip(" ,.;:!?")
 
 
 def split_names(conn: sqlite3.Connection, text: str) -> Names:
@@ -117,6 +144,11 @@ def split_names(conn: sqlite3.Connection, text: str) -> Names:
     rest = []
     i = 0
     while i < len(words):
+        date = _date_at(" ".join(words[i:])) if out.when is None else None
+        if date:
+            out.when = date
+            i += len(date[1].split())
+            continue
         for n in range(min(4, len(words) - i), 0, -1):
             cand = " ".join(words[i:i + n]).lower().strip(",.;:!?")
             hit = known.get(cand)
@@ -363,7 +395,7 @@ class Search:
         names = None
         if text and not like:
             names = split_names(conn, text)
-            if names.people or names.places:
+            if names:
                 filters = {**filters, **names.filters()}
                 text = names.rest
         spec = active_model(conn)
@@ -379,7 +411,7 @@ class Search:
                 return self._rcache[key]
         if like:
             result = self._similar(conn, like, filters)
-        elif names and (names.people or names.places) and not text:
+        elif names and not text:
             result = self._only_names(conn, filters, names)
         else:
             result = self._text(conn, spec, ready, text or "", filters)

@@ -223,3 +223,126 @@ def test_phone_sees_the_history(server):
     import imagesorter.server as server_mod
     paths = [p for m, p, _ in server_mod.PHONE_ROUTES if "sort" in p]
     assert paths == [r"/api/sort", r"/api/sort/runs/(\d+)", r"/api/sort/runs/(\d+)/undo", r"/api/sort/runs/(\d+)/redo"]
+
+
+def test_exact_copies_stay_and_undo_leaves_no_empty_folders(tmp_path, resolver, conn):
+    lib = tmp_path / "lib"
+    for i, folder in enumerate(("a", "b", "c")):
+        make_photo(lib / folder / "one.jpg", color=(1, 2, 3))                     # three times the same file
+        make_photo(lib / folder / f"own{i}.jpg", color=(9, i, 3))
+    resolver.plug("vol", lib)
+    root_id, _ = add_root(conn, resolver, str(lib))
+    scan_all(conn, resolver)
+    for name, when in (("one.jpg", "2023-04-05"), ("own0.jpg", "2023-04-06"), ("own1.jpg", "2023-05-06"), ("own2.jpg", "2024-05-06")):
+        _date(conn, name, when + "T10:00:00")
+    before = sorted(p.relative_to(lib).as_posix() for p in lib.rglob("*"))
+    p = sf.plan(conn, root_id, sf.Options.from_body({"layout": "month"}))
+    assert p["counts"]["same"] == 2 and p["counts"]["renamed"] == 0
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    run = s.run(conn, p, wait=True)
+    assert _files(lib) == ["2023/2023-04/one.jpg", "2023/2023-04/own0.jpg", "2023/2023-05/own1.jpg",
+                           "2024/2024-05/own2.jpg", "b/one.jpg", "c/one.jpg"]
+    s.undo(conn, run, wait=True)
+    assert sorted(p.relative_to(lib).as_posix() for p in lib.rglob("*")) == before    # folders too
+
+
+def _folders(top):
+    return sorted(p.relative_to(top).as_posix() for p in top.rglob("*") if p.is_dir())
+
+
+def test_undo_takes_every_folder_it_made_away(lib, tmp_path):
+    """A year with several months was looked at once, while it was not empty yet, and stayed."""
+    for name, when in (("scan.jpg", "2022-01-05"), ("DSC_0012.jpg", "2022-02-05"), ("IMG_1.jpg", "2022-03-05")):
+        _date(lib, name, when + "T10:00:00")
+    before = _folders(lib.lib)
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    run_id = s.run(lib, sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month"})), wait=True)
+    assert {"2022", "2022/2022-01", "2022/2022-02", "2022/2022-03"} <= set(_folders(lib.lib))
+    s.undo(lib, run_id, wait=True)
+    assert _folders(lib.lib) == before
+
+
+def test_remove_if_empty_looks_at_a_parent_again(tmp_path):
+    for d in ("2024/2024-01", "2024/2024-02", "2024/2024-03", "2025/2025-01"):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / "2025" / "mine.txt").write_text("x")
+    gone = sf._remove_if_empty([str(p) for p in tmp_path.rglob("*") if p.is_dir()], str(tmp_path))
+    assert _folders(tmp_path) == ["2025"] and len(gone) == 5
+
+
+def test_a_full_drive_stops_the_copy_and_leaves_no_half_files(lib, tmp_path, monkeypatch):
+    import errno
+
+    out = tmp_path / "sorted"
+    real, n = sf.shutil.copyfile, []
+
+    def copyfile(src, dst, **kw):
+        n.append(dst)
+        if len(n) > 2:
+            open(dst, "wb").close()                              # Windows leaves the empty file there
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(src, dst, **kw)
+
+    monkeypatch.setattr(sf.shutil, "copyfile", copyfile)
+    p = sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month", "mode": "copy", "target": str(out)}))
+    assert sf.preview(p)["free"] > 0
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    run_id = s.run(lib, p, wait=True)
+    assert len(n) == 3 and s.snapshot()["phase"] == "stopped"     # it did not try the rest one by one
+    run = sf.runs(lib)[0]
+    assert run["counts"]["full"] and run["counts"]["skipped"] == run["counts"]["move"] - run["counts"]["done"]
+    assert not list(out.rglob("*" + sf.PART))
+    skipped = lib.execute("SELECT dst FROM sort_moves WHERE run_id=? AND state='skipped' AND seq>=0", (run_id,)).fetchone()[0]
+    part = out / (skipped + sf.PART)                              # left behind by 0.17.1
+    part.parent.mkdir(parents=True, exist_ok=True)
+    part.write_bytes(b"")
+    s.undo(lib, run_id, wait=True)
+    assert not part.exists()
+
+
+@pytest.mark.parametrize("mode", ["copy", "link"])
+def test_undo_removes_read_only_copies_too(lib, tmp_path, mode):
+    original = lib.lib / "misc" / "scan.jpg"
+    os.chmod(original, 0o444)
+    out = tmp_path / "sorted"
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    run_id = s.run(lib, sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month", "mode": mode, "target": str(out)})), wait=True)
+    assert (out / "No date" / "scan.jpg").is_file()
+    s.undo(lib, run_id, wait=True)
+    assert _files(out) == [] and _folders(out) == []
+    assert not os.access(original, os.W_OK) or os.stat(original).st_mode & 0o222 == 0
+    os.chmod(original, 0o644)
+
+
+def test_folders_are_known_after_a_crash(lib, tmp_path, monkeypatch):
+    """The folders were only written down at the end of a run, so after a kill undo left them."""
+    before = _folders(lib.lib)
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    monkeypatch.setattr(s, "_guard", lambda fn, run_id, *a: None)
+    run_id = s.run(lib, sf.plan(lib, lib.root_id, sf.Options.from_body({"layout": "month"})), wait=True)
+    monkeypatch.undo()
+    real, n = sf._do_one, []
+
+    def killed(*a):
+        n.append(1)
+        if len(n) > 3:
+            raise KeyboardInterrupt
+        return real(*a)
+
+    monkeypatch.setattr(sf, "_do_one", killed)
+    with pytest.raises(KeyboardInterrupt):
+        s._forward(run_id, "running")
+    monkeypatch.undo()
+    assert sf.recover(lib) == 1
+    s.undo(lib, run_id, wait=True)
+    assert _folders(lib.lib) == before
+
+
+def test_links_need_a_drive_that_has_them(lib, tmp_path, monkeypatch):
+    def no_links(*_a, **_k):
+        raise OSError(1, "Incorrect function")
+
+    monkeypatch.setattr(sf.os, "link", no_links)
+    with pytest.raises(sf.SortError, match="cannot hold links"):
+        sf.plan(lib, lib.root_id, sf.Options.from_body({"mode": "link", "target": str(tmp_path / "links")}))
+    assert list((tmp_path / "links").iterdir()) == []

@@ -359,8 +359,8 @@ def _filters(conn, args: dict) -> dict:
         known = places.names_in_library(conn)
         if name not in known:
             raise ToolError(f"No photos or videos from {args['place']!r} in the library. Use list_places for the names.")
-        kind, value = known[name]
-        f[kind if kind in ("place", "area") else "country"] = value
+        key, value = places.name_filter(*known[name])
+        f[key] = value
     return f
 
 
@@ -438,7 +438,7 @@ def search(app, conn, st, args) -> Result:
         terms: list[str] = []
         if text:     # no smart search, speech or descriptions: words in names, dates and text in pictures
             found = split_names(conn, text)
-            if found.people or found.places:
+            if found:
                 filters = {**filters, **found.filters()}
                 terms = library.terms_of(found.rest)
             else:

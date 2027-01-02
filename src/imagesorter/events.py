@@ -111,7 +111,7 @@ def _in_season(occ: str, d: date) -> bool:
 def _rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Every dated photo and video that can be in an event, oldest first."""
     return conn.execute(
-        f"SELECT m.content_id, m.kind, m.taken_sort, mp.lat, mp.lon, mp.city, mp.area, mp.country, mp.cc,"
+        f"SELECT m.content_id, m.kind, m.taken_sort, mp.lat, mp.lon, mp.place_id, mp.city, mp.area, mp.country, mp.cc,"
         f" q.score, bh.pick"
         f" FROM media m LEFT JOIN media_place mp USING (content_id)"
         f" LEFT JOIN media_quality q USING (content_id) LEFT JOIN best_hand bh USING (content_id)"
@@ -260,7 +260,7 @@ def _names(people_of: dict[str, list[int]], items: list[sqlite3.Row], names: dic
 def _where(items: list[sqlite3.Row], home: dict | None) -> tuple[str | None, str | None, float | None]:
     """(town or area most photos are from, country, median km from home)."""
     placed = [r for r in items if r["lat"] is not None]
-    towns = Counter(r["area"] or r["city"] for r in items if r["area"] or r["city"])
+    towns = Counter(r["area"] or places.city_name(r, home) for r in items if r["area"] or r["city"])
     country = Counter(r["country"] for r in items if r["country"]).most_common(1)
     km = None
     if home and placed:

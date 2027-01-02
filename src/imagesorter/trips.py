@@ -154,6 +154,7 @@ def trips(conn: sqlite3.Connection, home: dict | None = None) -> dict:
             continue
         away = [(r, km) for d in g for r, km in days[d]["away"]]
         towns: Counter = Counter()
+        cities: Counter = Counter()          # for the title: districts count for their city
         where: dict[str, list] = {}
         areas: Counter = Counter()
         countries: dict[str, str] = {}
@@ -163,6 +164,7 @@ def trips(conn: sqlite3.Connection, home: dict | None = None) -> dict:
                 areas[r["area"]] += 1
             if r["city"]:
                 towns[r["city"]] += 1
+                cities[places.city_name(r, home)] += 1
                 if r["lat"] is not None:
                     where.setdefault(r["city"], []).append((r["lat"], r["lon"]))
         pts = [(r["lat"], r["lon"]) for r, _ in away if r["lat"] is not None]
@@ -176,7 +178,7 @@ def trips(conn: sqlite3.Connection, home: dict | None = None) -> dict:
             "days": (g[-1] - g[0]).days + 1,
             "photos": sum(1 for r in items if r["kind"] == "photo"),
             "videos": sum(1 for r in items if r["kind"] == "video"),
-            "names": _names(towns, areas, names, len(away)),
+            "names": _names(cities, areas, names, len(away)),
             "countries": [{"cc": c, "name": countries[c]} for c in sorted(countries, key=lambda c: names.index(countries[c]))],
             "towns": [{"name": t, "count": n,
                        "lat": round(sum(p[0] for p in where.get(t, [])) / len(where[t]), 4) if where.get(t) else None,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import secrets
 import subprocess
 import threading
 from pathlib import Path
@@ -169,6 +170,14 @@ def save_webp(img: Image.Image, dest: Path, max_px: int, quality: int = 78) -> N
         background.paste(img, mask=img.getchannel("A"))
         img = background
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(".tmp")
-    img.save(tmp, "WEBP", quality=quality, method=4)
-    os.replace(tmp, dest)
+    # A name of its own: two devices may open the same photo at the same moment.
+    tmp = dest.with_name(f"{dest.stem}.{secrets.token_hex(4)}.tmp")
+    try:
+        img.save(tmp, "WEBP", quality=quality, method=4)
+        try:
+            os.replace(tmp, dest)
+        except PermissionError:           # Windows: someone is reading the one made a moment ago
+            if not dest.is_file():
+                raise
+    finally:
+        tmp.unlink(missing_ok=True)

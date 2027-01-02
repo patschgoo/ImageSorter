@@ -179,3 +179,27 @@ def test_clip_bin_and_export(server, tmp_path):
     assert len(call(server, "GET", "/api/clips")[1]["bin"]) == 1
     call(server, "POST", "/api/clips/clear", {})
     assert call(server, "GET", "/api/clips")[1]["bin"] == []
+
+
+@needs_ffmpeg
+def test_a_damaged_video_is_left_out_of_the_joined_one(tmp_path):
+    good = [_video(tmp_path / f"v{i}.mp4", 4) for i in range(2)]
+    bad = tmp_path / "sound only.mp4"
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=4", str(bad)], check=True)
+
+    def item(p):
+        return {"src": str(p), "name": p.name, "start": 1, "end": 3, "label": None}
+
+    sender = clips.Exporter()
+    args = dict(ffmpeg=FFMPEG, title="T", how="exact", editor="video", extra=0.0)
+
+    def done():
+        while sender.snapshot()["phase"] == "running":
+            time.sleep(0.05)
+        return sender.snapshot()
+
+    sender.start([item(good[0]), item(bad), item(good[1])], folder=tmp_path / "out", **args)
+    st = done()
+    assert (st["phase"], st["clips"], st["broken"], st["seconds"]) == ("done", 2, 1, 4.0)
+    sender.start([item(bad), item(bad)], folder=tmp_path / "out2", **args)
+    assert done()["phase"] == "failed"

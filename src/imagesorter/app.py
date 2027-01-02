@@ -10,6 +10,7 @@ import argparse
 import json
 import logging
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,16 @@ def _setup_logging(data_dir: Path) -> None:
     root = logging.getLogger()
     root.setLevel(logging.INFO)
     root.addHandler(handler)
+
+
+def _ask(text: str) -> bool:
+    """A question with Yes and No, before there is a window."""
+    if IS_WINDOWS:
+        import ctypes
+
+        return ctypes.windll.user32.MessageBoxW(None, text, TITLE, 0x04 | 0x30) == 6   # MB_YESNO, MB_ICONWARNING; IDYES
+    print(text, file=sys.stderr)
+    return False
 
 
 def _message_box(text: str) -> None:
@@ -243,11 +254,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     _announce_running()
 
-    from imagesorter import relocate
+    from imagesorter import damaged, relocate
     from imagesorter.server import AppServer
 
     relocate.finish_move(data_dir)   # after the index was moved: tidy up where it was
-    server = AppServer(data_dir, port=args.port)
+    try:
+        server = AppServer(data_dir, port=args.port)
+    except sqlite3.DatabaseError as e:
+        if not damaged.is_damage(e):
+            raise
+        log.exception("the index is damaged")
+        if not _ask(damaged.question(data_dir)):
+            return 1
+        kept = damaged.start_again(data_dir)
+        log.warning("started a new index, the damaged one is %s", kept)
+        server = AppServer(data_dir, port=args.port)
     server.start()
     running_file = data_dir / RUNNING_FILE
     try:
@@ -297,6 +318,34 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
 
+def _work_area() -> tuple[float, float, float, float] | None:
+    """(left, top, width, height) of the main screen without the taskbar, in the window's units (96 dpi)."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        user32 = ctypes.windll.user32
+        r = wintypes.RECT()
+        if not user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):       # SPI_GETWORKAREA
+            return None
+        scale = (user32.GetDpiForSystem() or 96) / 96
+        return r.left / scale, r.top / scale, (r.right - r.left) / scale, (r.bottom - r.top) / scale
+    except (OSError, AttributeError):
+        return None
+
+
+def _window_place(area: tuple[float, float, float, float] | None) -> dict:
+    """The window's size and place: 1360x860 in the middle, or all of a smaller screen."""
+    if area is None:
+        return {"width": 1360, "height": 860, "min_size": (960, 620)}
+    left, top, width, height = area
+    w, h = min(1360, int(width)), min(860, int(height))
+    return {"width": w, "height": h, "min_size": (min(960, w), min(620, h)),
+            "x": int(left + (width - w) / 2), "y": int(top + (height - h) / 2)}
+
+
 def _run_window(server, data_dir: Path, args, restart: list) -> None:
     """The app window. With Start with Windows on, closing it keeps ImageSorter in the tray."""
     import webview
@@ -308,7 +357,7 @@ def _run_window(server, data_dir: Path, args, restart: list) -> None:
     in_tray = (args.background or autostart.is_on()) and tray.start()
     api = JsApi()
     window = webview.create_window(
-        TITLE, server.url, js_api=api, width=1360, height=860, min_size=(960, 620),
+        TITLE, server.url, js_api=api, **_window_place(_work_area()),
         background_color="#0E1013", text_select=False, hidden=bool(args.background and in_tray),
     )
     api._window = window

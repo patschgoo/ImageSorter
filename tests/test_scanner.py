@@ -1,4 +1,7 @@
 import os
+import sys
+
+import pytest
 
 from imagesorter import jobs
 from imagesorter.jobs import Stage
@@ -233,3 +236,22 @@ def test_same_key_twice_skips_one_instead_of_failing(tmp_path, resolver, conn, m
     stats = scan_all(conn, resolver)
     assert conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 1
     assert any("nearly the same name" in e for e in getattr(stats, "errors", []) or [])
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux allows such names")
+def test_a_name_that_is_not_utf8_is_left_out_not_the_whole_folder(tmp_path, resolver, conn):
+    drive = setup_drive(tmp_path, resolver)
+    write(drive / "ok.jpg", b"ok")
+    bad = os.fsencode(drive) + b"/M\xfcnchen.jpg"
+    with open(bad, "wb") as f:
+        f.write(b"bad name")
+    os.mkdir(os.fsencode(drive) + b"/B\xe4der")
+    add_root(conn, resolver, str(drive))
+    stats = scan_all(conn, resolver)
+    assert files(conn) == ["ok.jpg"] and stats.added == 1
+    assert len(stats.errors) == 1 and "Rename it" in stats.errors[0] and "and 1 more" in stats.errors[0]
+    stats.errors[0].encode("utf-8")                         # can be shown
+
+    os.rename(bad, os.fsencode(drive / "München.jpg"))      # renamed: added at the next check
+    scan_all(conn, resolver)
+    assert files(conn) == ["München.jpg", "ok.jpg"]

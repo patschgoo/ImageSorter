@@ -5,8 +5,8 @@ their dates, places and cameras, makes previews and shows everything as one time
 search on, you can also describe what you are looking for ("dog in the snow", "receipt from the
 bakery") and it finds it, even the right moment in a video.
 
-Your files are never changed or uploaded; only **Clean up** moves files you choose, to the Recycle
-Bin (or a `bin` folder on USB drives). Everything stays on your PC, unless you let Claude search
+Your files are never changed or uploaded; only **Clean up** moves files, and only
+when you ask for it: to the Recycle Bin (or a `bin` folder on USB drives), or into sorted folders. Everything stays on your PC, unless you let Claude search
 your library (off until you turn it on; see *Ask Claude* below). With the phone page or the
 Android app (also off until you turn it on), your own phone can search the library through
 Tailscale.

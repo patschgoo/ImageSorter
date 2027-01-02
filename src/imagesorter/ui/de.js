@@ -487,7 +487,7 @@ window.UI_DE = {
 "ImageSorter looks for new files there every 2 minutes, so new photos show up by themselves (also on the phone page).": "ImageSorter sucht dort alle 2 Minuten nach neuen Dateien, sodass neue Fotos von selbst auftauchen (auch auf der Handy-Seite).",
 "ImageSorter on the NAS answered: {0}": "ImageSorter auf dem NAS antwortete: {0}",
 "ImageSorter reads them in the background: dates, places and cameras first, then previews. You can use the library while it works; the card at the bottom left shows what it is doing, and Pause stops it until you continue.": "ImageSorter liest sie im Hintergrund ein: zuerst Aufnahmedatum, Orte und Kameras, dann Vorschauen. Du kannst die Bibliothek benutzen, während es arbeitet; die Karte unten links zeigt, was es gerade tut, und Pausieren hält es an, bis du fortsetzt.",
-"ImageSorter reads these folders and everything inside them. It never moves, changes or uploads your files.": "ImageSorter liest diese Ordner und alles darin. Deine Dateien werden nie verschoben, verändert oder hochgeladen.",
+"ImageSorter reads these folders and everything inside them. It never changes or uploads your files, and only moves them when you ask for it in Clean up.": "ImageSorter liest diese Ordner und alles darin. Deine Dateien werden nie verändert oder hochgeladen, und nur verschoben, wenn du das unter Aufräumen so willst.",
 "ImageSorter recognises a Syncthing folder by its .stfolder and checks it every 2 minutes. Files Syncthing is still copying are left until they are complete. Over Tailscale, Syncthing also works away from home.": "ImageSorter erkennt einen Syncthing-Ordner an seinem .stfolder und prüft ihn alle 2 Minuten. Dateien, die Syncthing noch kopiert, bleiben liegen, bis sie vollständig sind. Über Tailscale funktioniert Syncthing auch unterwegs.",
 "ImageSorter runs on your NAS and you use it in the browser. On a phone, open ": "ImageSorter läuft auf deinem NAS und du nutzt es im Browser. Öffne auf einem Handy ",
 "ImageSorter starts when you sign in to Windows, without a window, as an icon in the taskbar’s notification area (the tray). ": "ImageSorter startet, wenn du dich bei Windows anmeldest, ohne Fenster, als Symbol im Infobereich der Taskleiste (Tray). ",
@@ -838,7 +838,7 @@ window.UI_DE = {
 "Pick a date": "Datum wählen",
 "Pick dates": "Daten wählen",
 "Pick photos and videos to add to an album, give a star or copy": "Wähle Fotos und Videos aus, um sie zu einem Album hinzuzufügen, mit Stern zu markieren oder zu kopieren",
-"Pick the folders or drives where your photos and videos are. ImageSorter only reads them: it never moves, changes or uploads your files.": "Wähle die Ordner oder Laufwerke, in denen deine Fotos und Videos liegen. ImageSorter liest sie nur: Deine Dateien werden nie verschoben, verändert oder hochgeladen.",
+"Pick the folders or drives where your photos and videos are. ImageSorter never changes or uploads your files, and only moves them when you ask for it in Clean up.": "Wähle die Ordner oder Laufwerke, in denen deine Fotos und Videos liegen. ImageSorter verändert deine Dateien nie und lädt sie nie hoch. Verschoben werden sie nur, wenn du das unter Aufräumen so willst.",
 "Picture size": "Bildgröße",
 "Pictures": "Bilder",
 "Pictures\\Phone": "Pictures\\Phone",
@@ -1277,7 +1277,7 @@ window.UI_DE = {
 "You have the newest version ({0}).": "Du hast die neueste Version ({0}).",
 "Your current password:": "Dein aktuelles Passwort:",
 "Your favourites and the albums you made. Photos stay where they are; an album only remembers which ones belong to it, also when files move.": "Deine Favoriten und die Alben, die du erstellt hast. Fotos bleiben, wo sie sind; ein Album merkt sich nur, welche dazugehören, auch wenn Dateien verschoben werden.",
-"Your files are never moved, changed or uploaded. ImageSorter keeps its index and previews in its own folder (Settings → Your library index).": "Deine Dateien werden nie verschoben, verändert oder hochgeladen. ImageSorter speichert seinen Index und die Vorschauen in einem eigenen Ordner (Einstellungen → Dein Bibliotheksindex).",
+"Your files are never changed or uploaded, and only moved when you ask for it in Clean up. ImageSorter keeps its index and previews in its own folder (Settings → Your library index).": "Deine Dateien werden nie verändert oder hochgeladen, und nur verschoben, wenn du das unter Aufräumen so willst. ImageSorter speichert seinen Index und die Vorschauen in einem eigenen Ordner (Einstellungen → Dein Bibliotheksindex).",
 "Your library index": "Dein Bibliotheksindex",
 "Zoom in": "Vergrößern",
 "Zoom out": "Verkleinern",
@@ -2066,5 +2066,10 @@ window.UI_DE = {
 "Smart search, People, speech and descriptions each download an AI model once; after that everything runs on this PC. Tick what you want on the Set up everything card above your photos. The rest can be added any time in Settings → Downloads and space.": "Intelligente Suche, Personen, Sprache und Beschreibungen laden je einmal ein KI-Modell herunter; danach läuft alles auf diesem PC. Hake auf der Karte „Alles einrichten“ über deinen Fotos an, was du möchtest. Den Rest kannst du jederzeit unter Einstellungen → Downloads und Speicherplatz ergänzen.",
 "Models download one after another. One bar shows how much is done and the time left, and after a restart it goes on by itself. Times are estimated from your last download (50 Mbit/s before the first). After a download ImageSorter goes through the library once; that takes much longer than the download.": "Modelle werden nacheinander heruntergeladen. Ein Balken zeigt, wie viel fertig ist und wie lange es noch dauert, und nach einem Neustart geht es von selbst weiter. Die Zeiten sind anhand deines letzten Downloads geschätzt (vor dem ersten mit 50 Mbit/s). Nach einem Download geht ImageSorter die Bibliothek einmal durch; das dauert viel länger als der Download.",
 "Set up the rest turns on every feature that is still missing; Download and turn on does it for one.": "Rest einrichten schaltet alle Funktionen ein, die noch fehlen; Laden und einschalten macht das für eine einzelne.",
-"Downloading…": "Wird heruntergeladen…"
+"Downloading…": "Wird heruntergeladen…",
+"This drive cannot hold links (FAT32 and exFAT drives, some NAS shares). Use Copy instead.": "Dieses Laufwerk kann keine Links speichern (FAT32- und exFAT-Laufwerke, manche NAS-Freigaben). Nimm stattdessen Kopieren.",
+"The drive is full": "Das Laufwerk ist voll",
+"The drive is full.": "Das Laufwerk ist voll.",
+"There was no room for the other {0}. Free some space or choose another drive, then sort again: what is there already is not copied twice.": "Für die anderen {0} war kein Platz mehr. Schaffe Platz oder wähle ein anderes Laufwerk und sortiere dann noch einmal: Was schon da ist, wird nicht doppelt kopiert.",
+"Not enough space: the copies need {0}, the drive has {1} free. Free some space or choose another drive.": "Nicht genug Platz: Die Kopien brauchen {0}, auf dem Laufwerk sind {1} frei. Schaffe Platz oder wähle ein anderes Laufwerk."
 };

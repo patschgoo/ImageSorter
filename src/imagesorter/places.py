@@ -58,6 +58,9 @@ EXACT = ("exif", "exif_offset", "quicktime", "xmp")         # times that say whe
 ROUGH = ("filename", "filename_date+mtime", "other_tag", "nearby")  # about right: stays only
 UTC_ONLY = ("quicktime_utc", "filename_utc")     # the moment is known in UTC only
 DAY_ONLY = ("filename_date",)
+CITY_POP = 200_000                               # from here on, a city has districts that are towns in the data
+CITY_MAX_KM = 16.0                               # no city reaches farther from its middle than this
+CITY_TIMES = 3                                   # and is this many times bigger than each of its districts
 CELL = 1.0                                       # degrees per grid cell for the nearest-town lookup
 FOLDER_TOWN_POP = 15_000
 LEVELS = ("town", "area", "region", "country")
@@ -130,8 +133,12 @@ class Gazetteer:
         self.areas = areas or []
         self.by_id = {p.id: p for p in places}
         self.grid: dict[tuple[int, int], list[Place]] = defaultdict(list)
+        self.cities: dict[tuple[int, int], list[Place]] = defaultdict(list)      # the big ones only
+        self._districts: dict[int, tuple[tuple[int, ...], tuple[int, ...]]] = {}
         for p in places:
             self.grid[(math.floor(p.lat / CELL), math.floor(p.lon / CELL))].append(p)
+            if p.pop >= CITY_POP:
+                self.cities[(math.floor(p.lat / CELL), math.floor(p.lon / CELL))].append(p)
         self._names: dict[str, list[tuple]] | None = None
         self._zones: dict[int, str] | None = None
         self._lock = threading.Lock()
@@ -213,6 +220,47 @@ class Gazetteer:
             return None
         near = [(d, p) for d, p in found if d <= d0 * 1.5 + 2.0]
         return max(near, key=lambda x: (x[1].pop, -x[0]))[1]
+
+    # -- big cities and their districts ------------------------------------------------------
+    def reach_km(self, p: Place) -> float:
+        """About how far a big city goes from its middle (Lisbon 7 km, Munich 12, Tokyo 16); 0 for others."""
+        return min(CITY_MAX_KM, 3.0 * math.sqrt(p.pop / 100_000)) if p.pop >= CITY_POP else 0.0
+
+    def city_at(self, lat: float, lon: float, town: Place | None) -> Place | None:
+        """The big city this point is in, when its nearest town is only a district or suburb of it
+        (Minato City: Tokyo); else the town itself."""
+        ci, cj = math.floor(lat / CELL), math.floor(lon / CELL)
+        best = town
+        for i in range(ci - 1, ci + 2):
+            for j in range(cj - 1, cj + 2):
+                for p in self.cities.get((i, ((j + 180) % 360) - 180), ()):
+                    if town is not None and (p.cc != town.cc or p.pop <= CITY_TIMES * town.pop):
+                        continue
+                    if (best is town or p.pop > best.pop) and distance_km(lat, lon, p.lat, p.lon) <= self.reach_km(p):
+                        best = p
+        return best
+
+    def city_around(self, place_id: int | None) -> Place | None:
+        """This town as a big city with districts; None for a town, or a district itself."""
+        p = self.by_id.get(place_id) if place_id is not None else None
+        return p if p and p.pop >= CITY_POP and self.city_at(p.lat, p.lon, p) is p else None
+
+    def districts(self, city: Place) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """Around a big city: the ids of its districts and suburbs, and of towns too big to be one."""
+        if city.id not in self._districts:
+            ci, cj = math.floor(city.lat / CELL), math.floor(city.lon / CELL)
+            small, big = [city.id], []
+            for i in range(ci - 1, ci + 2):
+                for j in range(cj - 1, cj + 2):
+                    for p in self.grid.get((i, ((j + 180) % 360) - 180), ()):
+                        if p.id == city.id or p.cc != city.cc:
+                            continue
+                        if city.pop <= CITY_TIMES * p.pop:
+                            big.append(p.id)
+                        elif distance_km(city.lat, city.lon, p.lat, p.lon) <= self.reach_km(city):
+                            small.append(p.id)
+            self._districts[city.id] = (tuple(small), tuple(big))
+        return self._districts[city.id]
 
     def area_at(self, lat: float, lon: float) -> Area | None:
         for a in self.areas:
@@ -804,6 +852,45 @@ def set_manual(conn: sqlite3.Connection, cids: list[str], place: dict | None, ga
 PRESENT_PLACE = "EXISTS (SELECT 1 FROM files f WHERE f.content_id=mp.content_id AND f.status='present')"
 
 
+def name_filter(kind: str, value: str) -> tuple[str, str]:
+    """The library filter for a name from names_in_library: a big city counts with its districts."""
+    if kind == "place" and gazetteer().city_around(int(value)):
+        return "city", value
+    return (kind if kind in ("place", "area") else "country"), value
+
+
+def city_sql(place_id: int) -> tuple[str, list]:
+    """WHERE for media_place: everything in this big city, also in its districts and suburbs."""
+    gaz = gazetteer()
+    city = gaz.city_around(place_id)
+    if city is None:
+        return "place_id=?", [place_id]
+    small, big = gaz.districts(city)
+    km = 111.2
+    return (f"(place_id IN ({','.join(map(str, small))}) OR (cc=? AND lat BETWEEN ? AND ?"
+            f" AND (lat-?)*(lat-?)*{km * km} + (lon-?)*(lon-?)*? <= ?"
+            f" AND COALESCE(place_id, 0) NOT IN ({','.join(map(str, big or (-1,)))})))",
+            [city.cc, city.lat - 0.2, city.lat + 0.2, city.lat, city.lat, city.lon, city.lon,
+             (km * math.cos(math.radians(city.lat))) ** 2, gaz.reach_km(city) ** 2])
+
+
+def city_name(r, home: dict | None) -> str | None:
+    """What a trip or event calls the town of this row: the big city it is a district of. Not around
+    home: there the districts are what tells the days apart."""
+    if not r["city"] or r["place_id"] is None:
+        return r["city"]
+    gaz = gazetteer()
+    town = gaz.by_id.get(r["place_id"])
+    if town is None:
+        return r["city"]
+    city = gaz.city_at(r["lat"] if r["lat"] is not None else town.lat,
+                       r["lon"] if r["lon"] is not None else town.lon, town)
+    if city is town or (home and home.get("lat") is not None
+                        and distance_km(home["lat"], home["lon"], city.lat, city.lon) <= gaz.reach_km(city)):
+        return r["city"]
+    return city.name
+
+
 def summary(conn: sqlite3.Connection) -> list[dict]:
     """Countries with their towns, islands and areas, and how many items each has, most first."""
     countries: dict[str, dict] = {}
@@ -893,6 +980,8 @@ def names_in_library(conn: sqlite3.Connection, gaz: Gazetteer | None = None) -> 
     """Every name a place in the library goes by, lower case -> ('place', id), ('area', name) or ('country', cc)."""
     gaz = gaz or gazetteer()
     out: dict[str, tuple[str, str]] = {}
+    own: set[str] = set()
+    cities: dict[int, Place] = {}
     for r in conn.execute("SELECT DISTINCT place_id, cc FROM media_place WHERE cc IS NOT NULL"):
         name, other = gaz.countries.get(r["cc"], (r["cc"], ()))
         for n in (name, *other):
@@ -902,6 +991,14 @@ def names_in_library(conn: sqlite3.Connection, gaz: Gazetteer | None = None) -> 
             for n in (p.name, *p.other):
                 if len(n) >= 3 and not n.isupper():
                     out[n.lower()] = ("place", str(p.id))
+                    own.add(n.lower())
+            city = gaz.city_at(p.lat, p.lon, p)
+            if city is not p:                       # photos in Minato City: "Tokyo" finds them
+                cities[city.id] = city
+    for city in cities.values():
+        for n in (city.name, *city.other):
+            if len(n) >= 3 and not n.isupper() and n.lower() not in own:
+                out[n.lower()] = ("place", str(city.id))
     areas = {a.name: a for a in gaz.areas}
     for (name,) in conn.execute("SELECT DISTINCT area FROM media_place WHERE area IS NOT NULL"):
         a = areas.get(name)

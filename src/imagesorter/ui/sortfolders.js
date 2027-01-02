@@ -98,9 +98,10 @@ function sortResult(st) {
   const lines = undone
     ? [`${plural(c.undone || 0, "file")} are back where they were.`, st.kept ? `${fmtNum(st.kept)} were moved or changed since, so they stay where they are now.` : ""]
     : [`${plural(c.done || 0, "file")} sorted.`, c.renamed ? `${fmtNum(c.renamed)} got a “(2)” because the name was taken.` : "",
-      c.skipped ? `${fmtNum(c.skipped)} left where they are.` : "", c.folders_removed ? `${fmtNum(c.folders_removed)} empty old folders removed.` : ""];
+      c.full ? tr("There was no room for the other {0}. Free some space or choose another drive, then sort again: what is there already is not copied twice.").replace("{0}", fmtNum(c.skipped || 0))
+        : c.skipped ? `${fmtNum(c.skipped)} left where they are.` : "", c.folders_removed ? `${fmtNum(c.folders_removed)} empty old folders removed.` : ""];
   return h("div", { class: "card sort-result" },
-    h("div", { class: "row" }, h("span", { class: "ok-dot" }, icon("check")), h("strong", {}, undone ? "Undone" : st.phase === "stopped" ? "Stopped" : "Sorted")),
+    h("div", { class: "row" }, c.full && !undone ? null : h("span", { class: "ok-dot" }, icon("check")), h("strong", {}, undone ? "Undone" : c.full ? "The drive is full" : st.phase === "stopped" ? "Stopped" : "Sorted")),
     h("p", {}, lines.filter(Boolean).flatMap((l, i) => (i ? [" ", l] : [l]))),
     undone ? null : h("p", { class: "sub" }, "Stars, albums, people and places are all still there."),
     h("div", { class: "row" },
@@ -223,9 +224,15 @@ function sortPreview() {
   wrap.append(h("p", { class: "sub" }, f.mode === "move"
     ? "On the same drive files are only renamed: their contents are never read or written again. Nothing is deleted or overwritten."
     : f.mode === "copy" ? "Each copy is compared byte for byte with the original. Your folders do not change." : "Links take no space. Your folders do not change."));
+  if (p.free != null && c.bytes > p.free) {
+    wrap.append(h("p", { class: "card warn" }, tr("Not enough space: the copies need {0}, the drive has {1} free. Free some space or choose another drive.")
+      .replace("{0}", fmtSize(c.bytes)).replace("{1}", fmtSize(p.free))));
+  }
   wrap.append(h("div", { class: "sort-go" },
-    h("button", { type: "button", class: "btn primary", disabled: !c.move, onclick: async () => {
-      try { await api("POST", "/sort/run", { key: p.key, keep: f.keep && f.mode === "move" }); } catch (e) { toast(e.message, 7000); return; }
+    h("button", { type: "button", class: "btn primary", disabled: !c.move, onclick: async (e) => {
+      e.currentTarget.disabled = true;             // writing down a big plan takes a moment
+      const button = e.currentTarget;
+      try { await api("POST", "/sort/run", { key: p.key, keep: f.keep && f.mode === "move" }); } catch (err) { toast(err.message, 7000); button.disabled = false; return; }
       SORT.preview = null; SORT.view = "start"; SORT.seen = "";
       sortRefresh();
     } }, f.mode === "copy" ? `Copy ${plural(c.move, "file")}` : f.mode === "link" ? `Link ${plural(c.move, "file")}` : `Sort ${plural(c.move, "file")}`),

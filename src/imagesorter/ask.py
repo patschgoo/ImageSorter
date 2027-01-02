@@ -219,6 +219,8 @@ def _grounded(conn, plan: dict, question: str) -> dict:
         plan["person"] = named.people[0][1]
     if "place" not in plan and named.places:
         plan["place"] = named.places[0][2]
+    if named.when and "from" not in plan and "to" not in plan:
+        plan["from"] = plan["to"] = named.when[0]
     years = sorted(set(re.findall(r"\b(?:19|20)\d{2}\b", question)))
     if years and "from" not in plan and "to" not in plan:
         plan["from"], plan["to"] = years[0], years[-1]

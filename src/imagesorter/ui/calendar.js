@@ -120,6 +120,11 @@ async function renderCalendar() {
     quick("Last 30 days", f.from === last30 && f.to === isoDay(today), { from: last30, to: isoDay(today) }),
     undated ? quick(`No date (${fmtNum(undated)})`, f.year === "unknown", { year: "unknown" }) : null);
   pop.className = `cal-pop ${CAL.tab}`;
+  const under = () => window.innerHeight - $("#date-btn").getBoundingClientRect().bottom - 20;
+  const short = 520 - under();                           // a card above the photos can push the button far down
+  if (short > 0) $("#main").scrollBy(0, Math.min(short, $("#date-btn").getBoundingClientRect().top - 12));
+  const room = under();
+  pop.style.maxHeight = `${Math.max(room, 300)}px`;      // scrolls inside when the window is low
   const full = h("button", { type: "button", class: "btn small icon cal-full-btn", title: "Fullscreen (F): more pictures per day", "aria-label": "Fullscreen", onclick: openFullCalendar }, icon("expand"));
   pop.replaceChildren(h("div", { class: "cal-top" }, tabs, full), body, chips);
   try {

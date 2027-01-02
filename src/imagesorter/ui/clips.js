@@ -361,6 +361,7 @@ function showClipDone(box, close, x, nas) {
       h("span", { class: "mono" }, nm(f.name)), h("span", { class: "sub" }, CLIP_FILE_NOTES[f.kind] || "")))),
     h("p", {}, nas ? "Unzip the download into one folder, then: " : "", CLIP_STEPS[x.editor](nm(list.name))),
     x.skipped ? h("p", { class: "sub" }, `${plural(x.skipped, "moment")} left out: the drive is not connected.`) : null,
+    x.broken ? h("p", { class: "sub" }, `${plural(x.broken, "moment")} left out: the video cannot be read.`) : null,
     h("p", { class: "sub" }, x.how === "list" && !video
       ? "The videos stay where they are. If you move them later (also with Sort folders), send the moments again."
       : "The originals are not changed."),
