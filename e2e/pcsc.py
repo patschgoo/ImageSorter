@@ -175,7 +175,7 @@ def share():
 
 def page():
     """The PC's phone page inside the app."""
-    ui = lib.ui; M = R(); do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); until(lambda: lib.pc.media()["total"] >= len(expected()) - 1, 60); time.sleep(15); ui.back(); time.sleep(5); ui.shot("library"); note("library", ui.texts()[:30])
+    ui = lib.ui; M = R(); do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); until(lambda: lib.pc.media()["total"] >= len(expected()) - 1, 60); time.sleep(15); stop(); launch(); time.sleep(8); ui.shot("library"); note("library", ui.texts()[:30])
     for t in ("People", "Places", "Travel", "Albums", "Library"):
         ui.tap(pred=lambda n: (n.text or n.desc) == t and n.c[1] > ui.size()[1] * .85); time.sleep(4); ui.shot("tab_" + t); note(t, ui.texts()[:14])
     W, H = ui.size(); 
@@ -267,8 +267,13 @@ def keyboard():
 
 def swipe_away():
     """Away from the recent apps, as people do it."""
-    ui = lib.ui; adb("input keyevent 3"); time.sleep(2); adb("input keyevent 187"); time.sleep(3); ui.shot("recents"); W, H = ui.size(); p0 = adb(f"pidof {PKG}"); ui.d.swipe(W / 2, H * .55, W / 2, H * .02, .12); time.sleep(3)
-    left = adb(f"dumpsys activity recents | grep -c 'Recent #.*{PKG}'"); adb("input keyevent 3"); time.sleep(4); note("swiped away", {"process before": p0, "process after": adb(f"pidof {PKG}"), "still in recents": left, "exit": adb(f"dumpsys activity exit-info {PKG} | grep -E 'reason=' | head -2")}); return left.strip() == "0"
+    ui = lib.ui; p0 = adb(f"pidof {PKG}"); gone = lambda: adb(f"dumpsys activity recents | grep -c 'Recent #.*{PKG}'").strip() == "0"
+    for i in range(6):
+        adb("input keyevent 3"); time.sleep(2); adb("input keyevent 187"); time.sleep(3.5); W, H = ui.size()
+        if i == 0: ui.shot("recents")
+        adb(f"input swipe {W // 2} {int(H * (.5 + .03 * i))} {W // 2} {int(H * .03)} {120 + 60 * (i % 3)}"); time.sleep(3)
+        if gone(): break
+    adb("input keyevent 3"); time.sleep(4); note("swiped away", {"tries": i + 1, "process before": p0, "process after": adb(f"pidof {PKG}"), "exit": adb(f"dumpsys activity exit-info {PKG} | grep -E 'reason=' | head -2")}); return gone()
 def one(name, t):
     new_photo(name); d = wait_name(name, t); return d and round(d)
 def swiped(rounds="3"):
