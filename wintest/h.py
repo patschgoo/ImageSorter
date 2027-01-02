@@ -59,6 +59,7 @@ def file_version():
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B3C1F-4B9D-4C7E-9A3E-1D52F7C08A41}_is1") as k:
         return winreg.QueryValueEx(k, "DisplayVersion")[0]
 _PW = None
+if os.environ.get("SCREEN", "big") == "big": subprocess.run(["powershell", "-NoProfile", "-Command", "Set-DisplayResolution -Width 1920 -Height 1080 -Force"], capture_output=True)
 def allow_debugging(port=9222):
     """Ask WebView2 (by policy, for this app only) for a port the test can look through; the app itself is unchanged."""
     import winreg

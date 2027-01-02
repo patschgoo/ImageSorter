@@ -11,7 +11,7 @@ root = Path("C:/Photos/Phone backup")
 with step("make photos"): note("facts", photos.library(root, str(APP / "ffmpeg/ffmpeg.exe")))
 before = tree(root); note("files", len(before[0]))
 with step("add by dialog"):
-    a.page.click("text=Add a folder"); time.sleep(3); shot("dialog"); check("folder dialog", pick_folder(root)); time.sleep(3); shot("after-dialog")
+    a.page.click("#library-empty .btn.primary"); time.sleep(3); shot("dialog"); check("folder dialog", pick_folder(root)); time.sleep(3); shot("after-dialog")
     ix = a.idle(); note("index", json.dumps(ix)[:2500]); a.snap("library")
     m = a.media(); note("media", m["total"]); note("facets", json.dumps(a.get("/api/facets"))[:1500])
 check("files untouched", *same_tree(before, tree(root)))
