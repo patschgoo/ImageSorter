@@ -31,11 +31,19 @@ def layouts(lang="en", scale="1.0", paired="pc"):
     ui.tap(t[0]); time.sleep(2); snap("08viewer"); ui.tap(pred=lambda n: n.text == T("album") and n.c[1] > ui.size()[1] * .5) if ui.find(T("album")) else None; time.sleep(1); snap("09albumdialog"); ui.tap(T("done")) if ui.find(T("done")) else None; ui.back()
     ui.tap(T("settings")); time.sleep(1); snap("10settings"); ui.swipe_v(); ui.swipe_v(); snap("10settings_b"); b = ui.scroll_to(T("open"), up=True); ui.tap(b) if b else None; time.sleep(1); snap("11how"); ui.swipe_v(); ui.swipe_v(); snap("11how_b"); ui.back(); ui.back()
     if paired != "pc": return
-    ui.tap(pred=lambda n: n.text in (T("pc_short"), T("pc_name")) and n.c[1] < 500); ui.need(T("scan_qr"), t=8); snap("12pair"); ui.swipe_v(); ui.swipe_v(); snap("12pair_b")
+    ui.tap(pred=lambda n: n.text in (T("pc_short"), T("pc_name")) and n.c[1] < 500); ui.need(T("pair_title"), t=8); snap("12pair"); ui.swipe_v(); ui.swipe_v(); snap("12pair_b")
     lib.pc.setup(); ui.scroll_to(pred=EDIT); type_pair(ADDR, lib.pc.code()); ui.need(T("backup_title"), t=20); snap("13backup_off"); turn_on(); time.sleep(20); top(); snap("14backup"); ui.swipe_v(); snap("14backup_b"); ui.swipe_v(); ui.swipe_v(); snap("14backup_c"); ui.back(); time.sleep(6); snap("15page"); 
     ui.tap(T("settings")); time.sleep(1); snap("16settings_paired"); ui.back(); ui.tap(pred=lambda n: n.text in (T("this_phone"), T("phone_short")) and n.c[1] < 500); time.sleep(2); M.nav("nav_cleanup"); time.sleep(4); snap("17cleanup_paired"); M.nav("nav_library"); time.sleep(1); t = ui.tiles(); 
     if t: ui.tap(t[0]); time.sleep(2); snap("18viewer_paired"); ui.back()
     r = media_rows()[0]; adb(f"am start -a android.intent.action.SEND -t image/jpeg --eu android.intent.extra.STREAM content://media/external/images/media/{r['id']} --grant-read-uri-permission -n {PKG}/.ShareActivity"); time.sleep(4); snap("19share"); ui.back(); check("every screen opened", True)
+def why_empty():
+    """Android 10 shows no photos: what does the media store answer to the app?"""
+    M = pcsc.R(); clear(); launch(); lib.ui.tap(T("start_phone")); M.permission("all"); time.sleep(5); lib.ui.shot("empty"); uid = adb(f"dumpsys package {PKG} | grep userId= | head -1").split("=")[1].split()[0]
+    note("permissions", adb(f"dumpsys package {PKG} | grep -A12 'runtime permissions'")); note("appops", adb(f"cmd appops get {PKG}"))
+    for who in (uid, "2000"):
+        for w in ("", "--where \"is_pending=0\""): note(f"query as {who} {w}", adb(f"su {who} content query --uri content://media/external/images/media --projection _id:_display_name:is_pending:relative_path {w}")[-500:])
+    note("as the app, its columns", adb(f"su {uid} content query --uri content://media/external/images/media --projection _id:_display_name:_size:datetaken:date_modified:bucket_display_name:relative_path:width:height:mime_type --where \"is_pending=0\"")[-600:]); note("log", adb("logcat -d | grep -iE 'MediaProvider|MediaStore|imagesorter' | tail -25")[-3000:]); note("volumes", adb("sm list-volumes all; ls -la /storage"))
+    time.sleep(10); stop(); launch(); time.sleep(5); check("photos after starting the app again", M.chips(), M.chips()); adb("reboot"); time.sleep(20); sh("wait-for-device", timeout=300); time.sleep(50); sh("root"); time.sleep(4); lib.ui.connect(); launch(); time.sleep(6); check("photos after restarting the phone", M.chips(), M.chips()); lib.ui.shot("after_reboot")
 def reset_look():
     adb("settings put system font_scale 1.0"); set_language("en")
 
@@ -64,7 +72,7 @@ def many():
     adb(f"dumpsys gfxinfo {PKG} reset"); W, H = ui.size()
     for _ in range(12): ui.d.swipe(W / 2, H * .8, W / 2, H * .2, .08); time.sleep(.3)
     g = adb(f"dumpsys gfxinfo {PKG}"); note("scrolling", re.findall(r"(Total frames rendered.*|Janky frames.*|\d+th percentile.*)", g)[:7]); check("scrolling works", ui.tiles()); note("memory", adb(f"dumpsys meminfo {PKG} | grep -E 'TOTAL( PSS)?:?' | head -2"))
-    M.nav("nav_places"); time.sleep(4); ui.shot("places"); note("places", ui.texts()[:8]); M.nav("nav_library"); search = M.search; search("many_00012"); check("search in thousands", len(ui.tiles()) == 1, len(ui.tiles())); M.clear_search(); adb("input keyevent 111")
+    M.nav("nav_places"); time.sleep(4); ui.shot("places"); note("places", ui.texts()[:8]); M.nav("nav_library"); search = M.search; search("many_00012"); check("search in thousands", len(ui.tiles()) == 1, len(ui.tiles())); M.clear_search(); hide_keyboard()
 def many_freeup(n="2500"):
     """Free up space with everything on the PC."""
     ui = lib.ui; M = pcsc.R(); do_pair(backup=True); w = len(expected()); t0 = time.time(); k = lib.pc.wait_files(w, 1500); check(f"{w} files arrive", k == w, f"{k} in {time.time() - t0:.0f} s"); st = wait_done(60); check("Up to date", st == T("st_done"), st); until(lambda: lib.pc.media()["total"] >= w - 1, 300); ui.back(); ui.tap(pred=lambda n: n.text in (T("this_phone"), T("phone_short")) and n.c[1] < 500); time.sleep(3); M.nav("nav_cleanup"); time.sleep(4); n0 = len(media_rows()); ui.tap(T("clean_free_up")); time.sleep(3); ui.shot("freeup"); ui.tap(pred=lambda n: re.search(r"\d", n.text) and n.c[1] > ui.size()[1] * .85); time.sleep(12); ui.shot("question"); q = ui.texts()[:8]; k = M.confirm_trash(); time.sleep(20); ui.shot("after"); left = len(media_rows()); check("all go to the trash in one go", left < n0 - 2000, f"{n0} → {left} photos, {k} questions by Android; on screen after the tap {q}; afterwards {ui.texts()[:6]}")

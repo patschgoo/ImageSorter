@@ -124,7 +124,7 @@ def library():
         search(d.strftime("%B")); note(f"search month {d:%B}", len(ui.tiles())); check("search by month", len(ui.tiles()) >= 1, len(ui.tiles())); clear_search()
         search(q); note(f"search '{q}'", len(ui.tiles())); check(f"search by month and year ('{q}')", len(ui.tiles()) >= 1, f"{len(ui.tiles())} found; the app compares with texts like 'Thursday, August 20, 2026'"); ui.shot("search_month_year"); clear_search()
         search("2026"); check("search by year", len(ui.tiles()) >= 1, len(ui.tiles())); clear_search()
-    adb("input keyevent 111"); time.sleep(0.5)
+    hide_keyboard(); time.sleep(0.5)
 
 def viewer():
     ui = lib.ui; start_phone()

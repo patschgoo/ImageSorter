@@ -19,7 +19,9 @@ def top():
     for _ in range(3): lib.ui.swipe_v(True)
 
 def do_pair(upload=True, edit=True, fresh=True, backup=False, hard=False):
-    ui = lib.ui; lib.pc.setup(upload, edit)
+    ui = lib.ui
+    if fresh: lib.pc.reset()
+    lib.pc.setup(upload, edit)
     if fresh: clear(); grant()
     launch()
     if ui.find(T("start_pc")): ui.tap(T("start_pc"))
@@ -34,8 +36,10 @@ def type_pair(addr, code):
             e = [n for n in ui.nodes() if EDIT(n)]
             if len(e) == 2: break
             ui.swipe_v(part=.3)
-        ui.tap(e[i]); adb("input keyevent 123"); adb("input keyevent " + " ".join(["67"] * 24)); ui.type(v)
-    adb("input keyevent 111"); time.sleep(.6); b = ui.find(pred=lambda n: n.text == T("pair")) or ui.scroll_to(pred=lambda n: n.text == T("pair")); ui.tap(b); time.sleep(1.5)
+        hide_keyboard(); e = [n for n in ui.nodes() if EDIT(n)]
+        if len(e) < 2: ui.swipe_v(part=.3); e = [n for n in ui.nodes() if EDIT(n)]
+        ui.tap(e[i]); e2 = [n for n in ui.nodes() if EDIT(n)]; adb("input keyevent 123"); adb("input keyevent " + " ".join(["67"] * 24)); ui.type(v)
+    hide_keyboard(); time.sleep(.6); b = ui.find(pred=lambda n: n.text == T("pair")) or ui.scroll_to(pred=lambda n: n.text == T("pair")); ui.tap(b); time.sleep(1.5)
 def turn_on():
     b = lib.ui.wait(T("turn_on"), t=5)
     if b: lib.ui.tap(b)
@@ -101,7 +105,7 @@ def auto():
     adb("svc wifi disable"); time.sleep(6); new_photo("mobile1.jpg"); open_backup(); time.sleep(3); ui.tap(T("send_now")); time.sleep(4); ui.shot("no_wifi"); t = backup_title(); note("network", adb("dumpsys connectivity | grep -E 'Active default network' | head -2")); check("without Wi-Fi it waits and says so", t and t.text == T("st_wait_wifi"), ui.texts()[:8]); time.sleep(8); check("no mobile data used", "mobile1.jpg" not in lib.pc.files())
     toggle("wifi_only"); s = wait_name("mobile1.jpg", 60); check("with 'Only on Wi-Fi' off it goes over mobile data", s is not None, s); adb("svc wifi enable"); time.sleep(8)
 def charging():
-    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); top(); adb("dumpsys battery unplug"); toggle("charging_only"); new_photo("charge1.jpg"); time.sleep(20); top(); t = backup_title(); ui.shot("waiting"); check("only while charging: waits on battery", "charge1.jpg" not in lib.pc.files()); note("title", t); adb("dumpsys battery reset"); adb("dumpsys battery set ac 1"); adb("dumpsys battery set status 2"); s = wait_name("charge1.jpg", 120); check("sends when the charger is in", s is not None, s); adb("dumpsys battery reset")
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); top(); adb("dumpsys battery unplug"); toggle("charging_only"); note("battery", adb("dumpsys battery | head -12")); check("the switch is on", lib.prefs().get("charging_only") == "true", lib.prefs()); new_photo("charge1.jpg"); time.sleep(20); top(); t = backup_title(); ui.shot("waiting"); check("only while charging: waits on battery", "charge1.jpg" not in lib.pc.files()); note("title", t); adb("dumpsys battery reset"); adb("dumpsys battery set ac 1"); adb("dumpsys battery set status 2"); s = wait_name("charge1.jpg", 120); check("sends when the charger is in", s is not None, s); adb("dumpsys battery reset")
 def reboot():
     ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); sh("reboot"); time.sleep(20); sh("wait-for-device", timeout=300)
     for _ in range(90):
@@ -134,26 +138,29 @@ def until(f, t=60):
     return f()
 def marks():
     ui = lib.ui; M = R(); do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); time.sleep(8); ui.back(); ui.tap(pred=lambda n: n.text in (T("this_phone"), T("phone_short")) and n.c[1] < 500); time.sleep(2)
-    for i in (0, 1): ui.tap(ui.tiles()[i]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("star")); ui.back(); time.sleep(.5)
+    cam = lambda: ui.tap(pred=lambda n: n.text == T("kind_camera")) if not any(x for x in [lib.prefs()] if False) else None
+    for i in (0, 1): cam(); ui.tap(ui.tiles()[i]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("star")); ui.back(); time.sleep(.5)
     check("stars go to the PC", until(lambda: favs() == 2), favs())
     M.nav("nav_albums"); ui.tap(rx=f"^{re.escape(T('album_new'))}$"); ui.tap(pred=EDIT); ui.type("Lake trip"); ui.tap(T("ok")); M.nav("nav_library")
-    for i in (0, 2): ui.tap(ui.tiles()[i]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("album") and n.c[1] > ui.size()[1] * .7); ui.tap("Lake trip"); ui.tap(T("done")); ui.back(); time.sleep(.5)
+    for i in (0, 2): cam(); ui.tap(ui.tiles()[i]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("album") and n.c[1] > ui.size()[1] * .7); ui.tap("Lake trip"); ui.tap(T("done")); ui.back(); time.sleep(.5)
     check("an album goes to the PC with its photos", until(lambda: pc_albums().get("Lake trip", {}).get("count") == 2), pc_albums())
     ids = [i["id"] for i in lib.pc.media()["items"]][-2:]; lib.pc.call("POST", "/api/favorite", {"ids": ids, "on": True}); n = favs()
-    ui.tap(ui.tiles()[0]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("star")); ui.back(); check("taking a star away on the phone takes it away on the PC, the PC's own stars stay", until(lambda: favs() == n - 1), f"{n} → {favs()}")
+    cam(); ui.tap(ui.tiles()[0]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("star")); ui.back(); check("taking a star away on the phone takes it away on the PC, the PC's own stars stay", until(lambda: favs() == n - 1), f"{n} → {favs()}")
     M.nav("nav_albums"); ui.tap("Lake trip"); time.sleep(1); ui.tap(ui.tiles()[0]); M.viewer_name(); ui.tap(pred=lambda n: n.text == T("album") and n.c[1] > ui.size()[1] * .7); ui.tap(pred=lambda n: n.text == "Lake trip" and n.pkg == PKG and n.w > 50 and n.anc is not None); ui.tap(T("done")); ui.back(); check("taking a photo out of the album", until(lambda: pc_albums().get("Lake trip", {}).get("count") == 1), pc_albums())
     ui.tap(max((n for n in ui.nodes() if n.click and n.c[1] < ui.size()[1] * .32 and n.c[0] > ui.size()[0] * .8), key=lambda n: n.c[1])); ui.tap(T("album_delete")); ui.tap(pred=lambda n: n.text == T("album_delete") and n.c[1] > ui.need(T("album_delete_sub")).c[1]); time.sleep(8); check("deleting the album on the phone keeps it on the PC", "Lake trip" in pc_albums(), pc_albums())
     # a burst of taps while a run is going on
     M.nav("nav_library"); base = favs()
-    for i in range(5): ui.tap(ui.tiles()[4 + i], settle=.2); ui.need(T("star")); ui.tap(pred=lambda n: n.text == T("star"), settle=.1); ui.back()
-    ok = until(lambda: favs() == base + 5, 90); check("five stars in quick succession all reach the PC", ok, f"{base} → {favs()} (wanted {base + 5})"); 
+    cam(); W, H = ui.size(); ui.tap(ui.tiles()[3]); M.viewer_name(); b = ui.find(pred=lambda n: n.text == T("star"))
+    for i in range(5): ui.d.click(*b.c); time.sleep(.25); ui.d.swipe(W * .85, H * .3, W * .1, H * .3, .12); time.sleep(.5)
+    note("stars on the phone", db("library", "select count(*) from stars"))
+    ok = until(lambda: favs() == base + 5, 90); check("five stars in quick succession all reach the PC", ok, f"{base} → {favs()} (wanted {base + 5}); work {adb("dumpsys jobscheduler | grep -c " + PKG)}"); ui.back(); open_backup(); ui.tap(T("send_now")); check("Send now brings the rest", until(lambda: favs() == base + 5, 40), favs())
 
 def freeup():
     ui = lib.ui; M = R(); do_pair(backup=True); w = expected(); lib.pc.wait_files(len(w)); wait_done(); until(lambda: lib.pc.media()["total"] >= len(w) - 1, 60); time.sleep(3); ui.back(); ui.tap(pred=lambda n: n.text in (T("this_phone"), T("phone_short")) and n.c[1] < 500); time.sleep(2); M.nav("nav_cleanup"); n0 = len(media_rows()) + len(media_rows(True))
-    ui.tap(T("clean_free_up")); ui.need(T("pick_none")); ui.shot("freeup"); go = ui.find(pred=lambda n: re.search(r"\d", n.text) and n.c[1] > ui.size()[1] * .85); check("everything on the PC is picked", go and str(len(w)) in go.text, go)
+    ui.tap(T("clean_free_up")); ui.need(T("pick_none")); ui.shot("freeup"); GO = f"^{lib.S.rx('move_to_trash' if M.API >= 30 else 'delete_n')}$"; go = ui.need(rx=GO); check("everything on the PC is picked", go and str(len(w)) in go.text, go)
     lib.pc.stop(); ui.tap(go); time.sleep(20); ui.shot("freeup_pc_off"); check("with the PC off nothing is deleted", len(media_rows()) + len(media_rows(True)) == n0); note("toast", ui.texts()[:6]); confirm = M.confirm_trash
     lib.pc.start(); gone = list(w)[0]; f = lib.pc.files()[gone]; f.unlink(); lib.pc.call("POST", "/api/index/start"); until(lambda: lib.pc.media()["total"] <= len(w) - 2, 40); time.sleep(3)
-    ui.tap(pred=lambda n: re.search(r"\d", n.text) and n.c[1] > ui.size()[1] * .85); time.sleep(1.5); ui.shot("freeup_kept"); k = confirm(); time.sleep(4); left = {r["name"] for r in media_rows()} | {r["name"] for r in media_rows(True)}
+    ui.tap(rx=GO); time.sleep(1.5); ui.shot("freeup_kept"); k = confirm(); time.sleep(4); left = {r["name"] for r in media_rows()} | {r["name"] for r in media_rows(True)}
     check("a photo the PC lost is kept on the phone", gone in left, gone); check("the others are gone from the phone and safe on the PC", not [x for x in w if x != gone and x in left], f"{k} questions; still there {[x for x in w if x != gone and x in left][:6]}"); ui.shot("freeup_after"); check("all still on the PC", all(x in lib.pc.files() for x in w if x != gone)); note("after", ui.texts()[:12])
 
 def share():
@@ -163,7 +170,7 @@ def share():
     send(wa[0]); check("sharing before pairing opens the app to pair", ui.wait(T("start_title"), t=5) or ui.find(T("pair_title")), ui.texts()[:5]); ui.shot("share_unpaired")
     do_pair(); send(wa[0]); ui.need(T("share_title", 1)); ui.shot("share_sheet"); ui.tap(T("send")); s = wait_name(wa[0], 40); check("a shared photo arrives", s is not None, s)
     if s is not None: check("and is identical", sha(lib.pc.files()[wa[0]]) == sha(M.MEDIA / "sdcard/Pictures/WhatsApp Images" / wa[0]))
-    send(wa[1]); ui.tap(rx="^" + re.escape(T("share_album")) + ": "); ui.tap(T("share_new_album")); ui.tap(pred=EDIT); ui.type("From chat"); adb("input keyevent 111"); ui.shot("share_album"); ui.tap(T("send")); check("into a new album", until(lambda: pc_albums().get("From chat", {}).get("count") == 1, 60), pc_albums())
+    send(wa[1]); ui.tap(rx="^" + re.escape(T("share_album")) + ": "); ui.tap(T("share_new_album")); ui.tap(pred=EDIT); ui.type("From chat"); hide_keyboard(); ui.shot("share_album"); ui.tap(T("send")); check("into a new album", until(lambda: pc_albums().get("From chat", {}).get("count") == 1, 60), pc_albums())
     send(wa[2]); ui.need(T("share_title", 1)); ui.tap(rx="^" + re.escape(T("share_album")) + ": "); ui.tap("From chat"); ui.tap(T("send")); check("into an album there is", until(lambda: pc_albums().get("From chat", {}).get("count") == 2, 60), pc_albums())
     send(wa[3]); ui.need(T("share_title", 1)); ui.tap(T("cancel")); time.sleep(5); check("Cancel sends nothing", wa[3] not in lib.pc.files())
     lib.pc.stop(); send(wa[3]); time.sleep(16); ui.shot("share_pc_off"); note("share with the PC off", ui.texts()); b = ui.find(T("send")); ui.tap(b); time.sleep(4); lib.pc.start(); s = wait_name(wa[3], 240); check("shared while the PC was off: goes when it is back", s is not None, s)
@@ -186,6 +193,21 @@ def page():
     lib.pc.stop(); stop(); launch(); time.sleep(6); ui.shot("unreachable"); check("PC off: a clear message with Try again", ui.wait(T("unreachable_title"), t=25) and ui.find(T("try_again")), ui.texts()); ui.tap(T("try_again")); time.sleep(4); check("Try again with the PC still off", ui.wait(T("unreachable_title"), t=25)); lib.pc.start(); ui.tap(T("try_again")); time.sleep(5); check("Try again when it is back", ui.wait("Library", t=10), ui.texts()[:8]); ui.shot("again")
     lib.pc.stop(); ui.tap(pred=lambda n: n.text == "Albums"); time.sleep(4); ui.shot("lost_while_open"); note("PC lost while open", ui.texts()[:14]); lib.pc.start()
 
+def cdp(js):
+    """Runs a line in the page inside the app (emulator images allow debugging web views)."""
+    import websocket, urllib.request as u
+    pid = adb(f"pidof {PKG}"); sh("forward", "tcp:9333", f"localabstract:webview_devtools_remote_{pid}"); t = json.load(u.urlopen("http://127.0.0.1:9333/json"))[0]
+    w = websocket.create_connection(t["webSocketDebuggerUrl"], suppress_origin=True, timeout=20); w.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": js, "returnByValue": True}})); r = json.loads(w.recv()); w.close(); return r.get("result", {}).get("result", {}).get("value")
+def sheets():
+    """Photo and sheets of the phone page inside the app, measured in the page itself."""
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); until(lambda: lib.pc.media()["total"] >= len(expected()) - 1, 60); time.sleep(10); ui.back(); time.sleep(6)
+    box = "(e=>{const r=document.querySelector(e).getBoundingClientRect();return [Math.round(r.width),Math.round(r.height)]})"
+    note("web view", adb("dumpsys webviewupdate | grep -i 'current webview'")); m = cdp("JSON.stringify({inner:[innerWidth,innerHeight],vh100:(()=>{const d=document.createElement('div');d.style.cssText='position:fixed;height:100vh;width:1px';document.body.append(d);const h=d.offsetHeight;d.remove();return h})()})"); m = json.loads(m); check("the page knows how tall the screen is (100vh)", m["vh100"] > 300, m)
+    cdp("openViewer(0)"); time.sleep(4); ui.shot("photo"); b = cdp(box + "('.stage img')"); check("the photo is visible in the photo view", b and b[1] > 100, f"photo is {b} px"); cdp("closeViewer()"); time.sleep(2)
+    for name, js, sel in (("calendar", "openCalendar()", "#cal-sheet"), ("help", "document.getElementById('help-btn').click()", "#help-sheet")):
+        cdp(js); time.sleep(3); ui.shot("sheet_" + name); b = cdp(box + f"('{sel}')"); check(f"the {name} sheet is visible", b and b[1] > 100, f"{b} px"); ui.back(); time.sleep(1); cdp("document.querySelectorAll('.sheet-backdrop').forEach(x=>x.hidden=true)")
+        if not ui.find("Library"): launch(); time.sleep(4)
+    cdp("openViewer(0)"); time.sleep(3); cdp("openAlbumPick()"); time.sleep(3); ui.shot("sheet_albums"); b = cdp(box + "('#pick-sheet')"); check("the album sheet is visible", b and b[1] > 100, f"{b} px")
 def unpair():
     ui = lib.ui; M = R(); do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); d = lib.pc.devices()[-1]; lib.pc.call("DELETE", f"/api/phone/devices/{d['id']}"); new_photo("after.jpg"); time.sleep(3); ui.tap(T("send_now")); time.sleep(8); ui.shot("removed_on_pc"); check("removed on the PC: the Backup screen says so", ui.find(T("err_unpaired")), ui.texts()[:12]); check("and nothing is sent", "after.jpg" not in lib.pc.files()); ui.back(); time.sleep(5); check("the page goes back to pairing", ui.wait(T("pair_title"), t=8) or ui.wait(T("lib_search"), t=2), ui.texts()[:8]); ui.shot("after_removed")
     do_pair(fresh=False); lib.ui.swipe_v(); lib.ui.swipe_v(); lib.ui.swipe_v(); n0 = len(lib.pc.devices()); b = ui.scroll_to(T("unpair")); ui.shot("unpair"); ui.tap(b); time.sleep(2); ask = ui.find(T("cancel")); check("Disconnect asks first", ask, ui.texts()[:8]); d = lib.pc.devices(); note("devices on the PC after disconnecting on the phone", [(x["name"], x["backup"]) for x in d]); check("disconnecting on the phone also removes it on the PC", len(d) == n0 - 1, f"{len(d)} still listed, backup shown as {[x['backup'] for x in d]}")

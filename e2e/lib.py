@@ -133,7 +133,7 @@ def check(name, ok, detail=""):
 def note(name, detail): print("NOTE", json.dumps({"tag": TAG, "scenario": scenario, "note": name, "detail": str(detail)[:900]}, ensure_ascii=False), flush=True)
 
 def sdk(): return int(adb("getprop ro.build.version.sdk"))
-def launch(extra=""): adb(f"am start -W -n {PKG}/.MainActivity {extra}"); time.sleep(1.5)
+def launch(extra=""): adb(f"am start -n {PKG}/.MainActivity {extra}"); time.sleep(3.5)
 def stop(): adb(f"am force-stop {PKG}"); time.sleep(0.5)
 def clear(): adb(f"pm clear {PKG}"); time.sleep(0.5)
 PERMS = ["READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS"]
@@ -148,6 +148,8 @@ def prefs():
             d[e.get("name")] = [s.text for s in e] if e.tag == "set" else (e.get("value") if e.get("value") is not None else e.text)
     except Exception: pass
     return d
+def hide_keyboard():
+    if re.search(r"mInputShown=true", adb("dumpsys input_method | grep mInputShown")): ui.d.press("back"); time.sleep(.7)
 def db(name, q): return adb(f"sqlite3 /data/data/{PKG}/databases/{name}.db {shlex.quote(q)}")
 def media_rows(video=False):
     k = "video" if video else "images"
@@ -201,6 +203,9 @@ class PC:
         j = json.loads(self.url.read_text())
         r = urllib.request.Request(j["url"] + path, method=m, headers={"X-Token": j["token"], "Content-Type": "application/json"}, data=json.dumps(body).encode() if body is not None else None)
         with urllib.request.urlopen(r, timeout=60) as x: return json.load(x)
+    def reset(self):
+        self.stop()
+        for d in (self.lib, PCDIR / "data"): __import__("shutil").rmtree(d, ignore_errors=True)
     def setup(self, upload=True, edit=True):
         self.start()
         if not self.call("GET", "/api/roots")["roots"]: self.call("POST", "/api/roots", {"path": str(self.lib)})

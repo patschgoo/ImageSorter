@@ -31,7 +31,7 @@ jobs:
       - name: Tools and the PC app
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libimage-exiftool-perl ffmpeg > /dev/null
-          pip install -q uv && uv sync -q && uv pip install -q pillow-heif uiautomator2==3.17.0
+          pip install -q uv && uv sync -q && uv pip install -q pillow-heif uiautomator2==3.17.0 websocket-client
       - name: The released app
         run: |
           V=0.17.1

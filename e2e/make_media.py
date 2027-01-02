@@ -50,6 +50,7 @@ def video(folder, name, when, secs=4, size="640x360", gps=None, pad=0, rate="400
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=25", "-f", "lavfi", "-i", "sine=440", "-t", str(secs),
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-b:v", rate, "-minrate", rate, "-maxrate", rate, "-bufsize", "2M", "-c:a", "aac", "-metadata", "creation_time=" + when.astimezone().isoformat(), *m,
         "-movflags", "+faststart", str(p)], check=True)
+    if gps: subprocess.run(["exiftool", "-q", "-overwrite_original", "-UserData:GPSCoordinates=%s, %s, 400" % gps, str(p)], check=True)   # as phones write it
     if pad:                       # a valid "free" box at the end makes the file large without a long encode
         rnd = random.Random(7)
         with open(p, "ab") as f:
