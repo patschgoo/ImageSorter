@@ -1,26 +1,68 @@
 [
 {
-"suite": "update",
-"n": "built",
+"suite": "tour",
+"n": "wizard",
 "os": "windows-latest",
 "minutes": 60
 },
 {
-"suite": "update",
-"n": "built-reopen",
+"suite": "tour",
+"n": "screens",
 "os": "windows-latest",
 "minutes": 60
 },
 {
-"suite": "extras",
-"n": "a",
+"suite": "tour",
+"n": "actions",
 "os": "windows-latest",
 "minutes": 60
 },
 {
-"suite": "extras",
-"n": "b",
+"suite": "start",
+"n": "1",
 "os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "start",
+"n": "2",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "start",
+"n": "1",
+"os": "windows-11-arm",
+"minutes": 60
+},
+{
+"suite": "start",
+"n": "1",
+"os": "windows-2022",
+"minutes": 60
+},
+{
+"suite": "sort",
+"n": "kill-2",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "sort",
+"n": "edge-2",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "sort",
+"n": "click-2",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "sort",
+"n": "layouts",
+"os": "windows-11-arm",
 "minutes": 60
 }
 ]

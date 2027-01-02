@@ -2,6 +2,7 @@
 from h import *
 import photos, re, shutil
 from pywinauto import Desktop, Application
+import warnings; warnings.filterwarnings("ignore")
 PART = os.environ.get("SUITE_N", "wizard")
 root = Path("C:/Photos/Phone backup")
 def wizard_windows(): return [w for w in Desktop(backend="win32").windows(visible_only=True) if w.class_name() in ("TWizardForm", "TSelectLanguageForm", "#32770", "TUninstallProgressForm", "TMessageForm") and w.window_text()]
@@ -28,11 +29,13 @@ if PART == "wizard":
         check("Start menu entry", (Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/ImageSorter.lnk").exists())
     with step("open while running, and setup while running"):
         a = App(); n = len(procs()); p2 = subprocess.Popen([str(EXE)]); time.sleep(6); check("a second start does not open a second app", p2.poll() is not None and len(procs()) == n, (p2.poll(), n, procs()))
-        subprocess.Popen([str(setup_exe("0.17.1")), "/LANG=german", "/CURRENTUSER"]); time.sleep(5); shot("setup-while-running"); t = texts(); check("setup asks to close the running app", any("ImageSorter" in x and ("läuft" in x or "ausgeführt" in x or "schließen" in x.lower()) for x in t), t[:8]); note("closed in", a.close()); press("OK", "Wiederholen", timeout=10); time.sleep(3); shot("german-wizard"); note("German page", texts()[:25]); press("Abbrechen", timeout=10); press("Ja", timeout=10)
+        subprocess.Popen([str(setup_exe("0.17.1")), "/LANG=german", "/CURRENTUSER"]); time.sleep(5); shot("setup-while-running"); t = texts(); check("setup asks to close the running app", any("ImageSorter" in x and ("läuft" in x or "ausgeführt" in x or "schließen" in x.lower()) for x in t), t[:8]); note("closed in", a.close()); press("OK", "Wiederholen", timeout=10); time.sleep(3); shot("german-wizard"); note("German page", texts()[:25]); subprocess.run(["taskkill", "/F", "/IM", "ImageSorter-0.17.1-setup.*"], capture_output=True)
     for answer in ("No", "Yes"):
         with step(f"uninstall, keep data? {answer}"):
             install(); a = App(); a.close(); subprocess.Popen([str(APP / "unins000.exe")]); time.sleep(2); press("Yes", "Ja"); time.sleep(6); shot(f"uninstall-{answer}"); t = texts(); note("question", t[:6]); press(answer, {"No": "Nein", "Yes": "Ja"}[answer]); time.sleep(2); press("OK", timeout=30); time.sleep(3)
             check(f"uninstall ({answer}): app gone", not EXE.exists(), list(APP.glob("*"))[:5] if APP.exists() else ""); check(f"uninstall ({answer}): index {'kept' if answer == 'No' else 'deleted'}", DATA.exists() == (answer == "No"), [str(x) for x in DATA.glob('*')][:5])
+    with step("uninstall when the index was moved to another drive"):
+        install(); a = App(); a.post("/api/index/move", {"folder": "D:\\Moved"}); time.sleep(4); a.post("/api/app/restart"); time.sleep(12); a.kill(); subprocess.Popen([str(APP / "unins000.exe")]); time.sleep(2); press("Yes"); time.sleep(6); shot("uninstall-moved"); note("question", [t for t in texts() if "index" in t]); press("Yes"); time.sleep(2); press("OK", timeout=30); time.sleep(2); left = [str(x) for x in Path("D:/Moved/ImageSorter").glob("*")]; check("uninstall with Yes deletes a moved index too", not left, left[:6])
     finish()
 install(); facts = photos.library(root, str(APP / "ffmpeg/ffmpeg.exe")); before = tree(root)
 a = App(); P = a.page
@@ -54,6 +57,7 @@ if PART == "screens":
     with step("search"):
         for t, lo in (("Rechnung 4711", 1), ("boarding", 1), ("Garda", 30), ("2024-08", 35), ("Canon", 1), ("Müller", 1), ("日本語", 1), ("🎉", 1), ("100%", 1), ("quoted", 1), ("Rome", 15), ("rom", 1), ("zzzznothing", 0), ("' OR 1=1 --", 0), ("\"", 0), ("%", 0), ("*", 0), ("a" * 3000, 0)): r = q(t); (check if lo else note)(f"search {t[:20]}", r[1] >= lo if lo else r, r)
         P.fill("#q", "")
+    P.fill("#q", ""); P.wait_for_timeout(1000)
     with step("filters and calendar"):
         for k in ("photo", "video", ""): P.click(f"#kind-filter [data-kind='{k}']"); P.wait_for_timeout(600); note("kind " + k, P.inner_text("#result-line"))
         note("chips", P.inner_text("#sources")); P.click("#date-btn"); P.wait_for_selector(".cal-pop .cal-body button"); a.snap("calendar-month")
@@ -97,7 +101,7 @@ if PART == "actions":
         subprocess.run(["powershell", "-NoProfile", "-Command", "$i=(New-Object -ComObject Shell.Application).NameSpace(10).Items() | ? { $_.Name -like '*WA0003*' }; $i.InvokeVerb('undelete')"]); time.sleep(3)
         if os.path.exists(f): a.post("/api/index/start"); a.idle(); check("restored from the bin: back in the library", any("WA0003.jpg" in g["path"] for x in a.media("q=WA0003")["items"] for g in a.get(f"/api/media/{x['id']}")["files"]))
     with step("clips"):
-        P.click("#kind-filter [data-kind='']"); P.fill("#q", "VID_20240804"); P.wait_for_timeout(1200); P.click(".tile >> nth=0"); P.wait_for_selector(".stage video"); note("clip buttons", P.inner_text(".panel")[:900]); a.snap("video-viewer"); P.keyboard.press("Escape"); P.fill("#q", "")
+        P.click("#kind-filter [data-kind='']"); P.fill("#q", "VID_20240804"); P.wait_for_timeout(1200); P.click(".tile >> nth=0"); P.wait_for_selector(".stage video"); P.wait_for_selector("text=Save this moment"); P.click("text=Add to clip bin"); P.wait_for_timeout(600); P.click("text=Save this moment"); P.wait_for_timeout(1500); a.snap("clip-panel"); note("clip panel", P.inner_text("body")[-900:]); P.keyboard.press("Escape"); P.wait_for_timeout(300); note("bin", a.get("/api/clips")); a.snap("video-viewer"); P.keyboard.press("Escape"); P.fill("#q", "")
     with step("backup and restore"):
         note("backup save", a.post("/api/backup/save", {"path": "C:\\Copied\\backup.json"})); note("info", a.get("/api/backup"))
     with step("kill, start again"):

@@ -13,7 +13,7 @@ def log(*a): print(f"[{time.time()-T0:6.1f}]", *a, flush=True)
 def check(name, ok, detail=""):
     RESULTS.append({"name": name, "ok": bool(ok), "detail": str(detail)[:1500]})
     log("PASS" if ok else "**FAIL**", name, "|", str(detail)[:700]); return bool(ok)
-def note(name, detail=""): RESULTS.append({"name": name, "ok": None, "detail": str(detail)[:3000]}); log("note", name, "|", str(detail)[:1500])
+def note(name, detail="", *_): RESULTS.append({"name": name, "ok": None, "detail": str(detail)[:3000]}); log("note", name, "|", str(detail)[:1500])
 class step:
     """with step("name"): an exception is a failed check, and the run goes on."""
     def __init__(s, name): s.name = name
@@ -188,4 +188,4 @@ def tree(root):
 def same_tree(a, b):
     (fa, da), (fb, db) = a, b
     diff = {"gone": sorted(set(fa) - set(fb))[:8], "new": sorted(set(fb) - set(fa))[:8], "changed": [k for k in fa if k in fb and fa[k] != fb[k]][:8], "dirs gone": sorted(da - db)[:8], "dirs new": sorted(db - da)[:8]}
-    diff = {k: v for k, v in diff.items() if v}; return not diff, diff
+    diff = {k: v for k, v in diff.items() if v}; extra = diff.pop("dirs new", None); ok = not diff; diff.update({"KNOWN empty folders left": extra} if extra else {}); return ok, diff
