@@ -167,10 +167,11 @@ def rescan_wait(items, t=240):
         miss = [i["name"] for i in items if i["name"] not in have]
         if not miss: return True
         n += 1
-        if sdk() < 29 and n % 3 == 1:
+        if sdk() <= 29 and n % 3 == 1:
             for i in items:
                 if i["name"] in miss:
                     adb("am broadcast --user 0 -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d " + shlex.quote("file:///storage/emulated/0/" + urllib.request.pathname2url(i["path"])))
+        elif sdk() == 29 and n == 18: print('restarting the emulator: media store empty'); sh('reboot'); time.sleep(25); sh('wait-for-device', timeout=200); time.sleep(40); sh('root'); time.sleep(8); rescan()
         elif n % 6 == 5: rescan()
         time.sleep(3)
     note("media store misses", miss[:20]); return False

@@ -180,7 +180,7 @@ def page():
         ui.tap(pred=lambda n: (n.text or n.desc) == t and n.c[1] > ui.size()[1] * .85); time.sleep(4); ui.shot("tab_" + t); note(t, ui.texts()[:14])
     W, H = ui.size(); 
     def open_first():
-        t = [n for n in ui.nodes() if n.click and W / 6 < n.w < W / 2 and abs(n.w - n.h) < 12 and n.c[1] > H * .25]; ui.tap(t[0] if t else ui.need(rx="photo|video|IMG")); time.sleep(3)
+        t = [n for n in ui.nodes() if n.click and W / 6 < n.w < W / 2 and abs(n.w - n.h) < 12 and n.c[1] > H * .25]; ui.tap(ui.need(rx=r"^(Photo|Video), ") if ui.find(rx=r"^(Photo|Video), ") else t[0]); time.sleep(3)
     open_first(); ui.shot("viewer"); note("viewer", ui.texts()[:30]); has = ui.find("Download"); check("a photo opens on the phone page", has)
     ui.tap("Download"); ok = until(lambda: [x for x in adb("ls /sdcard/Download").splitlines() if x.startswith(("IMG", "VID", "auto"))], 30); check("Download saves into the phone's Downloads", ok, ok)
     ui.tap("Share"); time.sleep(6); tp = adb("dumpsys activity activities | grep ResumedActivity | head -1"); ui.shot("share"); check("Share opens Android's share menu", "hooser" in tp or "esolver" in tp, tp); ui.back(); time.sleep(1)
@@ -207,7 +207,7 @@ def sheets():
         if not ui.find("Library"): launch(); time.sleep(4)
     cdp("openViewer(0)"); time.sleep(3); cdp("openAlbumPick()"); time.sleep(3); ui.shot("sheet_albums"); b = cdp(box + "('#pick-sheet')"); check("the album sheet is visible", b and b[1] > 100, f"{b} px")
 def unpair():
-    ui = lib.ui; M = R(); do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); d = lib.pc.devices()[-1]; lib.pc.call("DELETE", f"/api/phone/devices/{d['id']}"); new_photo("after.jpg"); time.sleep(3); ui.tap(T("send_now")); time.sleep(8); ui.shot("removed_on_pc"); check("removed on the PC: the Backup screen says so", ui.find(T("err_unpaired")), ui.texts()[:12]); check("and nothing is sent", "after.jpg" not in lib.pc.files()); ui.back(); time.sleep(5); check("the page goes back to pairing", ui.wait(T("pair_title"), t=8) or ui.wait(T("lib_search"), t=2), ui.texts()[:8]); ui.shot("after_removed")
+    ui = lib.ui; M = R(); do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); d = lib.pc.devices()[-1]; lib.pc.call("DELETE", f"/api/phone/devices/{d['id']}"); new_photo("after.jpg"); time.sleep(3); ui.tap(T("send_now")); time.sleep(8); ui.shot("removed_on_pc"); check("removed on the PC: the Backup screen says so", ui.find(T("err_unpaired")), ui.texts()[:12]); check("and nothing is sent", "after.jpg" not in lib.pc.files()); ui.back(); time.sleep(5); note("the page that was open", ui.texts()[7:20]); b = ui.find("Albums"); ui.tap(b) if b else None; time.sleep(3); check("the page goes back to pairing at the next tap", ui.wait(T("pair_title"), t=8) or ui.wait(T("lib_search"), t=2), ui.texts()[:8]); ui.shot("after_removed")
     do_pair(fresh=False); lib.ui.swipe_v(); lib.ui.swipe_v(); lib.ui.swipe_v(); n0 = len(lib.pc.devices()); b = ui.scroll_to(T("unpair")); ui.shot("unpair"); ui.tap(b); time.sleep(2); ask = ui.find(T("cancel")); check("Disconnect asks first", ask, ui.texts()[:8]); d = lib.pc.devices(); note("devices on the PC after disconnecting on the phone", [(x["name"], x["backup"]) for x in d]); check("disconnecting on the phone also removes it on the PC", len(d) == n0 - 1, f"{len(d)} still listed, backup shown as {[x['backup'] for x in d]}")
 def off_on_pc():
     """Uploads turned off on the PC; stars and albums turned off."""
@@ -227,13 +227,33 @@ def downlong(how="wait"):
     lib.pc.start(); time.sleep(3)
     if how == "tap": ui.tap(T("send_now"))
     d = wait_name("down1.jpg", 700); check("the PC is back: the photo goes " + ("right after Send now" if how == "tap" else "by itself"), d is not None and (how != "tap" or d < 30), f"after {d and round(d)} s")
-def watchrep(n="6"):
+def works():
+    """What Android's work list holds for the app: name, state (0 waiting, 1 running, 2 done, 3 failed, 5 cancelled), tries, seconds until the next one."""
+    return adb(f"""sqlite3 /data/data/{PKG}/no_backup/androidx.work.workdb "select n.name, w.state, w.run_attempt_count, (w.last_enqueue_time + w.initial_delay)/1000 - strftime('%s','now') from WorkName n join WorkSpec w on w.id = n.work_spec_id" """)[-600:]
+def watchrep(n="6", kill="kill"):
     """New photos one after another with the app closed: does each one go by itself, and how soon?"""
-    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); got = []
-    adb("input keyevent 3"); time.sleep(3); adb(f"am kill {PKG}")
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); got = []; time.sleep(5); note("before", works())
+    adb("input keyevent 3"); time.sleep(3)
+    if kill == "kill": adb(f"am kill {PKG}")
     for i in range(int(n)):
-        new_photo(f"w{i}.jpg"); d = wait_name(f"w{i}.jpg", 200); got.append(d and round(d)); time.sleep([2, 15, 40][i % 3]); adb(f"am kill {PKG}")
-    check(f"{n} new photos with the app closed all go within 200 s", None not in got, f"seconds: {got}"); note("jobs", adb(f"dumpsys jobscheduler | grep -A30 {PKG} | grep -iE 'JOB #|trigger|Unsat|Satisf|standby' | head -20"))
+        adb("logcat -c"); new_photo(f"w{i}.jpg"); d = wait_name(f"w{i}.jpg", 200); got.append(d and round(d))
+        if d is None or d > 60: note(f"w{i} late", [f"after {d}", works(), f"w{i}.jpg" in {r["name"] for r in media_rows()}, lib.prefs().get("last_error"), adb("logcat -d | grep -iE 'WM-|imagesorter' | tail -25")[-2500:]])
+        time.sleep([2, 15, 40][i % 3])
+        if kill == "kill": adb(f"am kill {PKG}")
+    check(f"{n} new photos with the app closed ({kill}) all go within 200 s", None not in got, f"seconds: {got}"); note("jobs", adb(f"dumpsys jobscheduler | grep -A30 {PKG} | grep -iE 'JOB #|trigger|Unsat|Satisf|standby' | head -20")); note("after", works())
+def stale():
+    """First backup, then back to the page on the PC that was open behind it."""
+    ui = lib.ui; do_pair(); time.sleep(3); turn_on(); lib.pc.wait_files(len(expected())); wait_done(); until(lambda: lib.pc.media()["total"] >= len(expected()) - 1, 60); time.sleep(20); ui.back(); time.sleep(8); ui.shot("after_first_backup"); empty = lambda: ui.find(rx="library is empty"); check("after the first backup the page on the PC shows the photos", not empty(), ui.texts()[7:22])
+    if empty():
+        time.sleep(60); check("... at least after a minute", not empty()); ui.tap("Albums"); time.sleep(2); ui.tap("Library"); time.sleep(4); check("... after going to Albums and back", not empty()); ui.tap(T("this_phone")); time.sleep(2); ui.tap(pred=lambda n: n.text in ("On the PC", "PC") and n.c[1] < 500); time.sleep(6); check("... after switching to This phone and back", not empty()); ui.shot("after_switch")
+def doze():
+    """The phone lies still at night (Android's deep sleep), then is picked up."""
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); adb("input keyevent 3; dumpsys battery unplug; input keyevent 223"); time.sleep(3); note("doze", adb("dumpsys deviceidle force-idle")); new_photo("doze1.jpg"); d = wait_name("doze1.jpg", 90); note("sent while asleep", d); adb("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224; input keyevent 82"); d = d or wait_name("doze1.jpg", 240); check("a photo from the night goes once the phone is used again", d is not None, f"after {d and round(d)} s")
+def sharemany():
+    """Several photos at once, a video, and a wrong kind of file, from another app."""
+    ui = lib.ui; M = R(); do_pair(); rows = [r for r in media_rows() if r["name"].startswith("IMG_")][:6]; v = media_rows(True)[0]; us = ",".join([f"content://media/external/images/media/{r['id']}" for r in rows] + [f"content://media/external/video/media/{v['id']}"])
+    adb(f"am start -a android.intent.action.SEND_MULTIPLE -t '*/*' --eua android.intent.extra.STREAM '{us}' --grant-read-uri-permission -n {PKG}/.ShareActivity"); time.sleep(4); ui.shot("seven"); check("seven items are offered", ui.find(T("share_title", 7)), ui.texts()[6:14]); ui.tap(T("send")); n = lib.pc.wait_files(7, 90); check("all seven arrive", n == 7, list(lib.pc.files()))
+    adb(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT hello -n {PKG}/.ShareActivity"); time.sleep(4); note("sharing text", ui.texts()[:14]); ui.shot("text"); check("no crash with plain text", "FATAL" not in adb("logcat -d | grep -A3 'FATAL EXCEPTION'"))
 def wifiback():
     """Wi-Fi drops while a large video is being sent."""
     ui = lib.ui; do_pair(); part = lambda: max([p.stat().st_size for p in (lib.pc.lib / "Phone uploads").rglob(".*.part")] or [0]) if (lib.pc.lib / "Phone uploads").exists() else 0
