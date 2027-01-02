@@ -3,7 +3,10 @@ import platform
 import photos
 note("windows", platform.platform() + " " + os.environ.get("PROCESSOR_ARCHITECTURE", ""))
 with step("install"): check("setup exit code 0", install() == 0); note("version", file_version())
-a = App(); note("seconds to server/window", f"{a.t_server:.1f} {a.t_window:.1f}"); note("welcome", a.text()[:900]); a.snap("welcome"); shot("desktop")
+import atexit
+try: a = App()
+except Exception as e: note("no app", e); finish()
+note("seconds to server/window", f"{a.t_server:.1f} {a.t_window:.1f}"); note("welcome", a.text()[:900]); a.snap("welcome"); shot("desktop")
 root = Path("C:/Photos/Phone backup")
 with step("make photos"): note("facts", photos.library(root, str(APP / "ffmpeg/ffmpeg.exe")))
 before = tree(root); note("files", len(before[0]))

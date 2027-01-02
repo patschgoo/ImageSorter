@@ -22,7 +22,16 @@ class step:
         if t and not issubclass(t, KeyboardInterrupt):
             shot("error-" + "".join(c if c.isalnum() else "-" for c in s.name)[:40])
             check(s.name + " (did not finish)", False, "".join(traceback.format_exception(t, e, tb))[-900:]); return True
+def show_images(limit=40):
+    """The pictures go into the log as small JPEGs: the log is what gets read afterwards."""
+    import base64, io
+    from PIL import Image
+    for f in sorted(OUT.glob("*.png"), key=lambda p: p.stat().st_mtime)[:limit]:
+        im = Image.open(f).convert("RGB"); im.thumbnail((1100, 1100)); b = io.BytesIO(); im.save(b, "JPEG", quality=55)
+        print(f"@@IMG {f.stem} {base64.b64encode(b.getvalue()).decode()}")
 def finish():
+    try: show_images()
+    except Exception as e: log("images", e)
     (OUT / "results.json").write_text(json.dumps(RESULTS, indent=1), encoding="utf-8")
     bad = [r for r in RESULTS if r["ok"] is False]; good = [r for r in RESULTS if r["ok"]]
     print(f"\n==== {len(good)} passed, {len(bad)} failed")
@@ -50,9 +59,15 @@ def file_version():
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B3C1F-4B9D-4C7E-9A3E-1D52F7C08A41}_is1") as k:
         return winreg.QueryValueEx(k, "DisplayVersion")[0]
 _PW = None
+def allow_debugging(port=9222):
+    """Ask WebView2 (by policy, for this app only) for a port the test can look through; the app itself is unchanged."""
+    import winreg
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        with winreg.CreateKey(hive, r"Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments") as k: winreg.SetValueEx(k, "ImageSorter.exe", 0, winreg.REG_SZ, f"--remote-debugging-port={port}")
 class App:
     def __init__(s, exe=EXE, args=(), data=DATA, port=9222, env=None, attach=True):
         s.data, s.cdp, s.exe = Path(data), port, str(exe)
+        allow_debugging(port)
         e = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port}", **(env or {}))
         s.env = e; t = time.time()
         run = s.data / "app-running.json"; run.unlink(missing_ok=True) if run.exists() and not procs() else None
@@ -84,6 +99,7 @@ class App:
                 b.close()
             except Exception as e: last = e
             time.sleep(.5)
+        shot("no-window"); r = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ? { $_.Name -match 'webview2|ImageSorter' } | % { $_.Name + ' :: ' + $_.CommandLine }"], capture_output=True, text=True).stdout; note("processes", r[:3000])
         raise RuntimeError(f"no window to attach to: {last}")
     def req(s, method, path, body=None, raw=False, timeout=120):
         r = urllib.request.Request(f"http://127.0.0.1:{s.port}{path}", method=method, headers={"X-Token": s.token, "Content-Type": "application/json"},
