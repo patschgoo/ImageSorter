@@ -44,6 +44,9 @@ def shot(name):
     except Exception as e: log("no screenshot", e)
 def setup_exe(version):
     p = OUT.parent / "setups" / f"ImageSorter-{version}-setup.exe"; p.parent.mkdir(exist_ok=True)
+    if not p.exists() and version == "0.17.1":      # today's source, built like a release
+        subprocess.run(["pip", "install", "-q", "uv"], check=True); subprocess.run(["pwsh", "-File", "packaging/build_windows.ps1"], check=True, stdout=subprocess.DEVNULL)
+        import shutil; shutil.copy2(next(Path("dist").glob("*-setup.exe")), p)
     if not p.exists():
         subprocess.run(["gh", "release", "download", f"v{version}", "-R", "patschgoo/ImageSorter", "-p", p.name, "-D", str(p.parent)], check=True)
     return p
@@ -188,4 +191,4 @@ def tree(root):
 def same_tree(a, b):
     (fa, da), (fb, db) = a, b
     diff = {"gone": sorted(set(fa) - set(fb))[:8], "new": sorted(set(fb) - set(fa))[:8], "changed": [k for k in fa if k in fb and fa[k] != fb[k]][:8], "dirs gone": sorted(da - db)[:8], "dirs new": sorted(db - da)[:8]}
-    diff = {k: v for k, v in diff.items() if v}; extra = diff.pop("dirs new", None); ok = not diff; diff.update({"KNOWN empty folders left": extra} if extra else {}); return ok, diff
+    diff = {k: v for k, v in diff.items() if v}; return not diff, diff

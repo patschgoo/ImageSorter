@@ -1,5 +1,95 @@
 [
 {
+"suite": "fixes",
+"n": "1",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "fixes",
+"n": "1",
+"os": "windows-11-arm",
+"minutes": 60
+},
+{
+"suite": "start",
+"n": "1",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "start",
+"n": "1",
+"os": "windows-2022",
+"minutes": 60
+},
+{
+"suite": "start",
+"n": "2",
+"os": "windows-11-arm",
+"minutes": 60
+},
+{
+"suite": "extras",
+"n": "b",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "extras",
+"n": "a",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "tour",
+"n": "wizard",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "tour",
+"n": "screens",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "drives",
+"n": "ntfs",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "drives",
+"n": "exfat",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "sort",
+"n": "edge",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "sort",
+"n": "kill",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "sort",
+"n": "modes",
+"os": "windows-latest",
+"minutes": 60
+},
+{
+"suite": "sort",
+"n": "click",
+"os": "windows-latest",
+"minutes": 60
+},
+{
 "suite": "big",
 "n": "20000",
 "os": "windows-latest",
