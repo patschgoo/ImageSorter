@@ -1,0 +1,43 @@
+name: windows test run (temporary)
+# Tests the released Windows app on real Windows machines. Only on this branch; changes nothing.
+on:
+  push:
+    branches: [claude/project-thread-f9uknm]
+permissions:
+  contents: read
+concurrency: {group: wintest-${{ github.sha }}}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: {matrix: "${{ steps.m.outputs.m }}"}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - id: m
+        run: echo "m=$(jq -c . wintest/matrix.json)" >> "$GITHUB_OUTPUT"
+  win:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.suite }} ${{ matrix.os }} ${{ matrix.n }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.minutes || 45 }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: "1"
+      SUITE_N: ${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", architecture: x64}
+      - run: pip install -q playwright==1.49.1 pillow pillow-heif pywinauto pywin32 numpy
+      - name: Run ${{ matrix.suite }}
+        run: python wintest/${{ matrix.suite }}.py
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: out-${{ matrix.suite }}-${{ matrix.os }}-${{ matrix.n }}
+          path: D:/a/out/
+          retention-days: 3
+          if-no-files-found: ignore
