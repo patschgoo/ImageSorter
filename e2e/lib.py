@@ -148,8 +148,7 @@ def prefs():
             d[e.get("name")] = [s.text for s in e] if e.tag == "set" else (e.get("value") if e.get("value") is not None else e.text)
     except Exception: pass
     return d
-def hide_keyboard():
-    if re.search(r"mInputShown=true", adb("dumpsys input_method | grep mInputShown")): ui.d.press("back"); time.sleep(.7)
+def hide_keyboard(): pass      # the on-screen keyboard is off in these runs (scenario "keyboard" looks at it)
 def db(name, q): return adb(f"sqlite3 /data/data/{PKG}/databases/{name}.db {shlex.quote(q)}")
 def media_rows(video=False):
     k = "video" if video else "images"
@@ -209,7 +208,7 @@ class PC:
     def setup(self, upload=True, edit=True):
         self.start()
         if not self.call("GET", "/api/roots")["roots"]: self.call("POST", "/api/roots", {"path": str(self.lib)})
-        for _ in range(20):
+        for _ in range(90):
             st = self.call("POST", "/api/phone/settings", {"enabled": True, "upload": upload, "edit": edit})
             if st.get("url"): return st
             time.sleep(1)

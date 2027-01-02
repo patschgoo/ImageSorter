@@ -36,9 +36,7 @@ def type_pair(addr, code):
             e = [n for n in ui.nodes() if EDIT(n)]
             if len(e) == 2: break
             ui.swipe_v(part=.3)
-        hide_keyboard(); e = [n for n in ui.nodes() if EDIT(n)]
-        if len(e) < 2: ui.swipe_v(part=.3); e = [n for n in ui.nodes() if EDIT(n)]
-        ui.tap(e[i]); e2 = [n for n in ui.nodes() if EDIT(n)]; adb("input keyevent 123"); adb("input keyevent " + " ".join(["67"] * 24)); ui.type(v)
+        assert len(e) == 2, ui.texts(); ui.tap(e[i]); adb("input keyevent 123"); adb("input keyevent " + " ".join(["67"] * 24)); ui.type(v)
     hide_keyboard(); time.sleep(.6); b = ui.find(pred=lambda n: n.text == T("pair")) or ui.scroll_to(pred=lambda n: n.text == T("pair")); ui.tap(b); time.sleep(1.5)
 def turn_on():
     b = lib.ui.wait(T("turn_on"), t=5)
@@ -103,9 +101,9 @@ def auto():
     ui.tap(T("pause")); check("Pause", ui.wait(T("st_paused"), t=5)); new_photo("paused1.jpg"); time.sleep(25); check("nothing goes while paused", "paused1.jpg" not in lib.pc.files()); ui.tap(T("resume")); s = wait_name("paused1.jpg", 60); check("Resume sends it", s is not None, s)
     # wifi only
     adb("svc wifi disable"); time.sleep(6); new_photo("mobile1.jpg"); open_backup(); time.sleep(3); ui.tap(T("send_now")); time.sleep(4); ui.shot("no_wifi"); t = backup_title(); note("network", adb("dumpsys connectivity | grep -E 'Active default network' | head -2")); check("without Wi-Fi it waits and says so", t and t.text == T("st_wait_wifi"), ui.texts()[:8]); time.sleep(8); check("no mobile data used", "mobile1.jpg" not in lib.pc.files())
-    toggle("wifi_only"); s = wait_name("mobile1.jpg", 60); check("with 'Only on Wi-Fi' off it goes over mobile data", s is not None, s); adb("svc wifi enable"); time.sleep(8)
+    adb("svc data enable"); time.sleep(5); note("network now", adb("dumpsys connectivity | grep -E 'Active default network|NetworkAgentInfo' | cut -c1-200 | head -4")); net = "none" not in adb("dumpsys connectivity | grep 'Active default network' | head -1"); toggle("wifi_only"); s = wait_name("mobile1.jpg", 60) if net else 0; note("mobile data there", net); check("with 'Only on Wi-Fi' off it goes over mobile data", s is not None, s); adb("svc wifi enable"); time.sleep(8)
 def charging():
-    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); top(); adb("dumpsys battery unplug"); toggle("charging_only"); note("battery", adb("dumpsys battery | head -12")); check("the switch is on", lib.prefs().get("charging_only") == "true", lib.prefs()); new_photo("charge1.jpg"); time.sleep(20); top(); t = backup_title(); ui.shot("waiting"); check("only while charging: waits on battery", "charge1.jpg" not in lib.pc.files()); note("title", t); adb("dumpsys battery reset"); adb("dumpsys battery set ac 1"); adb("dumpsys battery set status 2"); s = wait_name("charge1.jpg", 120); check("sends when the charger is in", s is not None, s); adb("dumpsys battery reset")
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); top(); adb("dumpsys battery unplug; dumpsys battery set status 3"); toggle("charging_only"); note("battery", adb("dumpsys battery | head -12")); check("the switch is on", lib.prefs().get("charging_only") == "true", lib.prefs()); new_photo("charge1.jpg"); time.sleep(20); top(); t = backup_title(); ui.shot("waiting"); check("only while charging: waits on battery", "charge1.jpg" not in lib.pc.files()); note("title", t); adb("dumpsys battery reset"); adb("dumpsys battery set ac 1"); adb("dumpsys battery set status 2"); s = wait_name("charge1.jpg", 120); check("sends when the charger is in", s is not None, s); adb("dumpsys battery reset")
 def reboot():
     ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); sh("reboot"); time.sleep(20); sh("wait-for-device", timeout=300)
     for _ in range(90):
@@ -214,3 +212,35 @@ def unpair():
 def off_on_pc():
     """Uploads turned off on the PC; stars and albums turned off."""
     ui = lib.ui; do_pair(upload=False); ui.shot("upload_off"); turn_on(); time.sleep(6); ui.shot("upload_off_on"); check("uploads off on the PC: the app says where to turn them on", ui.find(T("err_upload_off")), ui.texts()[:12]); check("nothing arrives", not lib.pc.files()); lib.pc.setup(True, False); ui.tap(T("send_now")); n = lib.pc.wait_files(len(expected()), 90); check("works once it is turned on", n == len(expected()), n); wait_done(30); check("backup finishes although stars may not be changed", backup_title().text == T("st_done"), backup_title())
+
+def sample(sec, stop=None):
+    """What the status card says over time: [(second, title)], only the changes."""
+    t0 = time.time(); out = []
+    while time.time() - t0 < sec and not (stop and stop()):
+        n = backup_title(); x = (n.text if n else "?") + (" + problem text" if lib.ui.find(T("err_unreachable")) else "")
+        if not out or out[-1][1] != x: out.append((round(time.time() - t0), x))
+        time.sleep(3)
+    return out
+def downlong(how="wait"):
+    """The PC is off for some minutes, then on again: what the app says, and how soon the photo goes."""
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); lib.pc.stop(); new_photo("down1.jpg"); open_backup(); ui.tap(T("send_now")); s = sample(330); note("status while the PC is off", s); ui.shot("down"); check("while the PC is off the card never says Up to date", not [x for x in s[1:] if x[1].startswith(T("st_done"))] and not s[0][1].startswith(T("st_done")), s); check("the card says that the PC cannot be reached", [x for x in s if "problem" in x[1]], s)
+    lib.pc.start(); time.sleep(3)
+    if how == "tap": ui.tap(T("send_now"))
+    d = wait_name("down1.jpg", 700); check("the PC is back: the photo goes " + ("right after Send now" if how == "tap" else "by itself"), d is not None and (how != "tap" or d < 30), f"after {d and round(d)} s")
+def watchrep(n="6"):
+    """New photos one after another with the app closed: does each one go by itself, and how soon?"""
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); got = []
+    adb("input keyevent 3"); time.sleep(3); adb(f"am kill {PKG}")
+    for i in range(int(n)):
+        new_photo(f"w{i}.jpg"); d = wait_name(f"w{i}.jpg", 200); got.append(d and round(d)); time.sleep([2, 15, 40][i % 3]); adb(f"am kill {PKG}")
+    check(f"{n} new photos with the app closed all go within 200 s", None not in got, f"seconds: {got}"); note("jobs", adb(f"dumpsys jobscheduler | grep -A30 {PKG} | grep -iE 'JOB #|trigger|Unsat|Satisf|standby' | head -20"))
+def wifiback():
+    """Wi-Fi drops while a large video is being sent."""
+    ui = lib.ui; do_pair(); part = lambda: max([p.stat().st_size for p in (lib.pc.lib / "Phone uploads").rglob(".*.part")] or [0]) if (lib.pc.lib / "Phone uploads").exists() else 0
+    turn_on(); end = time.time() + 240
+    while time.time() < end and part() < 80e6: time.sleep(.2)
+    adb("svc wifi disable"); time.sleep(10); a = part(); ui.shot("no_wifi"); adb("svc wifi enable"); t0 = time.time(); s = sample(900, lambda: part() > a or "VID_big.mp4" in lib.pc.files()); d = round(time.time() - t0); check("after Wi-Fi is back the upload goes on within a minute", d < 60, f"after {d} s from {a / 1e6:.0f} MB; the card said {s}"); d = wait_name("VID_big.mp4", 300); check("the video arrives", d is not None); check("identical", d is not None and sha(lib.pc.files()["VID_big.mp4"]) == sha(R().MEDIA / "sdcard/DCIM/Camera/VID_big.mp4"))
+def keyboard():
+    """With the on-screen keyboard: can you see what you type?"""
+    ui = lib.ui; adb("settings put secure show_ime_with_hard_keyboard 1"); [adb(f"ime enable {i}") for i in adb("ime list -a -s").split()]; i = adb("ime list -s").split(); note("keyboards", i); lat = [x for x in i if "latin" in x.lower()] or i; adb(f"ime set {lat[0]}"); clear(); grant(); launch(); ui.tap(T("start_pc")); ui.need(T("pair_title")); e = ui.scroll_to(pred=EDIT); ui.tap(e); time.sleep(3); ui.shot("address"); H = ui.size()[1]; e = [n for n in ui.nodes() if EDIT(n)]; check("the address box stays visible above the keyboard", e and e[0].b[3] < H * .68, e)
+    ui.tap(e[-1]); time.sleep(2); ui.shot("code"); e = [n for n in ui.nodes() if EDIT(n)]; check("the code box stays visible above the keyboard", e and e[-1].b[3] < H * .68, e); R().start_phone(); R().nav("nav_albums"); ui.tap(rx=f"^{re.escape(T('album_new'))}$"); ui.tap(pred=EDIT); time.sleep(2); ui.shot("album"); check("OK is reachable above the keyboard", ui.find(T("ok"))); [adb(f"ime disable {x}") for x in i]

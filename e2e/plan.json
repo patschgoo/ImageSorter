@@ -1,75 +1,83 @@
 [
  {
-  "tag": "q29",
-  "api": 29,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "why_empty library",
-  "media": ""
- },
- {
-  "tag": "t34",
+  "tag": "u34",
   "api": 34,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "sheets marks",
+  "run": "sheets marks unpair",
   "media": ""
  },
  {
-  "tag": "t30",
+  "tag": "u30",
   "api": 30,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "sheets share",
+  "run": "sheets share page",
   "media": ""
  },
  {
-  "tag": "t36",
+  "tag": "u36",
   "api": 36,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "sheets backup marks",
+  "run": "sheets backup marks freeup",
   "media": ""
  },
  {
-  "tag": "t35",
+  "tag": "u35",
   "api": 35,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "auto charging",
+  "run": "watchrep charging auto",
   "media": ""
  },
  {
-  "tag": "t26",
-  "api": 26,
-  "size": "1080x1920",
-  "dpi": 420,
-  "run": "backup sheets auto",
-  "media": ""
- },
- {
-  "tag": "t28",
-  "api": 28,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "backup freeup sheets",
-  "media": ""
- },
- {
-  "tag": "t34b",
-  "api": 34,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "freeup unpair off_on_pc settings reboot",
-  "media": ""
- },
- {
-  "tag": "t33",
+  "tag": "u33",
   "api": 33,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "freeup keep_state page",
+  "run": "watchrep off_on_pc keep_state",
   "media": ""
+ },
+ {
+  "tag": "u26",
+  "api": 26,
+  "size": "1080x1920",
+  "dpi": 420,
+  "run": "backup sheets watchrep page",
+  "media": ""
+ },
+ {
+  "tag": "u28",
+  "api": 28,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "backup freeup sheets share",
+  "media": ""
+ },
+ {
+  "tag": "u29",
+  "api": 29,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "first_start viewer albums cleanup places",
+  "media": ""
+ },
+ {
+  "tag": "u34b",
+  "api": 34,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "freeup downlong downlong:tap reboot",
+  "media": ""
+ },
+ {
+  "tag": "u34c",
+  "api": 34,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "keyboard wifiback page keep_state",
+  "media": "--big 520"
  },
  {
   "tag": "lde",
@@ -101,6 +109,22 @@
   "size": "1080x2340",
   "dpi": 480,
   "run": "layouts:it/2.0 layouts:nl/2.0",
+  "media": ""
+ },
+ {
+  "tag": "tab",
+  "api": 35,
+  "size": "1600x2560",
+  "dpi": 320,
+  "run": "layouts:de/1.0 viewer",
+  "media": ""
+ },
+ {
+  "tag": "m34",
+  "api": 34,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "monkey:1/8000 monkey:2/8000",
   "media": ""
  }
 ]

@@ -249,6 +249,7 @@ def main():
     for s in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"): adb(f"settings put global {s} 0")
     adb("settings put global heads_up_notifications_enabled 0"); adb("svc power stayon true"); adb("settings put system screen_off_timeout 1800000")
     adb("settings put secure show_ime_with_hard_keyboard 0")
+    for i in adb("ime list -s").split(): adb(f"ime disable {i}")
     print("device", adb("getprop ro.build.fingerprint"), "size", adb("wm size"), adb("wm density"), "app", adb(f"dumpsys package {PKG} | grep -E 'versionName|versionCode'"))
     for name in sys.argv[2:]:
         fn, _, rest = name.partition(":"); lib.scenario = name.replace(":", "_").replace("/", "_"); t0 = time.time(); print(f"=== {name}", flush=True)
