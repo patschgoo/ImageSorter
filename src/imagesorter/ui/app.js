@@ -433,9 +433,9 @@ function sentinelVisible() {
   const r = $("#sentinel").getBoundingClientRect();
   return r.top < window.innerHeight + 600;
 }
-new IntersectionObserver((entries) => {
+const endOfGrid = new IntersectionObserver((entries) => {
   if (entries.some((e) => e.isIntersecting) && S.view === "library") loadMore();
-}, { root: $("#main"), rootMargin: "600px" }).observe($("#sentinel"));
+}, { root: $("#main"), rootMargin: "600px" });       // watches from "Start" on: loadMore needs collect.js
 
 grid.addEventListener("click", (e) => {
   const tile = e.target.closest(".tile");
@@ -1296,5 +1296,6 @@ function onState(st) {
 document.addEventListener("DOMContentLoaded", () => {
   syncFilterUi();
   showView((location.hash || "#library").slice(1));
+  endOfGrid.observe($("#sentinel"));
   poll();
 });

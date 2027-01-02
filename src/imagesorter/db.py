@@ -449,6 +449,11 @@ CREATE TABLE IF NOT EXISTS media_hash (
     sharp       REAL,
     bright      REAL
 );
+-- A 64x64 grey copy of photos whose dhash is close to another one's (dupes.py), to tell pages apart.
+CREATE TABLE IF NOT EXISTS media_look (
+    content_id  TEXT PRIMARY KEY,
+    grey        BLOB NOT NULL
+);
 -- Best shots (quality.py): what the "quality" step measured in each photo, and its score (0-100).
 -- faces: how many were judged (0 when none or People is off); faces_checked 0: scored without faces.
 CREATE TABLE IF NOT EXISTS media_quality (

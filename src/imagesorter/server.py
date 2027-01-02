@@ -2094,12 +2094,20 @@ def _event(h: _Handler, conn, event_id: str) -> dict:
     return e
 
 
+def _can_be_checked(conn: sqlite3.Connection, stage: str) -> int:
+    """How many photos this step will have looked at when it is done: broken files never get there."""
+    return conn.execute(
+        f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT} AND NOT EXISTS ("
+        " SELECT 1 FROM stage_state s WHERE s.content_id=m.content_id AND s.status='failed' AND s.stage IN ('thumbs', ?))",
+        (stage,)).fetchone()[0]
+
+
 def api_events(h: _Handler) -> None:
     """Every event, newest first. ?hidden=1 lists the hidden ones too."""
     with h.app.db() as conn:
         evs = _events(h, conn)
         shown = [events.summary(e) for e in evs if not e["hidden"] or h.query.get("hidden") == "1"]
-        photos = conn.execute(f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT}").fetchone()[0]
+        photos = _can_be_checked(conn, "quality")
         scored = conn.execute("SELECT COUNT(*) FROM media_quality").fetchone()[0]
         h._json({"events": shown, "counts": events.counts(evs), "photos": photos, "scored": min(scored, photos),
                  "hidden": sum(1 for e in evs if e["hidden"])})
@@ -2993,7 +3001,7 @@ def api_cleanup(h: _Handler) -> None:
                 extra = {"edits": g["edits"], "originals": g["originals"]}
             out.append({"items": items, "best": g["best"], **extra})
         hashed = groups["hashed"]
-        photos = conn.execute(f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT}").fetchone()[0]
+        photos = _can_be_checked(conn, "hashes")
     h._json({"kind": kind, "groups": out, "offset": offset, "listed": len(listed), "drives": drives,
              "counts": {**{k: len(groups[k]) for k in ("series", "similar", "copies", "edited")},
                         "old": sum(g["count"] for g in old), "bin": bin_count},
