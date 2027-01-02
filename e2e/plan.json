@@ -1,90 +1,26 @@
 [
  {
-  "tag": "y31",
-  "api": 31,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "page swiped",
-  "media": ""
- },
- {
-  "tag": "y33",
-  "api": 33,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "page swiped",
-  "media": ""
- },
- {
-  "tag": "y34",
-  "api": 34,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "page swiped",
-  "media": ""
- },
- {
-  "tag": "y35",
-  "api": 35,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "page swiped",
-  "media": ""
- },
- {
-  "tag": "y36",
-  "api": 36,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "page swiped",
-  "media": ""
- },
- {
-  "tag": "h33",
-  "api": 33,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "swiped_hour",
-  "media": ""
- },
- {
-  "tag": "h34",
-  "api": 34,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "swiped_hour",
-  "media": ""
- },
- {
-  "tag": "h36",
-  "api": 36,
-  "size": "1080x2340",
-  "dpi": 420,
-  "run": "swiped_hour",
-  "media": ""
- },
- {
-  "tag": "z30",
+  "tag": "m30",
   "api": 30,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "swipe_sending",
-  "media": "--big 520"
+  "run": "monkey:5/8000 monkey:6/8000 monkey:10/8000",
+  "media": ""
  },
  {
-  "tag": "z34",
-  "api": 34,
+  "tag": "m30b",
+  "api": 30,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "swipe_sending",
-  "media": "--big 520"
+  "run": "monkey:5/8000 monkey:6/8000",
+  "media": ""
  },
  {
-  "tag": "z36",
-  "api": 36,
+  "tag": "m31",
+  "api": 31,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "swipe_sending",
-  "media": "--big 520"
+  "run": "monkey:5/8000 monkey:6/8000",
+  "media": ""
  }
 ]
