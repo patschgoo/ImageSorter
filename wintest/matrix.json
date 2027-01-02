@@ -1,68 +1,38 @@
 [
 {
-"suite": "tour",
-"n": "wizard",
+"suite": "update",
+"n": "0.16.4",
 "os": "windows-latest",
 "minutes": 60
 },
 {
-"suite": "tour",
-"n": "screens",
+"suite": "update",
+"n": "0.17.0",
 "os": "windows-latest",
 "minutes": 60
 },
 {
-"suite": "tour",
-"n": "actions",
+"suite": "update",
+"n": "built",
 "os": "windows-latest",
 "minutes": 60
 },
 {
-"suite": "start",
-"n": "1",
+"suite": "update",
+"n": "built-reopen",
 "os": "windows-latest",
 "minutes": 60
 },
 {
-"suite": "start",
-"n": "2",
-"os": "windows-latest",
-"minutes": 60
-},
-{
-"suite": "start",
-"n": "1",
-"os": "windows-11-arm",
-"minutes": 60
-},
-{
-"suite": "start",
-"n": "1",
+"suite": "update",
+"n": "built",
 "os": "windows-2022",
 "minutes": 60
 },
 {
-"suite": "sort",
-"n": "kill-2",
+"suite": "drives",
+"n": "ntfs",
 "os": "windows-latest",
-"minutes": 60
-},
-{
-"suite": "sort",
-"n": "edge-2",
-"os": "windows-latest",
-"minutes": 60
-},
-{
-"suite": "sort",
-"n": "click-2",
-"os": "windows-latest",
-"minutes": 60
-},
-{
-"suite": "sort",
-"n": "layouts",
-"os": "windows-11-arm",
 "minutes": 60
 }
 ]

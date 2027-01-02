@@ -20,7 +20,7 @@ with step("check for updates and press Update now"):
             while procs(): time.sleep(.05)
             for _ in range(6): subprocess.Popen([str(EXE)]) if EXE.exists() and not procs() else None; time.sleep(.7)
         old = procs(); threading.Thread(target=again, daemon=True).start()
-    old = set(procs()); t = time.time(); P.click(".update-result >> text=Update now"); time.sleep(1.5)
+    old = set(procs()); t = time.time(); P.click(".update-result button:has-text(\"Update now\")"); time.sleep(1.5)
     try: a.snap("update-loading")
     except Exception: pass
     while set(procs()) & old and time.time() - t < 240: time.sleep(.2)
