@@ -68,11 +68,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +89,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -152,7 +158,11 @@ fun duration(ms: Long): String {
 
 @Composable
 fun Tile(p: Photo, star: Boolean, onPc: Boolean, selected: Boolean? = null, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
+    // For screen readers: "Photo, 14 June 2026", and whether it is chosen.
+    val chosen = selected
+    val spoken = stringResource(if (p.video) R.string.a_video else R.string.a_photo) + ", " + dayOf(p.taken).format(fullDate)
+    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)
+        .semantics { contentDescription = spoken; if (chosen != null) this.selected = chosen }) {
         Thumb(p, 256, Modifier.fillMaxSize())
         if (p.video) Text("▶ " + duration(p.durationMs), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, style = shadow,
             modifier = Modifier.align(Alignment.BottomStart).padding(5.dp))
@@ -265,7 +275,7 @@ fun confirmedOnPc(context: Context, photos: List<Photo>): List<Photo>? {
 @Composable
 fun StartScreen(onPhone: () -> Unit, onPc: () -> Unit) {
     val ctx = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { onPhone() }
+    val ask = rememberPhotoAccess(settings = false) { onPhone() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 40.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -275,7 +285,7 @@ fun StartScreen(onPhone: () -> Unit, onPc: () -> Unit) {
         }
         StartCard(R.drawable.ic_phone, stringResource(R.string.start_phone), stringResource(R.string.start_phone_sub),
             stringResource(R.string.start_phone_badge), true) {
-            if (Media.canRead(ctx)) onPhone() else ask.launch(Media.permissions())
+            if (Media.canRead(ctx)) onPhone() else ask()
         }
         StartCard(R.drawable.ic_pc, stringResource(R.string.start_pc), stringResource(R.string.start_pc_sub),
             stringResource(R.string.start_pc_badge), false, onPc)
@@ -327,7 +337,10 @@ fun TopSwitch(view: String, onView: (String) -> Unit, onSettings: () -> Unit) {
 private sealed interface Route
 private data class GridRoute(val title: String, val keys: List<String>, val albumId: Long? = null) : Route
 private data class ViewerRoute(val keys: List<String>, val index: Int) : Route
-private data class ReviewRoute(val title: String, val keys: List<String>, val freeUp: Boolean) : Route
+private class ReviewRoute(val title: String, val keys: List<String>, val freeUp: Boolean) : Route {
+    /** The chosen photos, kept here while one of them is looked at. Everything for "free up space" (it is all on the PC). */
+    val picked = mutableStateMapOf<String, Unit>().apply { if (freeUp) keys.forEach { put(it, Unit) } }
+}
 
 @Composable
 fun PhoneApp(paired: Boolean, active: Boolean, onImmersive: (Boolean) -> Unit) {
@@ -346,10 +359,13 @@ fun PhoneApp(paired: Boolean, active: Boolean, onImmersive: (Boolean) -> Unit) {
     BackHandler(enabled = active && (stack.isNotEmpty() || tab != 0)) { if (stack.isNotEmpty()) pop() else tab = 0 }
     val open: (List<String>, Int) -> Unit = { keys, i -> stack.add(ViewerRoute(keys, i)) }
 
-    when (top) {
+    // Each screen keeps its place in the list, filters and search while another one is on top of it.
+    val places = rememberSaveableStateHolder()
+    LaunchedEffect(stack.size) { for (depth in stack.size + 1..4) places.removeState("screen $depth") }
+    places.SaveableStateProvider(if (stack.isEmpty()) "tab $tab" else "screen ${stack.size}") { when (top) {
         is ViewerRoute -> PhotoScreen(snap, top.keys, top.index, paired, onBack = pop)
         is GridRoute -> GridScreen(snap, top.title, top.keys, top.albumId, onBack = pop, open = open)
-        is ReviewRoute -> ReviewScreen(snap, top.title, top.keys, top.freeUp, onBack = pop, open = open)
+        is ReviewRoute -> ReviewScreen(snap, top, onBack = pop, open = open)
         null -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 when (tab) {
@@ -361,7 +377,7 @@ fun PhoneApp(paired: Boolean, active: Boolean, onImmersive: (Boolean) -> Unit) {
             }
             BottomNav(tab) { tab = it }
         }
-    }
+    } }
 }
 
 @Composable
@@ -385,12 +401,12 @@ private fun BottomNav(tab: Int, onTab: (Int) -> Unit) {
 private fun AccessCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { scope.launch { Library.refresh(ctx) } }
+    val ask = rememberPhotoAccess { scope.launch { Library.refresh(ctx) } }
     Column(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(C.card).border(1.dp, C.line, RoundedCornerShape(16.dp))
         .padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.lib_access), color = C.strong, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text(stringResource(R.string.lib_access_sub), color = C.muted)
-        Button(onClick = { ask.launch(Media.permissions()) }, colors = ButtonDefaults.buttonColors(containerColor = C.accent, contentColor = C.onAccent)) {
+        Button(onClick = { ask() }, colors = ButtonDefaults.buttonColors(containerColor = C.accent, contentColor = C.onAccent)) {
             Text(stringResource(R.string.allow))
         }
     }
@@ -420,6 +436,27 @@ private fun cells(ctx: Context, photos: List<Photo>): List<Cell> {
     return out
 }
 
+/** Search text for each photo: name, folder, place, date, kind. Kept, so coming back to a search finds the same list at once. */
+private object SearchWords {
+    private var photos: List<Photo>? = null
+    private var places: Map<String, String>? = null
+    private var words: Map<String, String>? = null
+
+    @Synchronized fun of(snap: Snapshot): Map<String, String>? = words.takeIf { photos === snap.photos && places === snap.places }
+
+    fun make(ctx: Context, snap: Snapshot): Map<String, String> {
+        val full = fullDate
+        val month = monthYear          // the month as the headers write it
+        val made = snap.photos.associate { p ->
+            val d = dayOf(p.taken)
+            p.key to listOf(p.name, p.bucket, snap.places[p.key] ?: "", d.format(full), d.format(month), d.toString(), kindLabel(ctx, p.kind))
+                .joinToString(" ").lowercase()
+        }
+        synchronized(this) { photos = snap.photos; places = snap.places; words = made }
+        return made
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryScreen(snap: Snapshot, open: (List<String>, Int) -> Unit) {
@@ -428,22 +465,15 @@ private fun LibraryScreen(snap: Snapshot, open: (List<String>, Int) -> Unit) {
     var type by rememberSaveable { mutableIntStateOf(0) }
     var kind by rememberSaveable { mutableStateOf<Kind?>(null) }
     // Search text for each photo: name, folder, place, date.
-    val words by produceState<Map<String, String>?>(null, snap.photos, snap.places, query.isNotBlank()) {
-        if (query.isBlank()) return@produceState
-        value = withContext(Dispatchers.Default) {
-            val f = fullDate
-            snap.photos.associate { p ->
-                p.key to (p.name + " " + p.bucket + " " + (snap.places[p.key] ?: "") + " " + dayOf(p.taken).format(f) + " " +
-                    kindLabel(ctx, p.kind)).lowercase()
-            }
-        }
+    val words by produceState(SearchWords.of(snap), snap.photos, snap.places, query.isNotBlank()) {
+        if (query.isNotBlank() && value == null) value = withContext(Dispatchers.Default) { SearchWords.make(ctx, snap) }
     }
     val shown = remember(snap, type, kind, query, words) {
-        val q = query.trim().lowercase()
+        val q = Search.terms(query)
         snap.photos.filter { p ->
             (type == 0 || (type == 1 && !p.video) || (type == 2 && p.video) || (type == 3 && p.key in snap.stars)) &&
                 (kind == null || p.kind == kind) &&
-                (q.isEmpty() || words?.get(p.key)?.contains(q) ?: true)
+                (q.isEmpty() || words?.get(p.key)?.let { Search.matches(it, q) } ?: true)
         }
     }
     val grid = remember(shown) { cells(ctx, shown) }
@@ -459,11 +489,14 @@ private fun LibraryScreen(snap: Snapshot, open: (List<String>, Int) -> Unit) {
                 Ico(R.drawable.ic_search, C.faint, 19)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(R.string.lib_search), color = C.faint, fontSize = 15.sp)
+                    if (query.isEmpty()) Text(stringResource(R.string.lib_search), color = C.faint, fontSize = 15.sp, modifier = Modifier.clearAndSetSemantics { })
+                    val spoken = stringResource(R.string.lib_search)
                     BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(color = C.text, fontSize = 15.sp),
-                        cursorBrush = SolidColor(C.accent), modifier = Modifier.fillMaxWidth())
+                        cursorBrush = SolidColor(C.accent), modifier = Modifier.fillMaxWidth().semantics { contentDescription = spoken })
                 }
-                if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕", color = C.muted) }
+                if (query.isNotEmpty()) stringResource(R.string.lib_search_clear).let { l ->
+                    TextButton(onClick = { query = "" }, modifier = Modifier.semantics { contentDescription = l }) { Text("✕", color = C.muted) }
+                }
             }
         }
         if (snap.loaded && !Media.canRead(ctx) && !Media.onlySome(ctx)) { AccessCard(); return@Column }
@@ -539,7 +572,7 @@ private fun GridScreen(snap: Snapshot, title: String, keys: List<String>, albumI
     Column(Modifier.fillMaxSize().background(C.bg)) {
         ScreenHeader(album?.name ?: title, onBack, stringResource(R.string.count_items, photos.size)) {
             if (album != null) Box {
-                IconButton(onClick = { menu = true }) { Ico(R.drawable.ic_more, C.muted) }
+                IconButton(onClick = { menu = true }) { Ico(R.drawable.ic_more, C.muted, label = stringResource(R.string.album_menu)) }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.album_rename)) }, onClick = { menu = false; rename = true })
                     DropdownMenuItem(text = { Text(stringResource(R.string.album_delete)) }, onClick = { menu = false; ask = true })
@@ -869,11 +902,11 @@ private fun CleanCard(title: String, sub: String, photos: List<Photo>, note: Str
 }
 
 @Composable
-private fun ReviewScreen(snap: Snapshot, title: String, keys: List<String>, freeUp: Boolean, onBack: () -> Unit, open: (List<String>, Int) -> Unit) {
+private fun ReviewScreen(snap: Snapshot, route: ReviewRoute, onBack: () -> Unit, open: (List<String>, Int) -> Unit) {
     val ctx = LocalContext.current
+    val (title, keys, freeUp) = Triple(route.title, route.keys, route.freeUp)
     val photos = remember(snap.byKey, keys) { keys.mapNotNull { snap.byKey[it] } }
-    // Everything picked for "free up space" (it is all on the PC); nothing picked otherwise.
-    val picked = remember { mutableStateListOf<String>().apply { if (freeUp) addAll(keys) } }
+    val picked = route.picked
     val chosen = photos.filter { it.key in picked }
     val delete = rememberDeleter { onBack() }
     val scope = rememberCoroutineScope()
@@ -881,8 +914,8 @@ private fun ReviewScreen(snap: Snapshot, title: String, keys: List<String>, free
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(C.bg)) {
         ScreenHeader(title, onBack, stringResource(R.string.review_picked, chosen.size, fmtSize(ctx, chosen.sumOf { it.size }))) {
-            TextButton(onClick = { if (picked.size == photos.size) picked.clear() else { picked.clear(); picked.addAll(photos.map { it.key }) } }) {
-                Text(stringResource(if (picked.size == photos.size) R.string.pick_none else R.string.pick_all), color = C.accent)
+            TextButton(onClick = { if (chosen.size == photos.size) picked.clear() else photos.forEach { picked[it.key] = Unit } }) {
+                Text(stringResource(if (chosen.size == photos.size) R.string.pick_none else R.string.pick_all), color = C.accent)
             }
         }
         Box(Modifier.weight(1f)) {
@@ -891,7 +924,7 @@ private fun ReviewScreen(snap: Snapshot, title: String, keys: List<String>, free
                 items(photos, key = { it.key }) { p ->
                     Column {
                         Tile(p, p.key in snap.stars, p.key in snap.onPc, p.key in picked) {
-                            if (p.key in picked) picked.remove(p.key) else picked.add(p.key)
+                            if (p.key in picked) picked.remove(p.key) else picked[p.key] = Unit
                         }
                         Text(fmtSize(ctx, p.size), color = C.faint, fontSize = 11.sp, modifier = Modifier.clickable { open(keys, photos.indexOf(p)) })
                     }

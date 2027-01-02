@@ -15,7 +15,10 @@
     <string name="err_unreachable">Le PC est injoignable pour l’instant. Nouvel essai automatique.</string>
     <string name="err_upload_off">L’envoi est désactivé sur le PC. Activez-y Réglages → Téléphone → Envoi depuis le téléphone.</string>
     <string name="folder_camera">Appareil photo</string>
-    <string name="folder_count">%1$d photos et vidéos</string>
+    <plurals name="folder_count">
+        <item quantity="one">1 photo ou vidéo</item>
+        <item quantity="other">%1$d photos et vidéos</item>
+    </plurals>
     <string name="folder_screenshots">Captures d’écran</string>
     <string name="footnote">Qualité d’origine, rien n’est converti. Les photos déjà sur le PC sont ignorées, et rien n’est jamais supprimé du téléphone. Une connexion coupée reprend là où elle s’était arrêtée.</string>
     <string name="install">Installer</string>
@@ -65,7 +68,10 @@
     <string name="st_sending">Envoi %1$d sur %2$d</string>
     <string name="st_starting">Démarrage…</string>
     <string name="st_to_pc">vers votre PC via Tailscale</string>
-    <string name="st_total">%1$d photos et vidéos envoyées depuis ce téléphone</string>
+    <plurals name="st_total">
+        <item quantity="one">1 photo ou vidéo envoyée depuis ce téléphone</item>
+        <item quantity="other">%1$d photos et vidéos envoyées depuis ce téléphone</item>
+    </plurals>
     <string name="st_wait_charging">En attente de la charge</string>
     <string name="st_wait_wifi">En attente du Wi-Fi</string>
     <string name="sum_charging">seulement pendant la charge</string>
@@ -226,4 +232,20 @@
     <string name="how_updates">Mises à jour</string>
     <string name="how_updates_sub">L’app se met à jour seule depuis la page des versions ; « Rechercher des mises à jour » ci-dessous le fait tout de suite.</string>
     <string name="how_more">Plus d’aide : le ? en haut de la page du téléphone, et Aide sur le PC.</string>
+    <string name="a_photo">Photo</string>
+    <string name="a_video">Vidéo</string>
+    <string name="lib_search_clear">Effacer la recherche</string>
+    <string name="album_menu">Renommer ou supprimer l’album</string>
+    <string name="allow_in_settings">Touchez Autorisations, puis Photos et vidéos, et autorisez tout.</string>
+    <string name="st_waking">Réveil du PC…</string>
+    <string name="st_looking">Recherche de nouvelles photos…</string>
+    <string name="st_last_now">Terminé à l’instant</string>
+    <string name="unpair_ask">Se déconnecter de ce PC ?</string>
+    <string name="unpair_ask_sub">La sauvegarde s’arrête. Les photos déjà sur le PC y restent, et rien n’est supprimé sur le téléphone.</string>
+    <string name="unpair_not_told">Le PC était injoignable : retirez aussi ce téléphone là-bas, dans Réglages → Téléphone.</string>
+    <string name="removed_title">Ce téléphone a été retiré sur le PC</string>
+    <string name="removed_sub">La sauvegarde est arrêtée et vos photos restent sur le téléphone. Pour voir la bibliothèque du PC et sauvegarder à nouveau, associez de nouveau le téléphone.</string>
+    <string name="web_old_title">Le composant web d’Android est trop ancien</string>
+    <string name="web_old_sub">La bibliothèque du PC est une page web, et le composant web de ce téléphone (Android System WebView ou Chrome) ne peut pas l’afficher. Mettez-le à jour dans le Play Store, puis rouvrez ImageSorter. La sauvegarde fonctionne sans lui.</string>
+    <string name="web_old_update">Mettre à jour dans le Play Store</string>
 </resources>

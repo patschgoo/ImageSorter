@@ -1,26 +1,58 @@
 [
  {
-  "tag": "n31a",
-  "api": 31,
+  "tag": "a30",
+  "api": 30,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "bganr bganr:keys bganr:keys",
+  "run": "sheets stale deny",
   "media": ""
  },
  {
-  "tag": "n31b",
-  "api": 31,
+  "tag": "a36",
+  "api": 36,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "bganr bganr:keys bganr:keys",
+  "run": "sheets stale deny viewer",
   "media": ""
  },
  {
-  "tag": "n33",
+  "tag": "b33",
   "api": 33,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "bganr bganr:keys bganr:keys",
+  "run": "swiped swipe_sending wifiback",
+  "media": "--big 520"
+ },
+ {
+  "tag": "b36",
+  "api": 36,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "swiped watchrep",
+  "media": ""
+ },
+ {
+  "tag": "c34",
+  "api": 34,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "keep_state library settings unpair",
+  "media": ""
+ },
+ {
+  "tag": "d33",
+  "api": 33,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "downlong downlong:tap",
+  "media": ""
+ },
+ {
+  "tag": "e26",
+  "api": 26,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "oldweb viewer",
   "media": ""
  }
 ]

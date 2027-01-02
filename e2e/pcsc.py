@@ -9,7 +9,7 @@ def R(): import __main__; return __main__
 def EDIT(n): return n.cls.endswith("EditText")
 ADDR = "10.0.2.2:47380"
 def expected(folders=("DCIM/Camera",), videos=True): return {i["name"]: i for i in R().MAN if i["folder"] in folders and (videos or not i["video"])}
-def backup_title(): return lib.ui.find(pred=lambda n: n.pkg == PKG and re.fullmatch("|".join([lib.S.rx(k) for k in ("st_done", "st_problem", "st_sending", "st_starting", "st_wait_wifi", "st_wait_charging", "st_paused", "st_off")]), n.text))
+def backup_title(): return lib.ui.find(pred=lambda n: n.pkg == PKG and re.fullmatch("|".join([lib.S.rx(k) for k in ("st_done", "st_problem", "st_sending", "st_starting", "st_wait_wifi", "st_wait_charging", "st_waking", "st_looking", "st_paused", "st_off")]), n.text))
 def toggle(key, back=True):
     """Flips the switch in the row with this title."""
     ui = lib.ui; n = ui.scroll_to(T(key)) or ui.scroll_to(T(key), up=True, tries=14)
@@ -207,8 +207,8 @@ def sheets():
         if not ui.find("Library"): launch(); time.sleep(4)
     cdp("openViewer(0)"); time.sleep(3); cdp("openAlbumPick()"); time.sleep(3); ui.shot("sheet_albums"); b = cdp(box + "('#pick-sheet')"); check("the album sheet is visible", b and b[1] > 100, f"{b} px")
 def unpair():
-    ui = lib.ui; M = R(); do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); d = lib.pc.devices()[-1]; lib.pc.call("DELETE", f"/api/phone/devices/{d['id']}"); new_photo("after.jpg"); time.sleep(3); ui.tap(T("send_now")); time.sleep(8); ui.shot("removed_on_pc"); check("removed on the PC: the Backup screen says so", ui.find(T("err_unpaired")), ui.texts()[:12]); check("and nothing is sent", "after.jpg" not in lib.pc.files()); ui.back(); time.sleep(5); note("the page that was open", ui.texts()[7:20]); b = ui.find("Albums"); ui.tap(b) if b else None; time.sleep(3); check("the page goes back to pairing at the next tap", ui.wait(T("pair_title"), t=8) or ui.wait(T("lib_search"), t=2), ui.texts()[:8]); ui.shot("after_removed")
-    do_pair(fresh=False); lib.ui.swipe_v(); lib.ui.swipe_v(); lib.ui.swipe_v(); n0 = len(lib.pc.devices()); b = ui.scroll_to(T("unpair")); ui.shot("unpair"); ui.tap(b); time.sleep(2); ask = ui.find(T("cancel")); check("Disconnect asks first", ask, ui.texts()[:8]); d = lib.pc.devices(); note("devices on the PC after disconnecting on the phone", [(x["name"], x["backup"]) for x in d]); check("disconnecting on the phone also removes it on the PC", len(d) == n0 - 1, f"{len(d)} still listed, backup shown as {[x['backup'] for x in d]}")
+    ui = lib.ui; M = R(); do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); d = lib.pc.devices()[-1]; lib.pc.call("DELETE", f"/api/phone/devices/{d['id']}"); new_photo("after.jpg"); time.sleep(3); ui.tap(T("send_now")); time.sleep(8); ui.shot("removed_on_pc"); check("removed on the PC: the Backup screen says so", ui.find(T("err_unpaired")), ui.texts()[:12]); check("and nothing is sent", "after.jpg" not in lib.pc.files()); ui.back(); time.sleep(5); note("the page that was open", ui.texts()[7:20]); b = ui.find("Albums"); ui.tap(b) if b else None; time.sleep(3); check("the app says that the phone was removed on the PC", ui.wait(T("removed_title"), t=12), ui.texts()[:8]); ui.shot("after_removed"); ui.tap(T("ok"))
+    do_pair(fresh=False); lib.ui.swipe_v(); lib.ui.swipe_v(); lib.ui.swipe_v(); n0 = len(lib.pc.devices()); b = ui.scroll_to(T("unpair")); ui.shot("unpair"); ui.tap(b); time.sleep(2); ask = ui.find(T("unpair_ask")); ui.shot("unpair_ask"); check("Disconnect asks first", ask, ui.texts()[:8]); ui.tap(T("cancel")); time.sleep(1); check("Cancel keeps the connection", ui.find(T("backup_title")) and len(lib.pc.devices()) == n0); b = ui.scroll_to(T("unpair")); ui.tap(b); time.sleep(1); ui.tap(T("set_disconnect")); time.sleep(5); ui.shot("unpaired"); d = lib.pc.devices(); note("devices on the PC after disconnecting on the phone", [(x["name"], x["backup"]) for x in d]); check("disconnecting on the phone also removes it on the PC", len(d) == n0 - 1, f"{len(d)} still listed, backup shown as {[x['backup'] for x in d]}")
 def off_on_pc():
     """Uploads turned off on the PC; stars and albums turned off."""
     ui = lib.ui; do_pair(upload=False); ui.shot("upload_off"); turn_on(); time.sleep(6); ui.shot("upload_off_on"); check("uploads off on the PC: the app says where to turn them on", ui.find(T("err_upload_off")), ui.texts()[:12]); check("nothing arrives", not lib.pc.files()); lib.pc.setup(True, False); ui.tap(T("send_now")); n = lib.pc.wait_files(len(expected()), 90); check("works once it is turned on", n == len(expected()), n); wait_done(30); check("backup finishes although stars may not be changed", backup_title().text == T("st_done"), backup_title())
@@ -232,7 +232,7 @@ def works():
     return adb(f"""sqlite3 /data/data/{PKG}/no_backup/androidx.work.workdb "select n.name, w.state, w.run_attempt_count, (w.last_enqueue_time + w.initial_delay)/1000 - strftime('%s','now') from WorkName n join WorkSpec w on w.id = n.work_spec_id" """)[-600:]
 def watchrep(n="6", kill="kill"):
     """New photos one after another with the app closed: does each one go by itself, and how soon?"""
-    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); got = []; time.sleep(5); note("before", works())
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); got = []; time.sleep(5); note("before", [works(), adb(f"dumpsys jobscheduler | grep -A3 'JOB #.*{PKG}' | head -20")])
     adb("input keyevent 3"); time.sleep(3)
     if kill == "kill": adb(f"am kill {PKG}")
     for i in range(int(n)):
@@ -302,3 +302,7 @@ def sharefiles():
         if b: break
         ui.swipe_v(); b = ui.find(rx="^ImageSorter$")
     ui.tap(b); time.sleep(4); ui.shot("sheet"); n = ui.find(rx=r"^Send \d+ to the PC"); check("the sheet offers all picked photos", n and str(len(f[:3])) in n.text, ui.texts()[6:14]); ui.tap(T("send")); k = lib.pc.wait_files(len(f[:3]), 60); check("all picked photos arrive", k >= len(f[:3]) - 1, [list(lib.pc.files()), [x.text for x in f[:3]]])
+
+def oldweb():
+    """A web component too old for the PC page: a word about it, not a dark page."""
+    ui = lib.ui; do_pair(); ui.back(); time.sleep(5); note("web view", adb("dumpsys webviewupdate | grep -i 'current webview'")); ui.shot("oldweb"); check("an old web component is explained", ui.find(T("web_old_title")), ui.texts()[:12]); b = ui.find(T("web_old_update")); ui.tap(b) if b else None; time.sleep(4); note("after Update", adb("dumpsys activity activities | grep ResumedActivity | head -1"))

@@ -2500,6 +2500,10 @@ def phone_upload(h: _Handler) -> None:
         except ValueError as e:
             raise ApiError(400, "offset and total must be numbers.") from e
     h._body_read = True
+    if upload_id:
+        # A phone that lost its Wi-Fi says no goodbye, and nothing else may write this file while a piece is open:
+        # when nothing comes for half a minute the piece is over, so the app can go on from what has arrived.
+        h.connection.settimeout(phone.PIECE_SILENCE_S)
     with app.db() as conn:
         try:
             if upload_id:
@@ -2514,6 +2518,8 @@ def phone_upload(h: _Handler) -> None:
             raise ApiError(e.status, str(e)) from e
         if got["status"] == "saved" and getattr(h, "device", None):
             phone.note_upload(conn, h.device["id"])
+    if upload_id:
+        h.connection.settimeout(h.timeout)
     h.close_connection = False
     if got["status"] == "saved":
         log.info("phone upload: %s into %s", got["name"], folder)
@@ -2534,7 +2540,8 @@ def _upload_folder(h: _Handler) -> str:
 def phone_upload_have(h: _Handler) -> None:
     """From the app: how much of a piece-wise upload has arrived, to go on from there."""
     try:
-        h._json({"have": phone.part_size(_upload_folder(h), h.query.get("id") or "")})
+        have, busy = phone.part_state(_upload_folder(h), h.query.get("id") or "")
+        h._json({"have": have, "busy": True} if busy else {"have": have})
     except phone.UploadError as e:
         raise ApiError(e.status, str(e)) from e
 
@@ -2546,6 +2553,15 @@ def phone_known(h: _Handler) -> None:
         raise ApiError(400, "ids must be a list.")
     with h.app.db() as conn:
         h._json({"known": phone.known_ids(conn, ids)})
+
+
+def phone_leave(h: _Handler) -> None:
+    """From the app: Disconnect was tapped there, so this phone's key is no longer needed."""
+    device = getattr(h, "device", None)
+    if device:      # on a NAS (a browser login) there is no paired phone
+        with h.app.db() as conn:
+            phone.remove_device(conn, device["id"])
+    h._json({"ok": True})
 
 
 def phone_backup_report(h: _Handler) -> None:
@@ -3915,6 +3931,7 @@ PHONE_ROUTES = [
     ("GET", r"/api/phone/upload/have", phone_upload_have),
     ("POST", r"/api/phone/known", phone_known),
     ("POST", r"/api/phone/backup", phone_backup_report),
+    ("POST", r"/api/phone/leave", phone_leave),
     ("POST", r"/api/phone/marks", phone_marks),
     ("POST", r"/api/favorite", phone_favorite),
     ("POST", r"/api/clips", phone_clip_add),

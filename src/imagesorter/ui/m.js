@@ -2,6 +2,9 @@
 // The phone page: search and browse the library from a phone, over Tailscale (see phone.py).
 // It looks, and (if allowed on the PC) stars photos and puts them in albums. Nothing is deleted from here.
 
+// Older phones (Android 11 as it was sold) have a web view without this.
+if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = function (...kids) { this.textContent = ""; this.append(...kids); };
+
 const KEY = "imagesorter.phone.key";
 const PAGE = 90;
 const $ = (id) => document.getElementById(id);
@@ -31,12 +34,15 @@ const ON_NAS = location.pathname.replace(/\/$/, "") === "/m";
 function withKey(path) { return state.key ? `${path}${path.includes("?") ? "&" : "?"}t=${encodeURIComponent(state.key)}` : path; }
 
 async function api(path, opts = {}) {
-  const r = await fetch(path, {
-    method: opts.method || "GET",
-    headers: { "Content-Type": "application/json", ...(state.key ? { "X-Token": state.key } : {}) },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-    cache: "no-store",
-  });
+  let r;
+  try {
+    r = await fetch(path, {
+      method: opts.method || "GET",
+      headers: { "Content-Type": "application/json", ...(state.key ? { "X-Token": state.key } : {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      cache: "no-store",
+    });
+  } catch { throw new Error("The PC does not answer right now."); }       // the browser's own words say nothing ("Failed to fetch")
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && ON_NAS) { location.replace("/login?next=/m"); throw new Error("Please log in."); }
   if (r.status === 401 && !opts.pairing) { forget(); throw new Error(data.error || "Not paired"); }
@@ -154,7 +160,7 @@ async function loadMore() {
   try {
     r = await api(query(state.offset));
   } catch (e) {
-    if (gen === state.gen) { $("more").textContent = e.message; state.loading = false; }
+    if (gen === state.gen) { $("more").textContent = tr(e.message); state.loading = false; }
     return;
   }
   if (gen !== state.gen) return;
@@ -186,8 +192,29 @@ function renderEmpty() {
     g.append(h("div", { class: "empty" }, h("strong", {}, "Nothing found"), "Try other words, or fewer filters."));
   } else {
     g.append(h("div", { class: "empty" }, h("strong", {}, "The library is empty"), "Add folders in ImageSorter on your PC."));
+    lookAgain(5000);
   }
 }
+
+// New photos on the PC. An empty library looks again by itself: the phone's first backup lands there a little later.
+// Otherwise only when the page comes back into view and nothing is going on in it, so the list never jumps.
+let lookTimer;
+function lookAgain(ms) {
+  clearTimeout(lookTimer);
+  lookTimer = setTimeout(async () => {
+    const empty = !state.items.length;
+    const idle = state.view === "library" && $("viewer").hidden && !state.loading && !document.querySelector(".sheet-backdrop:not([hidden])");
+    if (document.hidden || !idle || (!empty && scrollY > 200)) return;      // appShown comes again
+    const gen = state.gen;
+    let r = null;
+    try { r = await api(query(0)); } catch (e) { /* the PC is away: see below */ }
+    if (gen !== state.gen) return;
+    if (r && r.total !== state.total) reload();
+    else if (empty) lookAgain(5000);
+  }, ms);
+}
+function appShown() { if (state.key || ON_NAS) lookAgain(300); }      // the Android app calls it when its Backup screen closes
+document.addEventListener("visibilitychange", () => { if (!document.hidden) appShown(); });
 
 function renderTiles(items, start) {
   const g = $("grid");

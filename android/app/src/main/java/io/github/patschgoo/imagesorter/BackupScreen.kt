@@ -6,8 +6,6 @@ import android.os.Build
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -44,11 +42,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +77,8 @@ fun BackupScreen(onClose: () -> Unit, onUnpair: () -> Unit) {
             tsOn = Net.vpnOn(ctx)
             try {
                 val me = withContext(Dispatchers.IO) { store.api()!!.me() }
+                // The PC is back: no need to wait for the next try.
+                if (pcOk != true && store.lastError == ctx.getString(R.string.err_unreachable)) Backup.now(ctx)
                 pcOk = true; pcUpload = me.optBoolean("upload")
                 Wake.remember(store, me)
             } catch (e: Exception) {
@@ -86,20 +88,20 @@ fun BackupScreen(onClose: () -> Unit, onUnpair: () -> Unit) {
         }
     }
 
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    var turnOn by remember { mutableStateOf(false) }       // asked for the photos to turn the backup on
+    fun looked() {
         canRead = Media.canRead(ctx)
-        if (canRead) { store.backupOn = true; store.paused = false; Backup.apply(ctx) }
+        if (canRead && turnOn) { turnOn = false; store.backupOn = true; store.paused = false; Backup.apply(ctx) }
     }
-    fun askToRead() {
-        val perms = Media.permissions().toMutableList()
-        if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
-        ask.launch(perms.toTypedArray())
-    }
+    val ask = rememberPhotoAccess(*(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray())) { looked() }
+    LifecycleResumeEffect(Unit) { looked(); onPauseOrDispose { } }      // back from Android's settings
+    fun askToRead() { turnOn = true; ask() }
     fun change(block: Store.() -> Unit) { store.block(); Backup.apply(ctx) }
 
     val infos by WorkManager.getInstance(ctx).getWorkInfosForUniqueWorkFlow(Backup.RUN).collectAsState(initial = emptyList())
     val run = infos.firstOrNull { !it.state.isFinished }
 
+    val scroll = rememberScrollState()       // outside of key(): a flipped switch must not jump to the top
     key(tick) {
     Column(Modifier.fillMaxSize().background(C.bg)) {
         Row(Modifier.fillMaxWidth().background(C.bar).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -108,7 +110,7 @@ fun BackupScreen(onClose: () -> Unit, onUnpair: () -> Unit) {
             }
             Text(stringResource(R.string.backup_title), color = C.strong, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             StatusCard(store, run, canRead, pcUpload, onAsk = { askToRead() })
 
             Column {
@@ -139,7 +141,7 @@ fun BackupScreen(onClose: () -> Unit, onUnpair: () -> Unit) {
                         val counts = phoneFolders.associate { it.name to it.count }
                         shown.forEachIndexed { i, name ->
                             if (i > 0) Divider()
-                            ToggleRow(folderLabel(name), counts[name]?.let { stringResource(R.string.folder_count, it) },
+                            ToggleRow(folderLabel(name), counts[name]?.let { pluralStringResource(R.plurals.folder_count, it, it) },
                                 name in store.folders) { on -> change { folders = if (on) folders + name else folders - name } }
                         }
                         if (Media.onlySome(ctx)) {
@@ -211,15 +213,27 @@ private fun StatusCard(store: Store, run: WorkInfo?, canRead: Boolean, pcUpload:
             run?.state == WorkInfo.State.ENQUEUED || run?.state == WorkInfo.State.BLOCKED -> {
                 title = stringResource(when {
                     store.wifiOnly && !Net.unmetered(ctx) -> R.string.st_wait_wifi
-                    store.chargingOnly -> R.string.st_wait_charging
+                    store.chargingOnly && !Net.charging(ctx) -> R.string.st_wait_charging
+                    store.lastError != null -> R.string.st_problem          // waits for its next try
                     else -> R.string.st_starting
                 })
+                if (title == stringResource(R.string.st_problem)) { sub = store.lastError; subColor = C.warn }
+            }
+            run?.state == WorkInfo.State.RUNNING -> {
+                val waking = p?.getBoolean("waking", false) == true
+                title = stringResource(if (waking) R.string.st_waking else R.string.st_looking)
+                if (store.lastError != null) { sub = store.lastError; subColor = C.warn }
             }
             store.lastError != null -> { title = stringResource(R.string.st_problem); sub = store.lastError; subColor = C.warn }
             !pcUpload -> { title = stringResource(R.string.st_problem); sub = stringResource(R.string.err_upload_off); subColor = C.warn }
             else -> {
                 title = stringResource(R.string.st_done)
-                sub = if (store.lastDone > 0) stringResource(R.string.st_last, DateUtils.getRelativeTimeSpanString(store.lastDone).toString()) else null
+                sub = when {
+                    store.lastDone <= 0 -> null
+                    System.currentTimeMillis() - store.lastDone < DateUtils.MINUTE_IN_MILLIS -> stringResource(R.string.st_last_now)
+                    else -> stringResource(R.string.st_last, DateUtils.getRelativeTimeSpanString(store.lastDone,
+                        System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString())
+                }
             }
         }
         Text(title, color = C.strong, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -239,7 +253,7 @@ private fun StatusCard(store: Store, run: WorkInfo?, canRead: Boolean, pcUpload:
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
                     FitText(stringResource(if (store.paused) R.string.resume else R.string.pause), C.text, 14.sp, maxLines = 2, group = fit)
                 }
-                OutlinedButton(onClick = { store.lastError = null; Backup.start(ctx) }, enabled = !store.paused && !running,
+                OutlinedButton(onClick = { Backup.now(ctx) }, enabled = !store.paused && run?.state != WorkInfo.State.RUNNING,
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
                     FitText(stringResource(R.string.send_now), C.text, 14.sp, maxLines = 2, group = fit)
                 }
@@ -248,6 +262,6 @@ private fun StatusCard(store: Store, run: WorkInfo?, canRead: Boolean, pcUpload:
                     modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) { Text(stringResource(R.string.turn_on), color = C.accent) }
             }
         }
-        if (store.sentTotal > 0) Text(stringResource(R.string.st_total, store.sentTotal), color = C.faint, fontSize = 13.sp)
+        if (store.sentTotal > 0) Text(pluralStringResource(R.plurals.st_total, store.sentTotal, store.sentTotal), color = C.faint, fontSize = 13.sp)
     }
 }

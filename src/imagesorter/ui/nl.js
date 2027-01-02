@@ -2066,5 +2066,6 @@ window.UI_NL = {
 "Smart search, People, speech and descriptions each download an AI model once; after that everything runs on this PC. Tick what you want on the Set up everything card above your photos. The rest can be added any time in Settings → Downloads and space.": "Slim zoeken, Mensen, spraak en beschrijvingen downloaden elk één keer een AI-model; daarna draait alles op deze pc. Vink op de kaart Alles instellen boven je foto’s aan wat je wilt. De rest kun je altijd toevoegen in Instellingen → Downloads en ruimte.",
 "Models download one after another. One bar shows how much is done and the time left, and after a restart it goes on by itself. Times are estimated from your last download (50 Mbit/s before the first). After a download ImageSorter goes through the library once; that takes much longer than the download.": "Modellen worden na elkaar gedownload. Eén balk toont hoeveel er klaar is en de resterende tijd, en na een herstart gaat het vanzelf verder. Tijden zijn geschat op basis van je laatste download (50 Mbit/s vóór de eerste). Na een download loopt ImageSorter de bibliotheek één keer door; dat duurt veel langer dan de download.",
 "Set up the rest turns on every feature that is still missing; Download and turn on does it for one.": "De rest instellen zet alle functies aan die nog ontbreken; Downloaden en aanzetten doet dat voor één functie.",
-"Downloading…": "Downloaden…"
+"Downloading…": "Downloaden…",
+"The PC does not answer right now.": "De pc antwoordt nu niet."
 };

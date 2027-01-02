@@ -5,8 +5,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -14,6 +14,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -31,7 +32,7 @@ import java.util.concurrent.TimeUnit
  */
 object Backup {
     const val RUN = "backup"
-    private const val WATCH = "backup-watch"
+    private const val OLD_WATCH = "backup-watch"       // up to 0.17.1; WatchJob does this now
     private const val HOURLY = "backup-hourly"
     const val CHANNEL = "backup"
     private const val NOTE_ID = 1
@@ -47,7 +48,8 @@ object Backup {
         val wm = WorkManager.getInstance(context)
         if (!store.paired || !store.backupOn) {
             wm.cancelUniqueWork(RUN)
-            wm.cancelUniqueWork(WATCH)
+            wm.cancelUniqueWork(OLD_WATCH)
+            WatchJob.cancel(context)
             wm.cancelUniqueWork(HOURLY)
             report(context)
             return
@@ -59,23 +61,24 @@ object Backup {
         report(context)
     }
 
-    /** Wake up when a photo or video is added. Android allows this only once per request: it is renewed each time. */
+    /** Wake up when a photo or video is added. */
     fun watch(context: Context) {
-        val c = Constraints.Builder()
-            .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
-            .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
-            .setTriggerContentUpdateDelay(10, TimeUnit.SECONDS)
-            .setTriggerContentMaxDelay(2, TimeUnit.MINUTES)
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(WATCH, ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<KickWorker>().setConstraints(c).build())
+        WorkManager.getInstance(context).cancelUniqueWork(OLD_WATCH)
+        WatchJob.schedule(context)
     }
 
-    fun start(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+    fun start(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP): Operation? {
         val store = Store(context)
-        if (!store.paired || !store.backupOn || store.paused) return
-        WorkManager.getInstance(context).enqueueUniqueWork(RUN, policy,
-            OneTimeWorkRequestBuilder<BackupWorker>().setConstraints(constraints(store)).build())
+        if (!store.paired || !store.backupOn || store.paused) return null
+        return WorkManager.getInstance(context).enqueueUniqueWork(RUN, policy,
+            OneTimeWorkRequestBuilder<BackupWorker>().setConstraints(constraints(store))
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS).build())
+    }
+
+    /** "Send now": also when a run waits for its next try. */
+    fun now(context: Context) {
+        Store(context).lastError = null
+        start(context, ExistingWorkPolicy.REPLACE)
     }
 
     fun pause(context: Context, paused: Boolean) {
@@ -126,13 +129,13 @@ object Backup {
     }
 }
 
-/** Woken by a new photo or the hourly timer: starts the backup run and listens again. */
+/** The hourly timer: starts the backup run, in case a new photo went unnoticed. */
 class KickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val store = Store(applicationContext)
         if (store.paired && store.backupOn) {
             Backup.start(applicationContext)
-            Backup.watch(applicationContext)      // last: when this is the watch itself, renewing it ends this run
+            if (!WatchJob.waiting(applicationContext)) Backup.watch(applicationContext)
         }
         return Result.success()
     }
@@ -140,6 +143,9 @@ class KickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
 /** One backup run: everything in the chosen folders that the PC does not have yet. */
 class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    /** Try again after 30 seconds, 1 minute, 1½ and so on; after about half an hour the hourly look takes over. */
+    private fun again(): Result = if (isStopped || runAttemptCount < 10) Result.retry() else Result.success()
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val store = Store(ctx)
@@ -154,7 +160,11 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (e is Api.HttpError || !store.wakeForBackup || !Wake.known(store) || !Wake.onWifi(ctx)) throw e
                 val sentBefore = sent.all()
                 val pending = Media.items(ctx, store.folders, store.videos).any { sentBefore[it.key] != it.size }
-                if (!pending || !Wake.andWait(ctx, store, api)) throw e
+                if (!pending) throw e
+                store.lastError = ctx.getString(R.string.err_unreachable)
+                setProgress(workDataOf("waking" to true))
+                if (!Wake.andWait(ctx, store, api) { isStopped }) throw e
+                setProgress(workDataOf())
                 api.me()
             }
             Wake.remember(store, me)
@@ -229,10 +239,11 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 507 -> e.message
                 else -> e.message
             }
-            if (e.status >= 500 && e.status != 507) Result.retry() else Result.success()
+            if (e.status >= 500 && e.status != 507) again() else Result.success()
         } catch (e: IOException) {
-            store.lastError = ctx.getString(R.string.err_unreachable)
-            Result.retry()
+            // Stopped because the Wi-Fi went away: that is no problem with the PC, the run goes on when it is back.
+            if (!isStopped) store.lastError = ctx.getString(R.string.err_unreachable)
+            again()
         } finally {
             sent.close()
         }

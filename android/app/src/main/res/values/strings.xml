@@ -16,7 +16,10 @@
     <string name="err_unreachable">The PC cannot be reached right now. It tries again by itself.</string>
     <string name="err_upload_off">Uploads are off on the PC. Turn on Settings → Phone → Upload from the phone there.</string>
     <string name="folder_camera">Camera</string>
-    <string name="folder_count">%1$d photos and videos</string>
+    <plurals name="folder_count">
+        <item quantity="one">1 photo or video</item>
+        <item quantity="other">%1$d photos and videos</item>
+    </plurals>
     <string name="folder_screenshots">Screenshots</string>
     <string name="footnote">Full quality, nothing converted. Photos already on the PC are skipped, and nothing is ever deleted from the phone. A dropped connection picks up where it stopped.</string>
     <string name="install">Install</string>
@@ -67,7 +70,10 @@
     <string name="st_sending">Sending %1$d of %2$d</string>
     <string name="st_starting">Starting…</string>
     <string name="st_to_pc">to your PC through Tailscale</string>
-    <string name="st_total">%1$d photos and videos sent from this phone so far</string>
+    <plurals name="st_total">
+        <item quantity="one">1 photo or video sent from this phone so far</item>
+        <item quantity="other">%1$d photos and videos sent from this phone so far</item>
+    </plurals>
     <string name="st_wait_charging">Waiting until the phone is charging</string>
     <string name="st_wait_wifi">Waiting for Wi-Fi</string>
     <string name="sum_charging">only while charging</string>
@@ -228,4 +234,20 @@
     <string name="how_updates">Updates</string>
     <string name="how_updates_sub">The app updates itself from the release page; Check for updates below does it now.</string>
     <string name="how_more">More help: the ? at the top of the phone page, and Help on the PC.</string>
+    <string name="a_photo">Photo</string>
+    <string name="a_video">Video</string>
+    <string name="lib_search_clear">Clear search</string>
+    <string name="album_menu">Rename or delete album</string>
+    <string name="allow_in_settings">Tap Permissions, then Photos and videos, and allow all.</string>
+    <string name="st_waking">Waking the PC…</string>
+    <string name="st_looking">Looking for new photos…</string>
+    <string name="st_last_now">Last finished just now</string>
+    <string name="unpair_ask">Disconnect from this PC?</string>
+    <string name="unpair_ask_sub">The backup stops. Photos already on the PC stay there, and nothing is deleted on the phone.</string>
+    <string name="unpair_not_told">The PC could not be reached: remove this phone there too, in Settings → Phone.</string>
+    <string name="removed_title">This phone was removed on the PC</string>
+    <string name="removed_sub">The backup is off now, and your photos stay on the phone. To see the PC’s library and back up again, pair the phone again.</string>
+    <string name="web_old_title">Android’s web component is too old</string>
+    <string name="web_old_sub">The PC’s library is a web page, and this phone’s web component (Android System WebView or Chrome) cannot show it. Update it in the Play Store, then open ImageSorter again. The backup works without it.</string>
+    <string name="web_old_update">Update in the Play Store</string>
 </resources>

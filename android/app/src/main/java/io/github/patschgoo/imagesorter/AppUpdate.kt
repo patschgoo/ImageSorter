@@ -65,10 +65,15 @@ object AppUpdate {
 
     /** "Check for updates" in Settings: look now, and install what is found. */
     fun checkNow(context: Context) {
-        Store(context).updateState = CHECKING
+        val store = Store(context)
+        if (!Net.online(context)) {        // say so now, rather than wait for a network
+            store.updateError = context.getString(R.string.upd_offline)
+            store.updateState = FAILED
+            return
+        }
+        store.updateState = CHECKING
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<UpdateWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setInputData(workDataOf("now" to true))
                 .build())
     }

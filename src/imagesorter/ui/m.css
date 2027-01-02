@@ -112,6 +112,7 @@ main { padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 8px); }
 .tile .at { left: 4px; right: auto; }
 .tile.off img { opacity: .45; }
 .more { padding: 20px; text-align: center; color: var(--faint); min-height: 60px; }
+.grid .empty { grid-column: 1 / -1; }
 .empty { padding: 48px 24px; text-align: center; color: var(--muted); }
 .empty strong { display: block; color: var(--strong); font-size: 17px; margin-bottom: 6px; }
 

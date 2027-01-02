@@ -234,6 +234,7 @@ def _finish(conn: sqlite3.Connection, part: Path, target: Path, name: str, mtime
 # -- the app's uploads: in pieces, so a dropped connection goes on where it stopped ----------------
 PART_KEEP_S = 7 * 86400       # a piece-wise upload nobody finished is dropped after a week
 _parts_lock = threading.Lock()
+PIECE_SILENCE_S = 30               # a piece that gets no more bytes for this long is over (the phone is gone)
 _busy_uploads: set[str] = set()    # upload ids with a piece being written right now
 
 
@@ -253,6 +254,15 @@ def part_size(folder: str, upload_id: str) -> int:
         return 0
     except OSError as e:
         raise UploadError(500, f"Cannot read {folder}: {e.strerror or e}") from e
+
+
+def part_state(folder: str, upload_id: str) -> tuple[int, bool]:
+    """How much of a piece-wise upload has arrived, and whether a piece of it is still being received."""
+    from imagesorter.paths import long_path
+
+    with _parts_lock:
+        busy = str(_part_path(Path(long_path(folder)), upload_id)) in _busy_uploads
+    return part_size(folder, upload_id), busy
 
 
 def save_piece(conn: sqlite3.Connection, folder: str, upload_id: str, name: str, offset: int, total: int,

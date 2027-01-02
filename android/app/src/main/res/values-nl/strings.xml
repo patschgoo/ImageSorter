@@ -15,7 +15,10 @@
     <string name="err_unreachable">De pc is nu niet bereikbaar. Het wordt vanzelf opnieuw geprobeerd.</string>
     <string name="err_upload_off">Uploaden staat uit op de pc. Zet daar Instellingen → Telefoon → Uploaden vanaf de telefoon aan.</string>
     <string name="folder_camera">Camera</string>
-    <string name="folder_count">%1$d foto’s en video’s</string>
+    <plurals name="folder_count">
+        <item quantity="one">1 foto of video</item>
+        <item quantity="other">%1$d foto’s en video’s</item>
+    </plurals>
     <string name="folder_screenshots">Screenshots</string>
     <string name="footnote">Volle kwaliteit, niets wordt omgezet. Foto’s die al op de pc staan worden overgeslagen, en er wordt nooit iets van de telefoon verwijderd. Een verbroken verbinding gaat verder waar hij stopte.</string>
     <string name="install">Installeren</string>
@@ -65,7 +68,10 @@
     <string name="st_sending">%1$d van %2$d versturen</string>
     <string name="st_starting">Starten…</string>
     <string name="st_to_pc">naar je pc via Tailscale</string>
-    <string name="st_total">%1$d foto’s en video’s verstuurd vanaf deze telefoon</string>
+    <plurals name="st_total">
+        <item quantity="one">1 foto of video verstuurd vanaf deze telefoon</item>
+        <item quantity="other">%1$d foto’s en video’s verstuurd vanaf deze telefoon</item>
+    </plurals>
     <string name="st_wait_charging">Wacht tot de telefoon oplaadt</string>
     <string name="st_wait_wifi">Wacht op wifi</string>
     <string name="sum_charging">alleen tijdens opladen</string>
@@ -226,4 +232,20 @@
     <string name="how_updates">Updates</string>
     <string name="how_updates_sub">De app werkt zichzelf bij vanaf de releasepagina; ‘Naar updates zoeken’ hieronder doet het meteen.</string>
     <string name="how_more">Meer hulp: het ? bovenaan de telefoonpagina, en Help op de pc.</string>
+    <string name="a_photo">Foto</string>
+    <string name="a_video">Video</string>
+    <string name="lib_search_clear">Zoekopdracht wissen</string>
+    <string name="album_menu">Album hernoemen of verwijderen</string>
+    <string name="allow_in_settings">Tik op Rechten, dan op Foto’s en video’s, en sta alles toe.</string>
+    <string name="st_waking">De pc wordt gewekt…</string>
+    <string name="st_looking">Zoeken naar nieuwe foto’s…</string>
+    <string name="st_last_now">Zojuist klaar</string>
+    <string name="unpair_ask">Loskoppelen van deze pc?</string>
+    <string name="unpair_ask_sub">De back-up stopt. Foto’s die al op de pc staan blijven daar, en op de telefoon wordt niets verwijderd.</string>
+    <string name="unpair_not_told">De pc was niet bereikbaar: verwijder deze telefoon daar ook, bij Instellingen → Telefoon.</string>
+    <string name="removed_title">Deze telefoon is op de pc verwijderd</string>
+    <string name="removed_sub">De back-up is nu uit en je foto’s blijven op de telefoon. Koppel de telefoon opnieuw om de bibliotheek van de pc te zien en weer een back-up te maken.</string>
+    <string name="web_old_title">Het webonderdeel van Android is te oud</string>
+    <string name="web_old_sub">De bibliotheek van de pc is een webpagina, en het webonderdeel van deze telefoon (Android System WebView of Chrome) kan die niet tonen. Werk het bij in de Play Store en open ImageSorter daarna opnieuw. De back-up werkt ook zonder.</string>
+    <string name="web_old_update">Bijwerken in de Play Store</string>
 </resources>

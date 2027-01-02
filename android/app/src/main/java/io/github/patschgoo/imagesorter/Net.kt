@@ -25,6 +25,12 @@ object Net {
     fun unmetered(context: Context): Boolean =
         caps(context)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
 
+    /** On any network at all (GitHub may still not answer). */
+    fun online(context: Context): Boolean = caps(context) != null
+
+    fun charging(context: Context): Boolean =
+        context.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true
+
     fun openTailscale(context: Context) {
         val launch = context.packageManager.getLaunchIntentForPackage(TAILSCALE)
         if (launch != null) context.startActivity(launch) else installTailscale(context)

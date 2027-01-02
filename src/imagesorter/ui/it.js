@@ -2066,5 +2066,6 @@ window.UI_IT = {
 "Smart search, People, speech and descriptions each download an AI model once; after that everything runs on this PC. Tick what you want on the Set up everything card above your photos. The rest can be added any time in Settings → Downloads and space.": "Ricerca intelligente, Persone, parlato e descrizioni scaricano ciascuna un modello di IA una volta; poi tutto gira su questo PC. Spunta quello che vuoi nella scheda Configura tutto sopra le tue foto. Il resto si può aggiungere in qualsiasi momento in Impostazioni → Download e spazio.",
 "Models download one after another. One bar shows how much is done and the time left, and after a restart it goes on by itself. Times are estimated from your last download (50 Mbit/s before the first). After a download ImageSorter goes through the library once; that takes much longer than the download.": "I modelli si scaricano uno dopo l’altro. Una barra mostra a che punto è e il tempo rimanente, e dopo un riavvio continua da sola. I tempi sono stimati dal tuo ultimo download (50 Mbit/s prima del primo). Dopo un download, ImageSorter percorre la libreria una volta; ci vuole molto più del download.",
 "Set up the rest turns on every feature that is still missing; Download and turn on does it for one.": "Configura il resto attiva tutte le funzioni che mancano ancora; Scarica e attiva lo fa per una sola.",
-"Downloading…": "Download in corso…"
+"Downloading…": "Download in corso…",
+"The PC does not answer right now.": "Il PC non risponde in questo momento."
 };

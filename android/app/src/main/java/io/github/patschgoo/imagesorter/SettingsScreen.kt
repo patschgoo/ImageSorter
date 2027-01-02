@@ -52,12 +52,13 @@ fun SettingsScreen(paired: Boolean, onClose: () -> Unit, onBackup: () -> Unit, o
     val scope = rememberCoroutineScope()
     var wakeNote by remember { mutableStateOf<String?>(null) }
     var howItWorks by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()       // outside of key(): a flipped switch must not jump to the top
     if (howItWorks) { HowItWorksScreen(onClose = { howItWorks = false }); return }
 
     key(tick) {
         Column(Modifier.fillMaxSize().background(C.bg)) {
             ScreenHeader(stringResource(R.string.settings), onClose)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Column {
                     SectionTitle(stringResource(R.string.pc))
                     Group {

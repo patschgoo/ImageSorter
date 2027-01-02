@@ -59,7 +59,13 @@ class Api(private val base: String, private val key: String?) {
     }
 
     /** How much of an upload has arrived on the PC. */
-    fun have(uploadId: String): Long = call("GET", "api/phone/upload/have?id=$uploadId").optLong("have", 0)
+    fun have(uploadId: String): Long = partial(uploadId).optLong("have", 0)
+
+    /** The same with "busy": the PC still waits for the rest of a piece (the connection it came on may be gone). */
+    fun partial(uploadId: String): JSONObject = call("GET", "api/phone/upload/have?id=$uploadId", timeoutMs = 15_000)
+
+    /** Disconnect: the PC takes this phone off its list. */
+    fun leave() { call("POST", "api/phone/leave", JSONObject(), timeoutMs = 15_000) }
 
     /** One piece of a file; the answer has "status": "partial" (with "have"), "saved" or "known". */
     fun piece(uploadId: String, name: String, offset: Long, total: Long, mtimeMs: Long, data: ByteArray, len: Int): JSONObject {

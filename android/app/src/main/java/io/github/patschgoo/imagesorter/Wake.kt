@@ -85,13 +85,14 @@ object Wake {
     }
 
     /** For the backup: wake the PC and wait until it answers (up to 2 minutes). Tried at most once an hour. */
-    fun andWait(context: Context, store: Store, api: Api): Boolean {
+    fun andWait(context: Context, store: Store, api: Api, stopped: () -> Boolean = { false }): Boolean {
         val now = System.currentTimeMillis()
         if (now - store.wakeTried < 60 * 60 * 1000L) return false
         store.wakeTried = now
         if (!send(context, store)) return false
         repeat(12) {
             Thread.sleep(10_000)
+            if (stopped()) return false
             try { api.me(); return true } catch (e: Exception) { }
         }
         return false

@@ -15,7 +15,10 @@
     <string name="err_unreachable">Il PC non è raggiungibile ora. Riprova da solo.</string>
     <string name="err_upload_off">Il caricamento è disattivato sul PC. Attiva lì Impostazioni → Telefono → Caricamento dal telefono.</string>
     <string name="folder_camera">Fotocamera</string>
-    <string name="folder_count">%1$d foto e video</string>
+    <plurals name="folder_count">
+        <item quantity="one">1 foto o video</item>
+        <item quantity="other">%1$d foto e video</item>
+    </plurals>
     <string name="folder_screenshots">Screenshot</string>
     <string name="footnote">Qualità piena, nulla viene convertito. Le foto già sul PC vengono saltate e nulla viene mai eliminato dal telefono. Una connessione interrotta riprende da dove si era fermata.</string>
     <string name="install">Installa</string>
@@ -65,7 +68,10 @@
     <string name="st_sending">Invio %1$d di %2$d</string>
     <string name="st_starting">Avvio…</string>
     <string name="st_to_pc">al tuo PC tramite Tailscale</string>
-    <string name="st_total">%1$d foto e video inviati da questo telefono</string>
+    <plurals name="st_total">
+        <item quantity="one">1 foto o video inviato da questo telefono</item>
+        <item quantity="other">%1$d foto e video inviati da questo telefono</item>
+    </plurals>
     <string name="st_wait_charging">In attesa della ricarica</string>
     <string name="st_wait_wifi">In attesa del Wi-Fi</string>
     <string name="sum_charging">solo in carica</string>
@@ -226,4 +232,20 @@
     <string name="how_updates">Aggiornamenti</string>
     <string name="how_updates_sub">L’app si aggiorna da sola dalla pagina delle versioni; «Cerca aggiornamenti» qui sotto lo fa subito.</string>
     <string name="how_more">Altro aiuto: il ? in alto nella pagina del telefono, e Aiuto sul PC.</string>
+    <string name="a_photo">Foto</string>
+    <string name="a_video">Video</string>
+    <string name="lib_search_clear">Cancella la ricerca</string>
+    <string name="album_menu">Rinomina o elimina l’album</string>
+    <string name="allow_in_settings">Tocca Autorizzazioni, poi Foto e video, e consenti tutte.</string>
+    <string name="st_waking">Sveglio il PC…</string>
+    <string name="st_looking">Cerco nuove foto…</string>
+    <string name="st_last_now">Finito proprio ora</string>
+    <string name="unpair_ask">Scollegare da questo PC?</string>
+    <string name="unpair_ask_sub">Il backup si ferma. Le foto già sul PC restano lì e sul telefono non viene eliminato nulla.</string>
+    <string name="unpair_not_told">Il PC non era raggiungibile: rimuovi questo telefono anche lì, in Impostazioni → Telefono.</string>
+    <string name="removed_title">Questo telefono è stato rimosso sul PC</string>
+    <string name="removed_sub">Il backup ora è disattivato e le tue foto restano sul telefono. Per vedere la libreria del PC e fare di nuovo il backup, associa di nuovo il telefono.</string>
+    <string name="web_old_title">Il componente web di Android è troppo vecchio</string>
+    <string name="web_old_sub">La libreria del PC è una pagina web, e il componente web di questo telefono (Android System WebView o Chrome) non riesce a mostrarla. Aggiornalo nel Play Store, poi riapri ImageSorter. Il backup funziona anche senza.</string>
+    <string name="web_old_update">Aggiorna nel Play Store</string>
 </resources>

@@ -7,16 +7,19 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,7 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,11 +112,28 @@ fun ToggleRow(title: String, sub: String?, checked: Boolean, enabled: Boolean = 
 
 @Composable
 fun InfoRow(title: String, sub: String?, subColor: Color = C.muted, trailing: @Composable (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = C.strong, fontSize = 15.sp)
-            if (sub != null) Text(sub, color = subColor, fontSize = 13.sp)
+    val words: @Composable () -> Unit = {
+        Text(title, color = C.strong, fontSize = 15.sp)
+        if (sub != null) Text(sub, color = subColor, fontSize = 13.sp)
+    }
+    // With very large system text the button goes under the words: next to them it would leave too little room.
+    if (trailing != null && LocalDensity.current.fontScale > 1.5f) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            words(); Spacer(Modifier.height(8.dp)); trailing()
         }
+        return
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { words() }
         if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
     }
+}
+
+/** Asks before this phone is disconnected from the PC. */
+@Composable
+fun UnpairDialog(onYes: () -> Unit, onNo: () -> Unit) {
+    AlertDialog(onDismissRequest = onNo, title = { Text(stringResource(R.string.unpair_ask)) },
+        text = { Text(stringResource(R.string.unpair_ask_sub)) },
+        confirmButton = { TextButton(onClick = onYes) { Text(stringResource(R.string.set_disconnect), color = C.bad) } },
+        dismissButton = { TextButton(onClick = onNo) { Text(stringResource(R.string.cancel)) } })
 }
