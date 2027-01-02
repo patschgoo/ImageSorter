@@ -229,8 +229,8 @@ def cleanup():
     # delete from the photo view
     nav("nav_library"); time.sleep(1); ui.tap(ui.tiles()[0]); nm = viewer_name(); ui.tap(pred=lambda n: n.text == T("delete")); confirm_trash(); time.sleep(2); check("Delete in the photo view", nm not in {r["name"] for r in media_rows()}, nm); nm2 = viewer_name(); check("the next photo is shown", nm2 and nm2 != nm, nm2); ui.shot("viewer_after_delete")
 
-import pcsc
-SC = {k: v for k, v in list(globals().items()) + list(vars(pcsc).items()) if callable(v) and getattr(v, "__module__", "") in ("__main__", "pcsc")}
+import pcsc, pcmore
+SC = {k: v for k, v in list(globals().items()) + list(vars(pcsc).items()) + list(vars(pcmore).items()) if callable(v) and getattr(v, "__module__", "") in ("__main__", "pcsc", "pcmore")}
 def restore_media():
     push_media(MEDIA)
 def main():
