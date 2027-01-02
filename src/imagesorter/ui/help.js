@@ -7,7 +7,7 @@ const HELP = [
   ["start", "Getting started", [
     "Click Add folder (in Folders or on the left) and choose the folders with your photos and videos: Pictures, a phone backup, a USB drive, a NAS share. Folders inside are included.",
     "ImageSorter reads them in the background: dates, places and cameras first, then previews. You can use the library while it works; the card at the bottom left shows what it is doing, and Pause stops it until you continue.",
-    "Your files are never moved, changed or uploaded. ImageSorter keeps its index and previews in its own folder (Settings → Your library index).",
+    "Your files are never changed or uploaded, and only moved when you ask for it in Clean up. ImageSorter keeps its index and previews in its own folder (Settings → Your library index).",
     "Smart search, People, speech and descriptions each download an AI model once; after that everything runs on this PC. Tick what you want on the Set up everything card above your photos. The rest can be added any time in Settings → Downloads and space.",
   ]],
   ["library", "Library and dates", [

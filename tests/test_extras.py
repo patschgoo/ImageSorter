@@ -450,3 +450,57 @@ def test_settings_defaults_and_start_with_windows(server):
     assert s["start_with_windows"] is False and s["start_with_windows_available"] is False
     status, body, _ = call(server, "POST", "/api/settings", {"key": "start_with_windows", "value": True})
     assert status == 400 and "Windows" in body["error"]
+
+
+def _receipt(path, seed, size=(800, 1040)):
+    from PIL import ImageDraw, ImageFont
+
+    rng = np.random.default_rng(seed)
+    img = Image.new("RGB", size, "white")
+    d = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=30)
+    d.text((260, 70), ["MARKT", "TANKSTELLE", "CAFE", "APOTHEKE"][seed % 4], fill="black", font=font)
+    y = 180
+    for _ in range(int(rng.integers(3, 13))):
+        d.text((70, y), "abcdefghij klmnop"[: int(rng.integers(4, 17))], fill="black", font=font)
+        d.text((630, y), f"{rng.random() * 50:.2f}", fill="black", font=font)
+        y += 46
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, quality=90)
+
+
+def test_different_receipts_do_not_look_the_same(tmp_path, resolver, conn):
+    """dHash alone pairs nearly every white page with the next one."""
+    jobs.set_stages([thumbs.STAGE, dupes.STAGE])
+    lib = tmp_path / "lib"
+    for i in range(16):
+        _receipt(lib / f"r{i:02}.jpg", i)
+    Image.open(lib / "r03.jpg").resize((400, 520)).save(lib / "sent.jpg", quality=60)
+    resolver.plug("vol", lib)
+    add_root(conn, resolver, str(lib))
+    scan_all(conn, resolver)
+    jobs.run_stage(conn, thumbs.STAGE)
+    jobs.run_stage(conn, dupes.STAGE)
+    hashes = np.array([dupes.to_unsigned(r[0]) for r in conn.execute("SELECT dhash FROM media_hash")], dtype=np.uint64)
+    assert len(dupes.close_pairs(hashes)) > 10                  # what the hash says
+    names = {r[0]: r[1] for r in conn.execute("SELECT content_id, name FROM files")}
+    similar = [sorted(names["c1:" + x] for x in g["items"]) for g in dupes.find_groups(conn)["similar"]]
+    assert similar == [["r03.jpg", "sent.jpg"]]
+    # The same page with other numbers on it (two monthly bills) is another page.
+    for name, text in (("r03.jpg", "Summe 12,50 4711 03.05.2024"), ("sent.jpg", "Summe 99,10 4712 07.06.2024")):
+        cid = next(c for c, n in names.items() if n == name)
+        conn.execute("INSERT INTO media_text(content_id, text) VALUES (?, ?)", (cid, text))
+    assert dupes.find_groups(conn)["similar"] == []
+
+
+def test_close_pairs_in_a_big_library_is_quick():
+    import time
+
+    rng = np.random.default_rng(1)
+    some = rng.integers(0, 2**63, 3000, dtype=np.uint64)
+    near = some[:50] ^ np.uint64(0b111)
+    alike = np.full(3000, 42, dtype=np.uint64)                  # thousands of black pictures
+    t = time.perf_counter()
+    pairs = dupes.close_pairs(np.concatenate([some, near, alike]))
+    assert time.perf_counter() - t < 15
+    assert {(i, 3000 + i) for i in range(50)} <= set(pairs)

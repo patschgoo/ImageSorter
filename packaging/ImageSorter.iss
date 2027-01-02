@@ -104,11 +104,44 @@ begin
   Result := ExpandConstant('{localappdata}\{#AppName}');
 end;
 
+function MultiByteToWideChar(CodePage: UINT; Flags: DWORD; const Str: AnsiString; Len: Integer; Wide: String; WideLen: Integer): Integer;
+  external 'MultiByteToWideChar@kernel32.dll stdcall';
+
+function MovedDataDir(): String;
+{ Where the index was moved to in Settings (index-location.txt, UTF-8), if it is there now. Only a folder
+  that ImageSorter made itself: it is always called ImageSorter and has the index in it. }
+var
+  Raw: AnsiString;
+  Len: Integer;
+begin
+  Result := '';
+  if not LoadStringFromFile(DataDir() + '\index-location.txt', Raw) then
+    Exit;
+  Len := MultiByteToWideChar(65001, 0, Raw, Length(Raw), '', 0);
+  if Len <= 0 then
+    Exit;
+  SetLength(Result, Len);
+  MultiByteToWideChar(65001, 0, Raw, Length(Raw), Result, Len);
+  Result := RemoveBackslashUnlessRoot(Trim(Result));
+  if (CompareText(ExtractFileName(Result), '{#AppName}') <> 0) or (not FileExists(Result + '\index.sqlite')) then
+    Result := '';
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Moved, Folders: String;
 begin
   if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) and DirExists(DataDir()) then
   begin
-    if MsgBox(FmtMessage(CustomMessage('DeleteData'), [DataDir()]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    Moved := MovedDataDir();
+    Folders := DataDir();
+    if Moved <> '' then
+      Folders := Moved + #13#10 + Folders;
+    if MsgBox(FmtMessage(CustomMessage('DeleteData'), [Folders]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    begin
+      if Moved <> '' then
+        DelTree(Moved, True, True, True);
       DelTree(DataDir(), True, True, True);
+    end;
   end;
 end;

@@ -4,7 +4,9 @@
   once; this lists where its copies are.
 - **Look the same**: different files of the same picture (sent through WhatsApp, saved
   again, made smaller). Found with a 64-bit difference hash of the preview (dHash): two
-  photos whose hashes differ in at most SIMILAR_BITS bits.
+  photos whose hashes differ in at most SIMILAR_BITS bits. That hash only knows light and dark
+  areas, so different receipts get nearly the same one: a 64x64 copy of both previews must
+  match too, and the numbers that were read in two pages (same_look).
 - **Series**: photos the same camera took a few seconds apart that look alike (bursts, the
   same scene shot five times).
 
@@ -19,6 +21,7 @@ so it is fast and also works for drives that are unplugged later.
 from __future__ import annotations
 
 import math
+import re
 import sqlite3
 import threading
 import time
@@ -36,6 +39,11 @@ SERIES_BITS = 16       # dHash distance for "the same scene" within a series
 SERIES_GAP_S = 15      # at most this many seconds between two photos of a series
 MAX_GROUP = 60         # bigger groups are flat pictures (black, sky), not duplicates
 MIN_SHARP = 2.0        # pictures with less detail than this give meaningless hashes
+LOOK_PX = 64           # size of the grey copies that close hashes are checked with
+LOOK_PHOTO = 0.80      # how much two photos must be alike there (correlation)
+LOOK_PAGE = 0.92       # ... two pages (receipts, letters, screenshots: mostly one flat colour)
+FLAT_SHARE = 0.5       # a picture with more than this of one shade is a page
+NEIGHBOURS = 400       # hashes compared with the next ones of a band: more alike ones are flat pictures
 BANDS = ((0, 11), (11, 22), (22, 33), (33, 44), (44, 54), (54, 64))   # 6 bands: distance <= 5 shares one
 
 
@@ -88,6 +96,7 @@ def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None
         except Exception as e:  # noqa: BLE001 - recorded per file
             out[item.content_id] = f"{type(e).__name__}: {e}"
     conn.executemany("INSERT OR REPLACE INTO media_hash(content_id, dhash, sharp, bright) VALUES (?,?,?,?)", rows)
+    conn.executemany("DELETE FROM media_look WHERE content_id=?", [(r[0],) for r in rows])
     return out
 
 
@@ -114,38 +123,133 @@ def _kinds_then_places(conn: sqlite3.Connection) -> None:
 
 # -- grouping ---------------------------------------------------------------------------------
 
+_ONES = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
+
+
 def _popcount(x: np.ndarray) -> np.ndarray:
-    x = x.astype(np.uint64)
-    count = np.zeros(x.shape, dtype=np.uint8)
-    for _ in range(64):
-        count += (x & np.uint64(1)).astype(np.uint8)
-        x >>= np.uint64(1)
-    return count
+    return _ONES[x.astype(np.uint64).view(np.uint8).reshape(-1, 8)].sum(axis=1)
 
 
 def _band(h: np.ndarray, lo: int, hi: int) -> np.ndarray:
     return (h >> np.uint64(64 - hi)) & np.uint64((1 << (hi - lo)) - 1)
 
 
-def close_pairs(hashes: np.ndarray, bits: int = SIMILAR_BITS) -> list[tuple[int, int]]:
-    """Index pairs whose hashes differ in at most `bits` bits (bits <= 5: one of six bands is equal)."""
+def _close(h: np.ndarray, bits: int):
+    """Arrays (a, b) of index pairs, a < b, whose hashes differ in at most `bits` bits; each pair once.
+
+    The photos are put in the order of one band of the hash after the other. Close ones have at least
+    one band in common, so they stand next to each other there, at most NEIGHBOURS places apart.
+    """
+    bands = [_band(h, lo, hi) for lo, hi in BANDS]
+    for n, band in enumerate(bands):
+        order = np.lexsort((h, band))
+        key = band[order]
+        at = np.arange(len(h))
+        for step in range(1, min(len(h), NEIGHBOURS + 1)):
+            at = at[at + step < len(h)]
+            at = at[key[at] == key[at + step]]
+            if not len(at):
+                break
+            a, b = order[at], order[at + step]
+            new = _popcount(h[a] ^ h[b]) <= bits
+            for before in bands[:n]:                     # found in an earlier band already
+                new &= before[a] != before[b]
+            if new.any():
+                yield np.minimum(a, b)[new], np.maximum(a, b)[new]
+
+
+def close_pairs(hashes: np.ndarray, bits: int = SIMILAR_BITS, same=None) -> list[tuple[int, int]]:
+    """Index pairs whose hashes differ in at most `bits` bits (bits <= 5: one of six bands is equal).
+    same(a, b) can rule pairs out: it gets two index arrays and returns which pairs to keep."""
     assert bits < len(BANDS)
-    h = hashes.astype(np.uint64)
-    pairs: set[tuple[int, int]] = set()
-    for lo, hi in BANDS:
-        buckets: dict[int, list[int]] = defaultdict(list)
-        for i, key in enumerate(_band(h, lo, hi).tolist()):
-            buckets[key].append(i)
-        for members in buckets.values():
-            if len(members) < 2:
-                continue
-            idx = np.array(members)
-            sub = h[idx]
-            for k in range(len(idx) - 1):
-                dist = _popcount(sub[k + 1:] ^ sub[k])
-                for j in np.nonzero(dist <= bits)[0]:
-                    pairs.add((int(idx[k]), int(idx[k + 1 + j])))
+    pairs: list[tuple[int, int]] = []
+    for a, b in _close(hashes.astype(np.uint64), bits):
+        if same is not None:
+            keep = same(a, b)
+            a, b = a[keep], b[keep]
+        pairs.extend(zip(a.tolist(), b.tolist()))
     return sorted(pairs)
+
+
+def _looks(conn: sqlite3.Connection, cids: list[str]) -> dict[str, np.ndarray]:
+    """64x64 grey copies of these photos' previews, kept in media_look. Photos without a preview are left out."""
+    from imagesorter.stages.thumbs import thumb_path
+
+    want = set(cids)
+    have = {r[0]: np.frombuffer(r[1], dtype=np.uint8) for r in conn.execute("SELECT content_id, grey FROM media_look")
+            if r[0] in want and len(r[1]) == LOOK_PX * LOOK_PX}
+    data_dir = data_dir_of(conn)
+    new = {}
+    for cid in cids:
+        if cid in have or cid in new:
+            continue
+        try:
+            with Image.open(thumb_path(data_dir, cid)) as img:
+                small = img.convert("L").resize((LOOK_PX, LOOK_PX), Image.Resampling.BOX)
+        except (OSError, ValueError):
+            continue
+        new[cid] = np.asarray(small, dtype=np.uint8).reshape(-1)
+    if new:
+        conn.executemany("INSERT OR REPLACE INTO media_look(content_id, grey) VALUES (?, ?)",
+                         [(c, g.tobytes()) for c, g in new.items()])
+    return {**have, **new}
+
+
+def _is_page(grey: np.ndarray) -> bool:
+    return np.bincount(grey // 16, minlength=16).max() > FLAT_SHARE * grey.size
+
+
+def _numbers(text: str) -> set[str]:
+    return set(re.findall(r"\d+(?:[.,:]\d+)*", text))
+
+
+class _SameLook:
+    """Whether photos with close hashes really show the same: for close_pairs(same=...)."""
+
+    def __init__(self, conn: sqlite3.Connection, cids: list[str], hashes: np.ndarray):
+        close = np.zeros(len(cids), dtype=bool)
+        for a, b in _close(hashes, SIMILAR_BITS):
+            close[a] = close[b] = True
+        ids = np.flatnonzero(close).tolist()
+        looks = _looks(conn, [cids[i] for i in ids])
+        self.row = np.full(len(cids), -1)
+        self.page = np.zeros(len(cids), dtype=bool)
+        norm = []
+        for i in ids:
+            grey = looks.get(cids[i])
+            if grey is None:
+                continue
+            self.row[i] = len(norm)
+            self.page[i] = _is_page(grey)
+            g = grey.astype(np.float32) - grey.mean()
+            norm.append((g / (float(np.linalg.norm(g)) or 1.0)).astype(np.float16))
+        self.look = np.array(norm) if norm else np.zeros((0, LOOK_PX * LOOK_PX), np.float16)
+        pages = {cids[i]: i for i in np.flatnonzero(self.page).tolist()}
+        self.numbers: dict[int, set[str]] = {}
+        if pages:
+            for cid, text in conn.execute("SELECT content_id, text FROM media_text"):
+                if cid in pages:
+                    self.numbers[pages[cid]] = _numbers(text or "")
+
+    def __call__(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        keep = np.ones(len(a), dtype=bool)
+        known = np.flatnonzero((self.row[a] >= 0) & (self.row[b] >= 0))     # without a preview the hash decides
+        for part in np.array_split(known, len(known) // 2000 + 1):
+            alike = np.einsum("ij,ij->i", self.look[self.row[a[part]]].astype(np.float32),
+                              self.look[self.row[b[part]]].astype(np.float32))
+            page = self.page[a[part]] | self.page[b[part]]
+            keep[part] = alike >= np.where(page, LOOK_PAGE, LOOK_PHOTO)
+        for k in np.flatnonzero(keep).tolist():
+            if self._other_numbers(int(a[k]), int(b[k])):
+                keep[k] = False
+        return keep
+
+    def _other_numbers(self, a: int, b: int) -> bool:
+        """Two pages made from one template (monthly bills) differ in the numbers on them."""
+        x, y = self.numbers.get(a), self.numbers.get(b)
+        if not x or not y or min(len(x), len(y)) < 3:
+            return False
+        return len(x & y) < 0.6 * min(len(x), len(y))
 
 
 def _components(n: int, pairs) -> list[list[int]]:
@@ -243,8 +347,9 @@ def find_groups(conn: sqlite3.Connection) -> dict:
     series = [g for g in _components(n, series_pairs) if len(g) <= MAX_GROUP]
     in_series = {i: k for k, g in enumerate(series) for i in g}
 
-    # Look the same: close hashes, except two photos of the same series.
-    similar_pairs = [(a, b) for a, b in close_pairs(hashes) if in_series.get(a, -1) != in_series.get(b, -2)
+    # Look the same: close hashes and the same look, except two photos of the same series.
+    same = _SameLook(conn, [r["content_id"] for r in usable], hashes)
+    similar_pairs = [(a, b) for a, b in close_pairs(hashes, same=same) if in_series.get(a, -1) != in_series.get(b, -2)
                      and not _same_stack(stack, usable[a]["content_id"], usable[b]["content_id"])]
     similar = [g for g in _components(n, similar_pairs) if len(g) <= MAX_GROUP]
 
@@ -327,7 +432,7 @@ class Finder:
             "SELECT (SELECT COUNT(*) FROM media_hash), (SELECT COUNT(*) FROM files WHERE status='present'),"
             " (SELECT COALESCE(MAX(updated_at), 0) FROM files),"
             " (SELECT COUNT(*) FROM edit_pairs), (SELECT COUNT(*) FROM video_twins),"
-            " (SELECT COUNT(*) FROM media_quality), (SELECT COUNT(*) || ':' || COALESCE(MAX(set_at), 0) FROM best_hand)").fetchone()
+            " (SELECT COUNT(*) FROM media_quality), (SELECT COALESCE(MAX(rowid), 0) FROM media_text), (SELECT COUNT(*) || ':' || COALESCE(MAX(set_at), 0) FROM best_hand)").fetchone()
         key = tuple(key)
         with self._lock:
             if self._groups is not None and key == self._key and time.time() - self._at < 3600:

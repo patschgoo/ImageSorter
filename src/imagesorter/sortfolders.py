@@ -22,7 +22,7 @@ Safety, in the order it happens:
    taken name, instead of rename, which would replace it). Before each move the file must still have
    the size and time the index has; after it, it must be at the new place with the same size and time.
 4. Copying goes to "<name>.imagesorter-part" first, is compared byte for byte with the original, and
-   only then gets its name.
+   only then gets its name. A copy that fails leaves nothing behind; a full drive stops the run.
 5. Files that belong together go to the same folder under the same name: RAW + JPEG, Live Photo
    videos, .xmp/.aae/.thm/.json sidecars, and an edit with its original (edit_pairs).
 6. The index follows each move in the same step (files.rel_path), so stars, albums, people and places
@@ -40,6 +40,7 @@ Safety, in the order it happens:
 from __future__ import annotations
 
 import csv
+import errno
 import filecmp
 import io
 import json
@@ -48,6 +49,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import threading
 import time
 from collections import defaultdict
@@ -266,6 +268,25 @@ def _inside_library(conn: sqlite3.Connection, path: str) -> bool:
     return False
 
 
+def _can_link(folder: str) -> bool:
+    """Try it with an empty file: drives do not say whether they know hard links."""
+    a = long_path(os.path.join(folder, f".imagesorter-link-{os.getpid()}-{threading.get_ident()}"))
+    b = a + "-2"
+    try:
+        with open(a, "xb"):
+            pass
+        os.link(a, b)
+        return True
+    except OSError:
+        return False
+    finally:
+        for p in (a, b):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
 def plan(conn: sqlite3.Connection, root_id: int, o: Options, *, since: float | None = None) -> dict:
     """What a run would do, without touching anything. since: only files first seen after it (keep sorted)."""
     root = _root(conn, root_id)
@@ -288,6 +309,8 @@ def plan(conn: sqlite3.Connection, root_id: int, o: Options, *, since: float | N
         if o.mode == "link":
             if os.stat(long_path(base)).st_dev != os.stat(long_path(root_abs)).st_dev:
                 raise SortError("Links only work on the same drive. Choose a folder on the same drive, or Copy.")
+            if not _can_link(base):
+                raise SortError("This drive cannot hold links (FAT32 and exFAT drives, some NAS shares). Use Copy instead.")
 
     prefix = rel_key(root_rel)
     where = "f.volume_id=? AND f.status='present'"
@@ -538,7 +561,13 @@ def preview(p: dict) -> dict:
     after = tree([m["dst"] for m in files], p["root_rel"] if p["target"] is None else "")
     step = max(1, len(files) // 6)
     examples = files[::step][:6]
-    return {"counts": p["counts"], "before": before, "after": after, "left_alone": p["left_alone"],
+    free = None
+    if p["options"]["mode"] == "copy":
+        try:
+            free = shutil.disk_usage(long_path(p["target"])).free
+        except OSError:
+            pass
+    return {"free": free, "counts": p["counts"], "before": before, "after": after, "left_alone": p["left_alone"],
             "examples": [{"src": _show(p, m["src"], False), "dst": _show(p, m["dst"], True),
                           "with": [_show(p, s["src"], False).rsplit(os.sep, 1)[-1] for s in p["moves"]
                                    if not s["cid"] and (s["note"] or "").endswith(f"with {m['src'].rsplit('/', 1)[-1]}")
@@ -574,14 +603,46 @@ def _no_overwrite_move(src: str, dst: str) -> None:
     os.unlink(src)
 
 
+def _remove_file(path: str) -> None:
+    """Delete a file, also a read-only one (Windows refuses those)."""
+    try:
+        os.remove(path)
+    except PermissionError:
+        mode = os.stat(path).st_mode
+        if not IS_WINDOWS or mode & stat.S_IWRITE:
+            raise
+        os.chmod(path, mode | stat.S_IWRITE)
+        try:
+            os.remove(path)
+        except OSError:
+            os.chmod(path, mode)
+            raise
+
+
+def _remove_link(path: str, original: str) -> None:
+    """Delete one name of a file. Read-only belongs to the file, so the original gets it back."""
+    mode = os.stat(original).st_mode
+    try:
+        _remove_file(path)
+    finally:
+        if os.stat(original).st_mode != mode:
+            os.chmod(original, mode)
+
+
 def _copy_checked(src: str, dst: str) -> None:
     part = dst + PART
-    shutil.copyfile(src, part)
-    shutil.copystat(src, part)
-    if not filecmp.cmp(src, part, shallow=False):
-        os.remove(part)
-        raise OSError("The copy is not the same as the original.")
-    _no_overwrite_move(part, dst)
+    try:
+        shutil.copyfile(src, part)
+        shutil.copystat(src, part)
+        if not filecmp.cmp(src, part, shallow=False):
+            raise OSError("The copy is not the same as the original.")
+        _no_overwrite_move(part, dst)
+    except BaseException:
+        try:
+            _remove_file(part)
+        except OSError:
+            pass                             # not there, or the drive is gone: undo looks again
+        raise
 
 
 class _Journal:
@@ -601,6 +662,13 @@ class _Journal:
             os.fsync(self.fh.fileno())
         except OSError:
             pass
+
+    def write_all(self, entries: list[dict]) -> None:
+        """Many lines, flushed to disk once (a line each takes a minute for 20,000 files)."""
+        at = round(time.time(), 3)
+        self.fh.writelines(json.dumps({**e, "at": at}, ensure_ascii=False) + "\n" for e in entries[:-1])
+        if entries:
+            self.write(**entries[-1])
 
     def close(self) -> None:
         self.fh.close()
@@ -657,8 +725,20 @@ def _make_dirs(ctx: _Ctx, path: str, made: list[str]) -> None:
             break
         folder = parent
     for f in reversed(todo):
+        made.append(f)                       # first: a run writes it down before the folder is there
         os.makedirs(f, exist_ok=True)
-        made.append(f)
+
+
+class _Made(list):
+    """The folders a run makes, written down at once: after a crash, undo still knows them."""
+
+    def __init__(self, conn: sqlite3.Connection, run_id: int):
+        super().__init__()
+        self.conn, self.run_id = conn, run_id
+
+    def append(self, path: str) -> None:
+        self.conn.execute("INSERT INTO sort_dirs(run_id, path, what) VALUES (?, ?, 'made')", (self.run_id, path))
+        super().append(path)
 
 
 def _do_one(ctx: _Ctx, mode: str, m: sqlite3.Row, made: list[str]) -> str | None:
@@ -699,7 +779,7 @@ def _undo_one(ctx: _Ctx, mode: str, m: sqlite3.Row, made: list[str]) -> str | No
                 return "Not the same file any more: left there."
         except OSError:
             return "The original is not there any more: the link is kept."
-        os.remove(dst)
+        _remove_link(dst, src)
         return None
     try:
         same = os.path.getsize(dst) == m["size"] and filecmp.cmp(src, dst, shallow=False)
@@ -707,7 +787,7 @@ def _undo_one(ctx: _Ctx, mode: str, m: sqlite3.Row, made: list[str]) -> str | No
         same = False
     if not same:
         return "The original is gone or the copy was changed: the copy is kept."
-    os.remove(dst)
+    _remove_file(dst)
     return None
 
 
@@ -731,6 +811,26 @@ def _remove_if_empty(folders: list[str], stop_at: str) -> list[str]:
                 break
             f = parent
     return removed
+
+
+def _remove_made(conn: sqlite3.Connection, ctx: _Ctx) -> list[str]:
+    """Folders the run made, now empty again, go."""
+    made = [r[0] for r in conn.execute("SELECT path FROM sort_dirs WHERE run_id=? AND what='made'", (ctx.run["run_id"],))]
+    base = ctx.base if ctx.base is not None else ctx.src(ctx.run["root_rel"])
+    return _remove_if_empty([d for d in made if os.path.isdir(d)], base)
+
+
+def _remove_parts(conn: sqlite3.Connection, ctx: _Ctx) -> None:
+    """Half copies of this run that could not be deleted then (the drive went, or a version up to 0.17.1)."""
+    if ctx.run["mode"] != "copy":
+        return
+    for (dst,) in conn.execute("SELECT dst FROM sort_moves WHERE run_id=? AND seq>=0 AND state='skipped'", (ctx.run["run_id"],)):
+        part = ctx.dst(dst) + PART
+        if os.path.lexists(part):
+            try:
+                _remove_file(part)
+            except OSError:
+                log.warning("could not delete %s", part)
 
 
 def _counts(conn: sqlite3.Connection, run_id: int) -> dict:
@@ -847,8 +947,8 @@ class Sorter:
                 [(run_id, s["src"], s["note"]) for s in p["skipped"][:5000]])
         j = _Journal(data_dir_of(conn), run_id)
         j.write(op="run", run=run_id, root=p["root"], target=p["target"], options=o)
-        for i, m in enumerate(p["moves"]):
-            j.write(op="plan", seq=i, src=m["src"], dst=m["dst"], size=m["size"])
+        j.write_all([{"op": "plan", "seq": i, "src": m["src"], "dst": m["dst"], "size": m["size"]}
+                     for i, m in enumerate(p["moves"])])
         j.close()
         self._start("sorting", run_id, len(p["moves"]), self._forward, "running")
         return run_id
@@ -864,8 +964,9 @@ class Sorter:
                                 (run_id, want)).fetchall()
             j = _Journal(data_dir_of(conn), run_id)
             j.write(op="start" if want == "planned" else "redo")
-            made: list[str] = []
+            made = _Made(conn, run_id)
             left_dirs: list[str] = []
+            full = False
             for n, m in enumerate(todo, 1):
                 if self._stop.is_set():
                     break
@@ -876,6 +977,8 @@ class Sorter:
                     why = f"Could not {'copy' if mode == 'copy' else 'move'} it: {e.strerror or e}"
                     if os.path.lexists(ctx.dst(m["dst"])) and not os.path.lexists(ctx.src(m["src"])):
                         why = None              # it did move; the check after it was what failed
+                    elif e.errno == errno.ENOSPC:
+                        why, full = "The drive is full.", True
                 with transaction(conn):
                     if why is None:
                         conn.execute("UPDATE sort_moves SET state='done', at=? WHERE move_id=?", (time.time(), m["move_id"]))
@@ -888,14 +991,15 @@ class Sorter:
                 if why is None and mode == "move":
                     left_dirs.append(os.path.dirname(ctx.src(m["src"])))
                 self._set(done=n)
-            stopped = self._stop.is_set()
+                if full:
+                    break                       # the rest would fail one by one
+            stopped = full or self._stop.is_set()
             with transaction(conn):
                 if stopped:
                     conn.execute("UPDATE sort_moves SET state=?, note=? WHERE run_id=? AND state=?",
                                  ("skipped" if want == "planned" else "undone",
-                                  "Stopped before it was moved." if want == "planned" else None, run_id, want))
-                conn.executemany("INSERT INTO sort_dirs(run_id, path, what) VALUES (?, ?, 'made')",
-                                 [(run_id, d) for d in made])
+                                  None if want != "planned" else "The drive is full." if full
+                                  else "Stopped before it was moved.", run_id, want))
             removed: list[str] = []
             if mode == "move" and json.loads(ctx.run["options"]).get("remove_empty", True):
                 removed = _remove_if_empty(left_dirs, ctx.src(ctx.run["root_rel"]))
@@ -903,7 +1007,7 @@ class Sorter:
                     with transaction(conn):
                         conn.executemany("INSERT INTO sort_dirs(run_id, path, what) VALUES (?, ?, 'removed')",
                                          [(run_id, d) for d in removed])
-            counts = _counts(conn, run_id)
+            counts = {**_counts(conn, run_id), "full": full}
             with transaction(conn):
                 conn.execute("UPDATE sort_runs SET state=?, finished_at=?, undone_at=NULL, counts=? WHERE run_id=?",
                              ("stopped" if stopped else "done", time.time(),
@@ -984,10 +1088,8 @@ class Sorter:
                         conn.execute("UPDATE sort_moves SET note=? WHERE move_id=?", (why, m["move_id"]))
                 j.write(op="undone" if why is None else "kept", seq=m["seq"], why=why)
                 self._set(done=n)
-            # Folders the run made, now empty again, go.
-            made_by_run = [r[0] for r in conn.execute("SELECT path FROM sort_dirs WHERE run_id=? AND what='made'", (run_id,))]
-            base = ctx.base if ctx.base is not None else ctx.src(ctx.run["root_rel"])
-            gone = _remove_if_empty([d for d in made_by_run if os.path.isdir(d)], base)
+            _remove_parts(conn, ctx)
+            gone = _remove_made(conn, ctx)
             with transaction(conn):
                 conn.execute("DELETE FROM sort_dirs WHERE run_id=?", (run_id,))
                 conn.execute("UPDATE sort_runs SET state='undone', undone_at=?, counts=? WHERE run_id=?",
@@ -1017,7 +1119,7 @@ def recover(conn: sqlite3.Connection) -> int:
                 src, dst = ctx.src(m["src"]), ctx.dst(m["dst"])
                 if os.path.lexists(dst + PART):
                     try:
-                        os.remove(dst + PART)
+                        _remove_file(dst + PART)
                     except OSError:
                         pass
                 if run["mode"] == "move":
@@ -1041,6 +1143,9 @@ def recover(conn: sqlite3.Connection) -> int:
             state = ("stopped" if run["state"] == "running" else "done") if forward else ("done" if left else "undone")
             if not forward and left:
                 state = "done"
+            if state == "undone":                          # cut off before its folders went
+                _remove_made(conn, ctx)
+                conn.execute("DELETE FROM sort_dirs WHERE run_id=?", (run["run_id"],))
             conn.execute("UPDATE sort_runs SET state=?, finished_at=COALESCE(finished_at, ?) WHERE run_id=?",
                          (state, time.time(), run["run_id"]))
         fixed += 1

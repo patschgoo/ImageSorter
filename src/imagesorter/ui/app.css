@@ -264,6 +264,7 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .banner .bar { margin-top: 8px; max-width: 420px; }
 
 /* Set up everything (setup.js) */
+body:not([data-view="library"]) .su-card { display: none; }   /* only above the photos */
 .su-card { display: block; max-width: 760px; }
 .su-card h2 { margin: 0 0 6px; font-size: 18px; color: var(--text-strong); }
 .su { display: flex; gap: 12px; align-items: center; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; }
@@ -473,7 +474,7 @@ code, .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; f
 .date-btn .caret { color: var(--muted); font-size: 11px; }
 .date-btn.on { border-color: var(--accent); color: var(--text-strong); }
 .date-btn.on svg { color: var(--accent); }
-.cal-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: 392px; max-width: calc(100vw - 280px); padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: 0 18px 48px rgba(0, 0, 0, .55); display: flex; flex-direction: column; gap: 12px; }
+.cal-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: 392px; max-width: calc(100vw - 280px); padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line-strong); box-shadow: 0 18px 48px rgba(0, 0, 0, .55); display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
 .cal-pop.year { width: 720px; }
 .cal-pop.years { width: 420px; }
 .cal-tabs { align-self: flex-start; }
