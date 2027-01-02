@@ -248,6 +248,7 @@ function showView(view) {
   if (view !== "places" && S.view === "places") stopMap();
   if (typeof closeHelpPanel === "function") closeHelpPanel(false);
   S.view = view;
+  document.body.dataset.view = view;
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   document.querySelectorAll(".nav-item").forEach((b) => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);

@@ -4,6 +4,27 @@ Each version's section becomes the notes of its release on GitHub
 (https://github.com/patschgoo/ImageSorter/releases); `packaging/release_notes.py` adds
 how to install.
 
+## Unreleased
+
+- **Select and Copy all are always there:** after about one start in three, the two buttons above
+  the photos and the row of years on the right were missing.
+- **Look the same compares the pictures themselves:** different receipts, tickets and letters were
+  shown as the same picture. Two monthly bills from one template are told apart by the numbers read
+  in them. Libraries with tens of thousands of photos no longer stop answering during this step.
+- **Sort folders, copy:** the preview says when the drive has not enough space. If it gets full
+  anyway, the run stops and says so, and no half-made files stay behind (undo also takes away the
+  ones an earlier version left).
+- **Sort folders, undo:** also takes away every empty folder the run made, also after a crash, and
+  the copies of read-only photos. Starting to sort 20,000 files no longer takes a minute, and a
+  drive that cannot hold links (FAT32, exFAT) is named before anything starts.
+- **A damaged index:** ImageSorter says so and offers to start a new one, with names, stars, albums
+  and places from the newest weekly backup. The damaged one is kept.
+- **Windows:** the window fits small screens, and uninstalling with "Yes" also deletes an index that
+  was moved to another drive.
+- **Smaller things:** "Still looking" ends when only broken photos are left, the Set up everything
+  card only shows above the photos, the calendar is no longer cut off at the bottom, and the texts
+  say that Clean up can move files when you ask for it.
+
 ## 0.17.1
 
 - **Update now works:** in the installed Windows app it downloaded the new version and closed
