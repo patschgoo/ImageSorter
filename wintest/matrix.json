@@ -4,11 +4,5 @@
 "n": "20000",
 "os": "windows-latest",
 "minutes": 90
-},
-{
-"suite": "big",
-"n": "3000",
-"os": "windows-latest",
-"minutes": 60
 }
 ]

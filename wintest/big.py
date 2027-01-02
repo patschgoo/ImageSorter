@@ -24,5 +24,7 @@ with step("sort all"):
             s = time.time(); st = a.get("/api/sort")["state"]; w = max(w, time.time() - s)
             if st["phase"] not in ("sorting", "undoing", "idle"): return st
             time.sleep(1)
-    st = wait(); note("sorted in s", round(time.time() - t)); n = sum(len(f) for _, _, f in os.walk(root)); check("all there", n == N and st["phase"] == "done", (n, st)); t = time.time(); a.post(f"/api/sort/runs/{st['run_id']}/undo"); time.sleep(2); wait(); note("undone in s", round(time.time() - t)); check("all back", len(list(root.glob("d*/IMG_*.jpg"))) == N); note("slowest answer while sorting", round(w, 2))
+    st = wait(); note("sorted in s", round(time.time() - t)); n = sum(len(f) for _, _, f in os.walk(root)); check("all there", n == N and st["phase"] == "done", (n, st)); t = time.time(); u = a.post(f"/api/sort/runs/{st['run_id']}/undo", timeout=900); note("undo right after sorting", u); k = time.time()
+    while "_status" in u and time.time() - k < 900: time.sleep(2); u = a.post(f"/api/sort/runs/{st['run_id']}/undo", timeout=900)
+    note("waited for undo s", round(time.time() - k)); t = time.time(); time.sleep(2); note("undo", wait()); note("undone in s", round(time.time() - t)); check("all back", len(list(root.glob("d*/IMG_*.jpg"))) == N); note("slowest answer while sorting", round(w, 2))
 a.idle(1500); check("library count right", a.media("limit=1")["total"] == N); page_errors(a); log_review(a); finish()
