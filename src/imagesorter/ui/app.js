@@ -1220,6 +1220,13 @@ function renderBanner(st) {
   const box = $("#banner");
   const focused = box.contains(document.activeElement) ? document.activeElement : null;
   box.innerHTML = "";
+  // A NAS opened on a phone: this page is made for a big screen.
+  if (isServer() && matchMedia("(max-width: 640px)").matches && !localStorage.getItem("hide-phone-page")) {
+    box.append(h("div", { class: "banner info" },
+      h("span", { class: "grow" }, "On a phone, the phone page is easier to use."),
+      h("a", { class: "btn primary small", href: "/m" }, "Open the phone page"),
+      h("button", { type: "button", class: "btn small", onclick: () => { localStorage.setItem("hide-phone-page", "1"); renderBanner(st); } }, "Dismiss")));
+  }
   const setup = st.setup;
   if (setup.installing) {
     box.append(h("div", { class: "banner info" }, h("span", { class: "grow" }, setup.message || "Installing ExifTool…")));

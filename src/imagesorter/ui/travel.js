@@ -20,8 +20,9 @@ function tripDates(t) {
 
 // "Florence, Siena and Rome", "Florenz, Siena und Rom": the names joined the way the language does.
 function tripTitle(t) {
-  const names = t.names && t.names.length ? t.names : [t.title];
-  try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names.map(nm)); } catch { return nm(t.title); }
+  const names = (t.names && t.names.length ? t.names : [t.title])
+    .map((n) => nm((t.countries || []).some((c) => c.name === n) || t.country === n ? countryName(n) : n));
+  try { return new Intl.ListFormat(UI.locale, { type: "conjunction" }).format(names); } catch { return names.join(", "); }
 }
 
 function openTrip(t) {
@@ -78,7 +79,7 @@ function tripCard(t) {
   const covers = t.cover.slice(0, t.cover.length >= 3 ? 3 : 1);
   const towns = t.towns.slice(0, 3).map((x) => x.name);
   const named = new Set(t.names || [t.title]);
-  const countries = t.countries.map((c) => c.name).filter((c) => !named.has(c));
+  const countries = t.countries.map((c) => c.name).filter((c) => !named.has(c)).map(countryName);
   const where = [...towns.filter((x) => !named.has(x)), ...countries].slice(0, 4).map(nm).join(", ");
   const counts = [t.photos ? plural(t.photos, "photo") : "", t.videos ? plural(t.videos, "video") : ""].filter(Boolean).join(", ");
   return h("button", { type: "button", class: "trip-card", onclick: () => openTrip(t), title: "Show these days in the library" },
@@ -101,7 +102,7 @@ function renderPins(pins, pts, trips) {
   for (const p of pins) {
     const near = pts.filter((q) => Math.abs(q[0] - p.lat) < 1 && kmBetween(p.lat, p.lon, q[0], q[1]) <= NEAR_KM).length;
     const been = trips.find((t) => t.towns.some((x) => x.lat != null && kmBetween(p.lat, p.lon, x.lat, x.lon) <= NEAR_KM));
-    const where = [p.city, p.country].filter(Boolean).map(nm).join(", ");
+    const where = [p.city, countryName(p.country)].filter(Boolean).map(nm).join(", ");
     const dlat = NEAR_KM / 111, dlon = NEAR_KM / (111 * Math.max(0.2, Math.cos(p.lat * Math.PI / 180)));
     const bbox = [p.lat - dlat, p.lon - dlon, p.lat + dlat, p.lon + dlon].map((v) => v.toFixed(4)).join(",");
     list.append(h("div", { class: "pin-row" },

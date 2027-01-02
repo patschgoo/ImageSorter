@@ -795,7 +795,8 @@ class _Handler(BaseHTTPRequestHandler):
             # The theme and the language, so the page is drawn in them from the start (i18n.js).
             with self.app.db() as conn:
                 theme, lang = _choice(conn, "theme"), _choice(conn, "language")
-            data = data.replace(b'<html lang="en">', f'<html lang="en" data-theme-pref="{theme}" data-lang-pref="{lang}">'.encode(), 1)
+            nas = " data-server" if self.app.server is not None else ""      # the texts say NAS, not PC (i18n.js)
+            data = data.replace(b'<html lang="en">', f'<html lang="en" data-theme-pref="{theme}" data-lang-pref="{lang}"{nas}>'.encode(), 1)
         self._bytes(data, ctype)
 
     def _file(self, path: str, ctype: str, cache: str = "private, max-age=3600", download: str | None = None) -> None:
@@ -2099,7 +2100,8 @@ def _can_be_checked(conn: sqlite3.Connection, stage: str) -> int:
     """How many photos this step will have looked at when it is done: broken files never get there."""
     return conn.execute(
         f"SELECT COUNT(*) FROM media m WHERE m.kind='photo' AND {library.PRESENT} AND NOT EXISTS ("
-        " SELECT 1 FROM stage_state s WHERE s.content_id=m.content_id AND s.status='failed' AND s.stage IN ('thumbs', ?))",
+        " SELECT 1 FROM stage_state s WHERE s.content_id=m.content_id AND s.stage IN ('thumbs', ?)"
+        " AND (s.status='failed' OR (s.status='pending' AND s.error IS NOT NULL)))",
         (stage,)).fetchone()[0]
 
 

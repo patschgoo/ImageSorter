@@ -70,8 +70,71 @@ function nm(s) {
 // The text without the marks nm() put around names, for sending to the server.
 const plainText = (s) => (typeof s === "string" ? s.replace(/[\u2068\u2069]/g, "") : s);
 
+// On a NAS the texts say NAS where they mean the machine ImageSorter runs on ("Everything runs on this
+// PC"). Not where a real PC is meant (Claude Desktop, Windows, waking a PC, the Android app), and on
+// the big page only "this PC" and "your PC". Names (nm) stay as they are.
+UI.nas = "server" in document.documentElement.dataset;
+UI.phonePage = typeof location !== "undefined" && location.pathname.startsWith("/m");
+const NAS_ARTICLES = {
+  en: "this|your|the", de: "diesem|deinem|dem|am|vom|zum|beim|im", fr: "ce|le|votre|ton|au|du", es: "este|el|tu|al|del|ese",
+  it: "questo|il|tuo|sul|al|dal|del|nel|quel", nl: "deze|de|je|die|uw",
+};
+// German: der PC, but das NAS.
+const NAS_GERMAN = { diesen: "dieses", dieser: "dieses", dieses: "dieses", den: "das", der: "das", dein: "dein", deinen: "dein", des: "des" };
+function nasWords(s, out) {
+  if (!(UI.phonePage ? /\b(this|your|the) PC\b/i : /\b(this|your) PC\b/i).test(s)) return out;
+  if (/Claude|Windows|Syncthing|Tailscale|Android|BIOS|cable|\bwak(e|ing)\b|without a PC|OneDrive|Wi-Fi/i.test(s)) return out;
+  if (out.includes(NAME_OPEN)) {           // not inside a name
+    return out.split(/(\u2068[^\u2069]*\u2069)/).map((part) => (part.startsWith(NAME_OPEN) ? part : nasPart(part))).join("");
+  }
+  return nasPart(out);
+}
+function nasPart(out) {
+  if (UI.lang === "de") {
+    out = out.replace(/(^|[^\p{L}])(diesen|dieser|dieses|den|der|dein|deinen|des) PCs?(?![\p{L}-])/giu, (m, before, word) => {
+      const to = NAS_GERMAN[word.toLowerCase()];
+      return `${before}${word[0] === word[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to} NAS`;
+    });
+  }
+  return out.replace(new RegExp(`(^|[^\\p{L}])(${NAS_ARTICLES[UI.lang]}) (?:PC|pc)(?![\\p{L}-])`, "giu"), "$1$2 NAS");
+}
+
+// A country's name in the language in use: the server knows them in English. Shown as a name (nm).
+const COUNTRY_CODES = {      // the names that the browser spells in another way (data/places/countries.tsv)
+  "Antigua and Barbuda": "AG", "Aland Islands": "AX", "Bosnia and Herzegovina": "BA", "Saint Barthelemy": "BL",
+  "Bonaire, Saint Eustatius and Saba": "BQ", "Cocos Islands": "CC", "Democratic Republic of the Congo": "CD",
+  "Republic of the Congo": "CG", "Ivory Coast": "CI", "Cabo Verde": "CV", Curacao: "CW", France: "FR", "United Kingdom": "GB",
+  "South Georgia and the South Sandwich Islands": "GS", "Hong Kong": "HK", "Heard Island and McDonald Islands": "HM",
+  "Saint Kitts and Nevis": "KN", "Saint Lucia": "LC", "Saint Martin": "MF", Myanmar: "MM", Macao: "MO", "The Netherlands": "NL",
+  "Saint Pierre and Miquelon": "PM", Pitcairn: "PN", "Palestinian Territory": "PS", Reunion: "RE", Serbia: "RS", Russia: "RU",
+  "Saint Helena": "SH", "Svalbard and Jan Mayen": "SJ", "Sao Tome and Principe": "ST", "Turks and Caicos Islands": "TC",
+  "Timor Leste": "TL", Turkey: "TR", "Trinidad and Tobago": "TT", "United States Minor Outlying Islands": "UM", Vatican: "VA",
+  "Saint Vincent and the Grenadines": "VC", "Wallis and Futuna": "WF", "Burkina Faso": "BF", Benin: "BJ",
+};
+function countryName(name) {
+  if (!name || UI.lang === "en" || !Intl.DisplayNames) return name;
+  if (!UI.countries) {
+    const english = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+    const here = new Intl.DisplayNames(UI.lang, { type: "region", fallback: "none" });
+    UI.countries = new Map();
+    const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+    for (const a of letters) for (const b of letters) {
+      const en = english.of(a + b), to = here.of(a + b);
+      if (en && to) UI.countries.set(en, to);
+    }
+    for (const [en, cc] of Object.entries(COUNTRY_CODES)) if (here.of(cc)) UI.countries.set(en, here.of(cc));
+  }
+  return UI.countries.get(name) || name;
+}
+const nmc = (name) => nm(countryName(name));
+
 // An English text in the language in use (or the text itself).
 function tr(s) {
+  const out = trNames(s);
+  return UI.nas && typeof s === "string" ? nasWords(s, out) : out;
+}
+
+function trNames(s) {
   if (UI.lang === "en" || typeof s !== "string" || !/[A-Za-z]{2}/.test(s)) return s;
   if (s.includes(NAME_OPEN)) {
     // Each name becomes a numbered stand-in while the rest is translated, then goes back in as it was.
@@ -194,12 +257,12 @@ function nounFor(n, word, many) {
   const forms = (NOUNS[UI.lang] || {})[word];
   // French counts 0 and 1 as one; the others only 1.
   if (forms) return n === 1 || (UI.lang === "fr" && n === 0) ? forms[0] : forms[1];
-  return n === 1 ? word : many || word + "s";
+  return n === 1 ? word.replace("photo and video", "photo or video") : many || word + "s";
 }
 
 // The page's own HTML (index.html, m.html): its texts, labels and placeholders.
 function translatePage(root = document.body) {
-  if (UI.lang === "en" || !root) return;
+  if ((UI.lang === "en" && !UI.nas) || !root) return;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);

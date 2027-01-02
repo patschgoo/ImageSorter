@@ -91,7 +91,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .filters::-webkit-scrollbar { display: none; }
 .segmented { display: flex; background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 2px; flex: none; }
 .segmented button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; color: var(--muted); min-height: 34px; }
-.segmented button[aria-pressed="true"] { background: var(--raised); color: var(--strong); }
+.segmented button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .scope { display: flex; gap: 6px; flex: none; }
 .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--edge); background: var(--raised);
   border-radius: 999px; padding: 5px 6px 5px 12px; white-space: nowrap; min-height: 34px; }
@@ -299,9 +299,9 @@ body.sheet-open { overflow: hidden; }
 .full-month .more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(14, 16, 19, .62); color: #F3F4F7; font-weight: 650; }
 .full-month .day.has .n { position: absolute; left: 4px; top: 2px; color: #fff; font-weight: 650; text-shadow: 0 1px 3px rgba(0, 0, 0, .9); }
 .full-month .day.has .c { position: absolute; right: 2px; top: 2px; padding: 0 4px; border-radius: 5px; background: rgba(0, 0, 0, .7); color: var(--accent); font-size: 10px; font-weight: 650; }
-.full-foot { display: flex; gap: 6px; padding: 8px 10px max(12px, env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid var(--line); }
-.full-foot .pill { flex: 1; min-height: 40px; }
-.full-foot .pill.grow { flex: 2; }
+.full-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px max(12px, env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid var(--line); }
+.full-foot .pill { flex: 1 1 auto; min-height: 40px; }
+.full-foot .pill.grow { flex: 2 1 auto; }
 .full-foot .pill:disabled { opacity: .35; }
 .pill.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
 .full-strip { display: flex; gap: 5px; padding: 0 6px 2px; overflow-x: auto; scrollbar-width: none; }

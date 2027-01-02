@@ -39,7 +39,7 @@ function eventWhen(e) {
 
 function eventWhere(e) {
   if (e.kind === "home" || (e.kind === "party" && (e.km === null || e.km <= 3))) return tr("At home");
-  return [e.town, e.country].filter(Boolean).map(nm).filter((x, i, a) => a.indexOf(x) === i).join(", ");
+  return [e.town, countryName(e.country)].filter(Boolean).map(nm).filter((x, i, a) => a.indexOf(x) === i).join(", ");
 }
 
 const evCounts = (photos, videos) => [photos ? plural(photos, "photo") : "", videos ? plural(videos, "video") : ""].filter(Boolean).join(", ");

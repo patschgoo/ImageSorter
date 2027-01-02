@@ -205,11 +205,11 @@ function placeText(d, it, panel) {
       : MESSAGING.has(d.source) ? `None saved. ${sourceLabel(d.source)} removes the location from photos.` : "None saved in the file";
     return h("span", {}, none, " · ", setLink);
   }
-  const sub = [p.region, p.country].filter(Boolean).map(nm).join(", ");
+  const sub = [p.region, countryName(p.country)].filter(Boolean).map(nm).join(", ");
   let main;
-  if (p.city) main = h("button", { type: "button", class: "link", onclick: () => openPlace("place", p.id, nm(p.city), sub) }, [p.city, p.country].filter(Boolean).map(nm).join(", "));
-  else if (p.area) main = h("button", { type: "button", class: "link", onclick: () => openPlace("island", p.area, nm(p.area), nm(p.country)) }, `${nm(p.area)}, ${nm(p.country)}`);
-  else main = h("button", { type: "button", class: "link", onclick: () => openPlace("country", p.cc, nm(p.country)) }, p.region ? `Somewhere in ${nm(p.region)}, ${nm(p.country)}` : `Somewhere in ${nm(p.country)}`);
+  if (p.city) main = h("button", { type: "button", class: "link", onclick: () => openPlace("place", p.id, nm(p.city), sub) }, [p.city, countryName(p.country)].filter(Boolean).map(nm).join(", "));
+  else if (p.area) main = h("button", { type: "button", class: "link", onclick: () => openPlace("island", p.area, nm(p.area), nmc(p.country)) }, `${nm(p.area)}, ${nmc(p.country)}`);
+  else main = h("button", { type: "button", class: "link", onclick: () => openPlace("country", p.cc, nmc(p.country)) }, p.region ? `Somewhere in ${nm(p.region)}, ${nmc(p.country)}` : `Somewhere in ${nmc(p.country)}`);
   const how = p.how === "gps" ? null : placeHow(p);
   return h("span", {},
     main,
@@ -423,23 +423,23 @@ function stopMap() {
 function placeRows(r) {
   const rows = [];
   for (const c of r.countries) {
-    rows.push(h("button", { type: "button", class: "country", onclick: () => openPlace("country", c.cc, nm(c.name), plural(c.count, "photo")) },
-      nm(c.name), h("span", { class: "n" }, fmtNum(c.count))));
+    rows.push(h("button", { type: "button", class: "country", onclick: () => openPlace("country", c.cc, nmc(c.name), plural(c.count, "photo")) },
+      nmc(c.name), h("span", { class: "n" }, fmtNum(c.count))));
     for (const a of c.areas.slice(0, 6)) {
-      rows.push(h("button", { type: "button", class: "town area", onclick: () => openPlace("island", a.name, nm(a.name), nm(c.name)) },
+      rows.push(h("button", { type: "button", class: "town area", onclick: () => openPlace("island", a.name, nm(a.name), nmc(c.name)) },
         nm(a.name), h("span", { class: "n" }, fmtNum(a.count))));
     }
     for (const t of c.towns.slice(0, 12)) {
-      rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("place", t.id, nm(t.name), [t.region, c.name].filter(Boolean).map(nm).join(", ")) },
+      rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("place", t.id, nm(t.name), [t.region, countryName(c.name)].filter(Boolean).map(nm).join(", ")) },
         nm(t.name), h("span", { class: "n" }, fmtNum(t.count))));
     }
-    if (c.towns.length > 12) rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("country", c.cc, nm(c.name)) }, `${c.towns.length - 12} more places…`));
+    if (c.towns.length > 12) rows.push(h("button", { type: "button", class: "town", onclick: () => openPlace("country", c.cc, nmc(c.name)) }, `${c.towns.length - 12} more places…`));
     if (c.vague) rows.push(h("div", { class: "town vague", title: "Worked out from the photos before and after them, or from a folder's name; the town is not known" },
-      `Somewhere in ${nm(c.name)}`, h("span", { class: "n" }, fmtNum(c.vague))));
+      `Somewhere in ${nmc(c.name)}`, h("span", { class: "n" }, fmtNum(c.vague))));
   }
   return rows;
 }
-const placeTowns = (r) => r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: c.name })));
+const placeTowns = (r) => r.countries.flatMap((c) => c.towns.map((t) => ({ ...t, country: countryName(c.name) })));
 
 // The globe: your photos as points, and pins for places you want to go (also listed on Travel).
 function showGlobe(r, view, total) {
@@ -452,7 +452,7 @@ function showGlobe(r, view, total) {
       h("div", { class: "list-head" }, h("span", {}, "Places to visit"),
         h("button", { type: "button", class: "link", onclick: () => GLOBE && GLOBE.startPin() }, "Pin a place")),
       ...(pins.length ? pins.map((p) => h("button", { type: "button", class: "pin-item", onclick: () => GLOBE && GLOBE.showPin(p.id) }, icon("pin"),
-        h("span", {}, document.createTextNode(p.name), h("small", {}, document.createTextNode((p.note || "").split("\n")[0] || [p.city, p.country].filter(Boolean).join(", "))))))
+        h("span", {}, document.createTextNode(p.name), h("small", {}, document.createTextNode((p.note || "").split("\n")[0] || [p.city, countryName(p.country)].filter(Boolean).join(", "))))))
         : [h("p", { class: "list-note" }, "No pins yet. Pin a place you want to go.")]),
       ...(pins.length ? [h("p", { class: "list-note" }, "Also listed on ", h("button", { type: "button", class: "link", onclick: () => showView("travel") }, "Travel"), ".")] : []));
   };
@@ -498,8 +498,8 @@ async function renderPlaces(keepView = false) {
   const borrowed = r.points.reduce((a, p) => a + (p[3] ? p[5] || 1 : 0), 0);
   view.append(h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Places"),
     h("p", {}, total
-      ? `${plural(total, "photo")} and videos in ${plural(r.countries.length, "country", "countries")}` +
-        (borrowed ? `; ${fmtNum(borrowed)} on the map worked out from other photos.` : ".")
+      ? [`${plural(total, "photo and video", "photos and videos")} · ${plural(r.countries.length, "country", "countries")}`,
+        borrowed ? ` · ${tr(`${fmtNum(borrowed)} on the map worked out from other photos`)}` : null]
       : "Photos with a location show up here.")),
     h("div", { class: "segmented", role: "group", "aria-label": "Globe or map" }, ["globe", "map"].map((m) =>
       h("button", { type: "button", "aria-pressed": String(m === mode), onclick: () => { localStorage.setItem("places-view", m); renderPlaces(); } }, m === "globe" ? "Globe" : "Map")))));

@@ -7,6 +7,7 @@ services:
     image: imagesorter:latest
     container_name: imagesorter
     restart: unless-stopped
+    stop_grace_period: 30s                # time to finish what it is doing when stopped
     ports:
       - "8642:8642"
     volumes:

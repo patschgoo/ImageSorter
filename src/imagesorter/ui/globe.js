@@ -28,6 +28,7 @@ const Globe = (() => {
   const wrap = (lon) => ((lon + 540) % 360) - 180;
   const T = (s) => (typeof tr === "function" ? tr(s) : s);
   const N = (s) => (typeof nm === "function" ? nm(s) : s);   // a name: shown as it is (i18n.js)
+  const country = (s) => (typeof countryName === "function" ? countryName(s) : s);   // in the language in use
   const count = (n, word, many) => (typeof plural === "function" ? plural(n, word, many) : `${n} ${n === 1 ? word : many || word + "s"}`);
 
   function el(tag, attrs = {}, ...kids) {
@@ -1001,7 +1002,7 @@ const Globe = (() => {
       const title = `Near ${N(pin.name)}`;
       const open = () => opts.onOpen && opts.onOpen(areaOf(near, title, `${count(near.count, "photo")} on the map`));
       S.sel = { pin: pin.id, p: pin.p || vec(pin.lat, pin.lon) }; S.draft = null;
-      const where = [pin.city && pin.city !== pin.name ? pin.city : null, pin.country].filter(Boolean).join(", ");
+      const where = [pin.city && pin.city !== pin.name ? pin.city : null, country(pin.country)].filter(Boolean).join(", ");
       openCard("pin",
         el("p", { class: "globe-kicker" }, ICON.pin(), "You want to go here"),
         el("h3", {}, document.createTextNode(pin.name)),
@@ -1048,7 +1049,7 @@ const Globe = (() => {
       const nameIn = el("input", { type: "text", id: `globe-pin-name-${uid}`, maxlength: "80", autocomplete: "off", value: pin ? pin.name : name || "" });
       const noteIn = el("textarea", { id: `globe-pin-note-${uid}`, rows: "3", maxlength: "2000", placeholder: "What do you want to do there? When is a good time?" });
       noteIn.value = pin ? pin.note || "" : "";
-      const where = el("p", { class: "sub" }, pin ? [pin.city, pin.country].filter(Boolean).join(", ") : "");
+      const where = el("p", { class: "sub" }, pin ? [pin.city, country(pin.country)].filter(Boolean).join(", ") : "");
       const error = el("p", { class: "globe-error", role: "alert" });
       const save = el("button", { type: "submit", class: "btn primary" }, "Save");
       S.sel = pin ? { pin: pin.id, p: pin.p } : null;
@@ -1076,8 +1077,8 @@ const Globe = (() => {
         fly(at.lat, at.lon, Math.max(S.zoom, 1.6), 600);
         if (opts.api.near) opts.api.near(at.lat, at.lon).then((n) => {
           if (!where.isConnected) return;
-          where.textContent = [n.city || n.area, n.country].filter(Boolean).join(", ") || T("Open sea");
-          if (!nameIn.value && (n.name || n.country)) { nameIn.value = n.name || n.country; if (document.activeElement === nameIn) nameIn.select(); }
+          where.textContent = [n.city || n.area, country(n.country)].filter(Boolean).join(", ") || T("Open sea");
+          if (!nameIn.value && (n.name || n.country)) { nameIn.value = n.name || country(n.country); if (document.activeElement === nameIn) nameIn.select(); }
         }).catch(() => {});
       }
       if (!matchMedia("(pointer: coarse)").matches) { nameIn.focus(); nameIn.select(); }
