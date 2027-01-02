@@ -86,3 +86,15 @@ def keys():
         p0 = adb(f"pidof {PKG}"); adb("logcat -c"); adb(f"input keyevent {k}"); time.sleep(2.5); e = adb(f"logcat -d -b crash | grep -vi systemui | head -45"); dead = adb(f"pidof {PKG}") != p0
         if dead: note(f"key {k}", e)
         check(f"key {k} leaves the app running", not dead); adb("input keyevent 4") if k in (84, 5, 219, 207, 208, 209, 210) and not dead else None; launch()
+
+def bganr(after="wait"):
+    """Android 12 noted the app as not responding in the background: when, and why?"""
+    pcsc.R().start_phone(); adb("logcat -c"); p0 = adb(f"pidof {PKG}"); t0 = time.time()
+    def look(what):
+        a = adb(f"logcat -d | grep -A12 'ANR in' | head -30"); p = adb(f"pidof {PKG}"); note(f"{what}, {time.time() - t0:.0f} s", {"process": [p0, p], "anr": a[:1800], "exit": adb(f"dumpsys activity exit-info {PKG} | grep -E 'timestamp|reason=|description' | head -6")})
+    for k in (79, 85): adb(f"input keyevent {k}"); time.sleep(15); look(f"key {k}, screen on")
+    adb("input keyevent 6"); time.sleep(3); look("after key 6")
+    if after == "wait": time.sleep(90); look("screen off, 90 s")
+    else:
+        for k in (79, 85): adb(f"input keyevent {k}"); time.sleep(20); look(f"key {k}, screen off")
+    adb("input keyevent 224; input keyevent 82"); launch(); check("the app is not reported as frozen", "ANR" not in adb(f"dumpsys activity exit-info {PKG}"))

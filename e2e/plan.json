@@ -1,18 +1,26 @@
 [
  {
-  "tag": "k31",
+  "tag": "n31a",
   "api": 31,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "keys monkey:5/8000",
+  "run": "bganr bganr:keys bganr:keys",
   "media": ""
  },
  {
-  "tag": "k34",
-  "api": 34,
+  "tag": "n31b",
+  "api": 31,
   "size": "1080x2340",
   "dpi": 420,
-  "run": "keys",
+  "run": "bganr bganr:keys bganr:keys",
+  "media": ""
+ },
+ {
+  "tag": "n33",
+  "api": 33,
+  "size": "1080x2340",
+  "dpi": 420,
+  "run": "bganr bganr:keys bganr:keys",
   "media": ""
  }
 ]
