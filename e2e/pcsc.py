@@ -180,7 +180,7 @@ def page():
         ui.tap(pred=lambda n: (n.text or n.desc) == t and n.c[1] > ui.size()[1] * .85); time.sleep(4); ui.shot("tab_" + t); note(t, ui.texts()[:14])
     W, H = ui.size(); 
     def open_first():
-        t = [n for n in ui.nodes() if n.click and W / 6 < n.w < W / 2 and abs(n.w - n.h) < 12 and n.c[1] > H * .25]; ui.tap(ui.need(rx=r"^(Photo|Video), ") if ui.find(rx=r"^(Photo|Video), ") else t[0]); time.sleep(3)
+        t = [n for n in ui.nodes() if n.click and W / 6 < n.w < W / 2 and abs(n.w - n.h) < 12 and n.c[1] > H * .25]; ui.tap(ui.need(rx=r"^(Photo|Video), ") if ui.find(rx=r"^(Photo|Video), ") else ui.wait(rx=r"^(Photo|Video), ", t=20)); time.sleep(3)
     open_first(); ui.shot("viewer"); note("viewer", ui.texts()[:30]); has = ui.find("Download"); check("a photo opens on the phone page", has)
     ui.tap("Download"); ok = until(lambda: [x for x in adb("ls /sdcard/Download").splitlines() if x.startswith(("IMG", "VID", "auto"))], 30); check("Download saves into the phone's Downloads", ok, ok)
     ui.tap("Share"); time.sleep(6); tp = adb("dumpsys activity activities | grep ResumedActivity | head -1"); ui.shot("share"); check("Share opens Android's share menu", "hooser" in tp or "esolver" in tp, tp); ui.back(); time.sleep(1)
@@ -264,3 +264,36 @@ def keyboard():
     """With the on-screen keyboard: can you see what you type?"""
     ui = lib.ui; adb("settings put secure show_ime_with_hard_keyboard 1"); [adb(f"ime enable {i}") for i in adb("ime list -a -s").split()]; i = adb("ime list -s").split(); note("keyboards", i); lat = [x for x in i if "latin" in x.lower()] or i; adb(f"ime set {lat[0]}"); clear(); grant(); launch(); ui.tap(T("start_pc")); ui.need(T("pair_title")); e = ui.scroll_to(pred=EDIT); ui.tap(e); time.sleep(3); ui.shot("address"); H = ui.size()[1]; e = [n for n in ui.nodes() if EDIT(n)]; check("the address box stays visible above the keyboard", e and e[0].b[3] < H * .68, e)
     ui.tap(e[-1]); time.sleep(2); ui.shot("code"); e = [n for n in ui.nodes() if EDIT(n)]; check("the code box stays visible above the keyboard", e and e[-1].b[3] < H * .68, e); R().start_phone(); R().nav("nav_albums"); ui.tap(rx=f"^{re.escape(T('album_new'))}$"); ui.tap(pred=EDIT); time.sleep(2); ui.shot("album"); check("OK is reachable above the keyboard", ui.find(T("ok"))); [adb(f"ime disable {x}") for x in i]
+
+def swipe_away():
+    """Away from the recent apps, as people do it."""
+    ui = lib.ui; adb("input keyevent 3"); time.sleep(2); adb("input keyevent 187"); time.sleep(3); ui.shot("recents"); W, H = ui.size(); p0 = adb(f"pidof {PKG}"); ui.d.swipe(W / 2, H * .55, W / 2, H * .02, .12); time.sleep(3)
+    left = adb(f"dumpsys activity recents | grep -c 'Recent #.*{PKG}'"); adb("input keyevent 3"); time.sleep(4); note("swiped away", {"process before": p0, "process after": adb(f"pidof {PKG}"), "still in recents": left, "exit": adb(f"dumpsys activity exit-info {PKG} | grep -E 'reason=' | head -2")}); return left.strip() == "0"
+def one(name, t):
+    new_photo(name); d = wait_name(name, t); return d and round(d)
+def swiped(rounds="3"):
+    """The app is swiped away, then a photo is taken; then a second one. Against it: Android itself ends the app to save memory."""
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); got = []
+    for i in range(int(rounds)):
+        open_backup(); wait_done(40); time.sleep(6); ok = swipe_away(); a = one(f"s{i}a.jpg", 150); b = one(f"s{i}b.jpg", 150); got.append((ok, a, b))
+    check("swiped away from the recent apps: the next photo still goes within 150 s", all(x[1] is not None for x in got), f"(swiped, 1st photo after s, 2nd photo after s): {got}"); note("work", works())
+    got = []
+    for i in range(int(rounds)):
+        open_backup(); wait_done(40); adb("input keyevent 3"); time.sleep(8); adb(f"kill -9 $(pidof {PKG})"); time.sleep(4); got.append((one(f"k{i}a.jpg", 150), one(f"k{i}b.jpg", 150)))
+    check("the app ended by the system: the next photo still goes within 150 s", all(x[0] is not None for x in got), f"(1st, 2nd photo after s): {got}")
+def swiped_hour():
+    """How long does the photo wait when nothing else happens?"""
+    ui = lib.ui; do_pair(backup=True); lib.pc.wait_files(len(expected())); wait_done(); time.sleep(6); ok = swipe_away(); d = one("h1.jpg", 4300); check("swiped away, one photo, phone left alone: when does it go", d is not None and d < 150, f"swiped {ok}, after {d} s"); note("work", works())
+def swipe_sending():
+    """Swiped away while a large video is on its way."""
+    ui = lib.ui; do_pair(); part = lambda: max([p.stat().st_size for p in (lib.pc.lib / "Phone uploads").rglob(".*.part")] or [0]) if (lib.pc.lib / "Phone uploads").exists() else 0
+    turn_on(); end = time.time() + 240
+    while time.time() < end and part() < 60e6: time.sleep(.2)
+    a = part(); ok = swipe_away(); d = wait_name("VID_big.mp4", 400); check("swiped away while sending: the video still arrives", d is not None, f"swiped {ok}, at {a / 1e6:.0f} MB, done after {d and round(d)} s, now {part() / 1e6:.0f} MB")
+def sharefiles():
+    """Several photos at once from Android's own Files app."""
+    ui = lib.ui; do_pair(); adb("am start -a android.intent.action.VIEW_DOWNLOADS"); time.sleep(5); ui.shot("files"); f = [n for n in ui.nodes() if re.search(r"\.jpg$", n.text)]; note("files", [n.text for n in f]); ui.d.long_click(*f[0].c, 1.0); time.sleep(1); [(ui.d.click(*n.c), time.sleep(.6)) for n in f[1:3]]; ui.shot("picked"); ui.tap(ui.need(rx="^Share$")); time.sleep(4); ui.shot("chooser"); b = ui.find(rx="^ImageSorter$")
+    for _ in range(4):
+        if b: break
+        ui.swipe_v(); b = ui.find(rx="^ImageSorter$")
+    ui.tap(b); time.sleep(4); ui.shot("sheet"); n = ui.find(rx=r"^Send \d+ to the PC"); check("the sheet offers all picked photos", n and str(len(f[:3])) in n.text, ui.texts()[6:14]); ui.tap(T("send")); k = lib.pc.wait_files(len(f[:3]), 60); check("all picked photos arrive", k >= len(f[:3]) - 1, [list(lib.pc.files()), [x.text for x in f[:3]]])
