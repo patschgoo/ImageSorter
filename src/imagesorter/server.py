@@ -336,7 +336,8 @@ class AppServer:
             d.cancel()
         for d in self.downloaders.values():
             d.cancel(wait=5)
-        self.indexer.stop(wait=10)
+        # Docker gives a container 10 s to end: finished work is saved, the file in hand is done again later.
+        self.indexer.stop(wait=6 if self.server else 10)
         self.httpd.shutdown()
         self.httpd.server_close()
         while not self._pool.empty():
@@ -554,6 +555,7 @@ class AppServer:
     def use_model(self, spec: ai_models.ModelSpec) -> str:
         """Switch smart search to this model; download it first if needed."""
         if ai_models.is_ready(self.data_dir, spec):
+            self.downloader.cancel()      # another one still downloading would take over when it is done
             self._model_downloaded(spec)
             return "ready"
         with self.db() as conn, transaction(conn):
@@ -1079,7 +1081,7 @@ def api_media(h: _Handler) -> None:
         filters, terms, names = q, library.terms_of(text), []
         if text:
             found = split_names(conn, text)
-            if found.people or found.places:
+            if found:
                 filters = {**q, **found.filters()}
                 terms = library.terms_of(found.rest) if found.rest else []
                 names = found.labels()
@@ -3462,7 +3464,7 @@ def _query_cids(app: AppServer, conn, q: dict) -> list[str]:
     filters, terms = q, library.terms_of(text)
     if text:
         found = split_names(conn, text)
-        if found.people or found.places:
+        if found:
             filters = {**q, **found.filters()}
             terms = library.terms_of(found.rest) if found.rest else []
     where, args = library.filter_sql(filters, terms)

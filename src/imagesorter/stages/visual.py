@@ -24,7 +24,7 @@ from imagesorter.ai import models as ai_models
 from imagesorter.ai.runtime import Embedder, get_embedder, prepare, prepare_raw
 from imagesorter.db import data_dir_of, get_setting, setting_bool, transaction
 from imagesorter.imaging import open_photo, video_frames
-from imagesorter.jobs import Stage, StepOff, WorkItem
+from imagesorter.jobs import Stage, StepOff, WorkItem, check_stop
 from imagesorter.stages.thumbs import thumb_path
 
 log = logging.getLogger(__name__)
@@ -154,6 +154,7 @@ def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None
             pending_arrays.clear()
 
         for item, times, arrays in _bounded_map(pool, load, todo, workers + 1):
+            check_stop()
             if arrays is None:
                 results[item.content_id] = times
                 continue

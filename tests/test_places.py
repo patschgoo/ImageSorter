@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from imagesorter import places
+from imagesorter import library, places
 from imagesorter.db import now
 from imagesorter.search import split_names
 
@@ -246,3 +246,49 @@ def test_photos_at_one_spot_share_a_map_point(conn, gaz, monkeypatch):
     assert abs(burst[0] - 38.710803) < 1e-5 and len(next(p for p in pts if len(p) == 5)) == 5
     monkeypatch.setattr(places, "POINT_MAX", 1)                               # a very big library: coarser
     assert len(places.points(conn)) == 1 and places.points(conn)[0][5] == 8
+
+
+def test_a_big_city_is_searched_with_its_districts(conn, gaz):
+    media(conn, "c1:tower", "2024-04-01T10:00:00", lat=35.6586, lon=139.7454)        # Minato City
+    media(conn, "c1:ginza", "2024-04-01T12:00:00", lat=35.7148, lon=139.7967)        # Asakusa
+    media(conn, "c1:yokohama", "2024-04-02T12:00:00", lat=35.4437, lon=139.6380)     # a big city of its own
+    media(conn, "c1:lisbon", "2024-05-01T12:00:00", lat=38.7108, lon=-9.1365)
+    media(conn, "c1:almada", "2024-05-01T15:00:00", lat=38.6790, lon=-9.1569)        # across the river
+    places.update(conn, gaz=gaz)
+    assert places.place_of(conn, "c1:tower")["city"] != "Tokyo"
+
+    def found(text):
+        n = split_names(conn, text)
+        where, args = library.filter_sql(n.filters())
+        assert n and n.rest == ""
+        return {r[0] for r in conn.execute(f"SELECT m.content_id FROM media m WHERE {where}", args)}
+
+    assert found("Tokyo") == {"c1:tower", "c1:ginza"}          # no photo there is "in Tokyo" itself
+    assert found("Minato City") == {"c1:tower"}
+    assert found("Lisbon") == found("Lissabon") == {"c1:lisbon", "c1:almada"}
+    assert found("Almada") == {"c1:almada"}
+
+    row = conn.execute("SELECT * FROM media_place WHERE content_id='c1:tower'").fetchone()
+    assert places.city_name(row, None) == places.city_name(row, {"lat": 48.1, "lon": 11.5}) == "Tokyo"
+    assert places.city_name(row, {"lat": 35.69, "lon": 139.69}) == row["city"]       # at home the district says more
+
+
+@pytest.mark.parametrize(("text", "date", "rest"), [
+    ("June 2023", "2023-06", ""), ("Juni 2023", "2023-06", ""), ("juin 2023", "2023-06", ""),
+    ("junio de 2023", "2023-06", ""), ("giugno 2023", "2023-06", ""), ("im Juni 2023", "2023-06", ""),
+    ("5. Juni 2023", "2023-06-05", ""), ("June 5, 2023", "2023-06-05", ""), ("5 de junio de 2023", "2023-06-05", ""),
+    ("dog märz 2021", "2021-03", "dog"), ("may 2023", "2023-05", ""),
+    ("may", None, "may"), ("2023", None, "2023"), ("june 1023", None, "june 1023"), ("Marsch 2023", None, "Marsch 2023"),
+])
+def test_a_month_in_the_search(conn, text, date, rest):
+    n = split_names(conn, text)
+    assert (n.when and n.when[0], n.rest) == (date, rest)
+
+
+def test_a_month_finds_its_photos_and_folders_named_so(conn, gaz):
+    media(conn, "c1:june", "2023-06-10T10:00:00")
+    media(conn, "c1:july", "2023-07-10T10:00:00")
+    media(conn, "c1:Juni 2023/scan", "2001-01-01T10:00:00")
+    where, args = library.filter_sql(split_names(conn, "Juni 2023").filters())
+    got = {r[0] for r in conn.execute(f"SELECT m.content_id FROM media m WHERE {where}", args)}
+    assert got == {"c1:june", "c1:Juni 2023/scan"}

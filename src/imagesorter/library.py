@@ -103,6 +103,18 @@ def filter_sql(q: dict, terms: list[str] | None = None) -> tuple[str, list]:
     for gid in _ids(q.get("place")):
         where.append("m.content_id IN (SELECT content_id FROM media_place WHERE place_id=?)")
         args.append(gid)
+    for gid in _ids(q.get("city")):        # a big city with its districts (from a name in the search)
+        from imagesorter import places
+
+        sql, a = places.city_sql(gid)
+        where.append(f"m.content_id IN (SELECT content_id FROM media_place WHERE {sql})")
+        args += a
+    when = q.get("when")                   # "June 2023" in the search: taken then, or a folder or file called so
+    if isinstance(when, tuple):
+        names = " AND ".join("f.rel_path LIKE ? ESCAPE '\\'" for _ in when[1].split())
+        where.append(f"(({DATED} AND substr(m.taken_sort, 1, ?)=?) OR EXISTS"
+                     f" (SELECT 1 FROM files f WHERE f.content_id=m.content_id AND {names}))")
+        args += [len(when[0]), when[0], *(like(w) for w in when[1].split())]
     areas = q.get("area") or []
     for area in [areas] if isinstance(areas, str) else areas:
         if area:

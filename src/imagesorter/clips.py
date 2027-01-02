@@ -572,22 +572,35 @@ class Exporter:
             trim(ffmpeg, it["src"], dest, float(it["start"]), length, "exact", self._stop)
             seconds = length
             self._set(done=len(items), skipped=skipped)
+            used = 1
         else:
             probes = {it["src"]: probe(ffmpeg, it["src"]) for it in live}
             like = probes[live[0]["src"]]
             work = Path(tempfile.mkdtemp(prefix=".parts-", dir=folder))
             try:
                 parts = []
+                broken = 0
                 for n, it in enumerate(live, 1):
                     if self._stop.is_set():
                         raise ClipError("Stopped.")
                     length = max(MIN_LENGTH, float(it["end"]) - float(it["start"]))
                     part = work / f"{n:03d}.mp4"
-                    trim_same(ffmpeg, it["src"], part, float(it["start"]), length, like, probes[it["src"]].audio, self._stop)
-                    parts.append(part)
-                    seconds += length
-                    self._set(done=n, total=len(live) + 1, skipped=skipped)
+                    try:
+                        trim_same(ffmpeg, it["src"], part, float(it["start"]), length, like, probes[it["src"]].audio, self._stop)
+                    except ClipError as e:
+                        if self._stop.is_set():
+                            raise
+                        log.warning("left out of the video: %s: %s", it["name"], e)   # damaged, or sound only
+                        broken += 1
+                        problem = e
+                    else:
+                        parts.append(part)
+                        seconds += length
+                    self._set(done=n, total=len(live) + 1, skipped=skipped, broken=broken)
+                if not parts:
+                    raise problem
                 join(ffmpeg, parts, dest, self._stop)
+                used = len(parts)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
         self._add_file(dest.name, "video")
@@ -596,7 +609,7 @@ class Exporter:
                 zf.write(dest, dest.name)
             shutil.rmtree(folder, ignore_errors=True)
             self._set(zip=str(zip_to))
-        self._set(phase="done", clips=len(live), seconds=round(seconds, 1), done=len(items), total=len(items))
+        self._set(phase="done", clips=used, seconds=round(seconds, 1), done=len(items), total=len(items))
 
     def _add_file(self, name: str, kind: str) -> None:
         with self._lock:

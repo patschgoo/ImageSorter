@@ -73,6 +73,7 @@ SIDECAR_EXTS = (".xmp", ".aae", ".thm", ".lrv", ".json", ".srt", ".pp3", ".dop")
 MANAGED_SUFFIXES = (".lrcat", ".lrdata", ".cocatalog", ".cosessiondb", ".photoslibrary", ".dtrash")
 PART = ".imagesorter-part"
 HISTORY_DIR = "sort-history"
+COPY_NOTE = "The same file is already in the folder: left where it is (Clean up shows copies)."
 KEEP_SETTING = "sort_keep"
 KEEP_EVERY_S = 600
 MAX_PLAN = 200_000
@@ -385,6 +386,12 @@ def plan(conn: sqlite3.Connection, root_id: int, o: Options, *, since: float | N
         except OSError:
             return set()
 
+    # Exact copies stay where they are (Clean up shows them): what is in each folder already, or goes there.
+    there: set[tuple[str, str]] = set()
+    if base is None:
+        there = {(_key(r["rel_path"].rsplit("/", 1)[0] if "/" in r["rel_path"] else ""), r["content_id"])
+                 for r in usable if r["content_id"]}
+
     moves: list[dict] = []
     in_place = dupes = renamed = sidecars = 0
     for fam in sorted(fams.values(), key=lambda f: f[0]["rel_path"]):
@@ -419,6 +426,13 @@ def plan(conn: sqlite3.Connection, root_id: int, o: Options, *, since: float | N
                     members.append({"src": src, "dir": d, "stem": stem, "name": e.name, "cid": None,
                                     "size": st.st_size, "mtime_ns": st.st_mtime_ns, "edited": False, "sidecar": True,
                                     "of": r["name"]})
+        if base is None:
+            files = [m for m in members if m["cid"]]
+            if files and all(_key(m["dir"]) != _key(dst_dir) and (_key(dst_dir), m["cid"]) in there for m in files):
+                dupes += 1
+                skipped.extend({"src": m["src"], "note": COPY_NOTE} for m in files)
+                continue
+            there.update((_key(dst_dir), m["cid"]) for m in files)
         # New names: the same new stem for the whole family, so pairs and sidecars still match.
         new_stem = _new_stem(lead) if o.rename else None
 
@@ -459,8 +473,7 @@ def plan(conn: sqlite3.Connection, root_id: int, o: Options, *, since: float | N
             continue
         if any(_key(nm) in tk for nm in names):          # the very same file is there already
             dupes += 1
-            skipped.extend({"src": m["src"], "note": "The same file is already in the folder: left where it is "
-                                                      "(Clean up shows copies)."} for m in members if not m.get("sidecar"))
+            skipped.extend({"src": m["src"], "note": COPY_NOTE} for m in members if not m.get("sidecar"))
             continue
         for nm in names:
             tk.add(_key(nm))
@@ -705,11 +718,11 @@ def _remove_if_empty(folders: list[str], stop_at: str) -> list[str]:
     seen: set[str] = set()
     for f in sorted(set(folders), key=lambda p: p.count(os.sep), reverse=True):
         while f and _key(os.path.normpath(f)) != stop and _key(f) not in seen:
-            seen.add(_key(f))
             try:
                 if os.listdir(f):
-                    break
+                    break                     # looked at again when the next folder in it goes
                 os.rmdir(f)
+                seen.add(_key(f))
                 removed.append(f)
             except OSError:
                 break

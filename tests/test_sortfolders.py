@@ -223,3 +223,24 @@ def test_phone_sees_the_history(server):
     import imagesorter.server as server_mod
     paths = [p for m, p, _ in server_mod.PHONE_ROUTES if "sort" in p]
     assert paths == [r"/api/sort", r"/api/sort/runs/(\d+)", r"/api/sort/runs/(\d+)/undo", r"/api/sort/runs/(\d+)/redo"]
+
+
+def test_exact_copies_stay_and_undo_leaves_no_empty_folders(tmp_path, resolver, conn):
+    lib = tmp_path / "lib"
+    for i, folder in enumerate(("a", "b", "c")):
+        make_photo(lib / folder / "one.jpg", color=(1, 2, 3))                     # three times the same file
+        make_photo(lib / folder / f"own{i}.jpg", color=(9, i, 3))
+    resolver.plug("vol", lib)
+    root_id, _ = add_root(conn, resolver, str(lib))
+    scan_all(conn, resolver)
+    for name, when in (("one.jpg", "2023-04-05"), ("own0.jpg", "2023-04-06"), ("own1.jpg", "2023-05-06"), ("own2.jpg", "2024-05-06")):
+        _date(conn, name, when + "T10:00:00")
+    before = sorted(p.relative_to(lib).as_posix() for p in lib.rglob("*"))
+    p = sf.plan(conn, root_id, sf.Options.from_body({"layout": "month"}))
+    assert p["counts"]["same"] == 2 and p["counts"]["renamed"] == 0
+    s = sf.Sorter(tmp_path / "data" / "index.sqlite")
+    run = s.run(conn, p, wait=True)
+    assert _files(lib) == ["2023/2023-04/one.jpg", "2023/2023-04/own0.jpg", "2023/2023-05/own1.jpg",
+                           "2024/2024-05/own2.jpg", "b/one.jpg", "c/one.jpg"]
+    s.undo(conn, run, wait=True)
+    assert sorted(p.relative_to(lib).as_posix() for p in lib.rglob("*")) == before    # folders too

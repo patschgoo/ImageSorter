@@ -22,7 +22,7 @@ from imagesorter.ai import faces as ai_faces
 from imagesorter.ai import models as ai_models
 from imagesorter.db import data_dir_of, get_setting, now, setting_bool, transaction
 from imagesorter.imaging import open_photo, save_webp, video_frame
-from imagesorter.jobs import Stage, StepOff, WorkItem
+from imagesorter.jobs import Stage, StepOff, WorkItem, check_stop
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +108,15 @@ def run(conn: sqlite3.Connection, items: list[WorkItem]) -> dict[str, str | None
 
     workers = max(1, min(4, (os.cpu_count() or 4) // 3))
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(one, items))
+        futures = [pool.submit(one, item) for item in items]
+        results = []
+        try:
+            for f in futures:
+                check_stop()
+                results.append(f.result())
+        except BaseException:          # paused or closing: do not work through the rest first
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
 
     crops = []
     with transaction(conn):

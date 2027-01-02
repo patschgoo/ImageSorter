@@ -227,3 +227,14 @@ def test_cli_end_to_end(tmp_path, capsys):
     assert main(["--data-dir", str(data), "scan"]) == 0
     out = capsys.readouterr().out
     assert "0 new, 0 changed, 4 unchanged" in out
+
+
+def test_length_of_mkv_and_webm_from_ffmpeg(conn):
+    assert metadata.pick_duration({"Matroska:Duration": "00:01:04.500000000"}) == 64.5
+    assert metadata.pick_duration({"Matroska:Duration": 7.25}) == 7.25
+    assert metadata.pick_duration({"Matroska:Duration": "soon"}) is None
+    # Read by an older version: filled in from the kept tags, without reading the file again.
+    conn.execute("INSERT INTO media(content_id, kind, size, created_at, exif_json) VALUES ('c1:v', 'video', 1, 0, ?)",
+                 ('{"Matroska:Duration":"00:00:04.000000000"}',))
+    assert metadata.fill_lengths(conn) == 1 and metadata.fill_lengths(conn) == 0
+    assert conn.execute("SELECT duration_s FROM media").fetchone()[0] == 4.0

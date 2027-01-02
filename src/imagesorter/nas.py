@@ -118,9 +118,11 @@ class ServerMode:
                     "folders": [{"name": str(b), "path": str(b)} for b in self._bases() if b.is_dir()]}
         if not self.allowed(path) or not os.path.isdir(path):
             raise PermissionError("This folder is not one of the folders shared with ImageSorter.")
+        from imagesorter.scanner import storable
+
         real = Path(os.path.realpath(path))
         try:
-            names = sorted((e.name for e in os.scandir(real) if e.is_dir() and not e.name.startswith(".")),
+            names = sorted((e.name for e in os.scandir(real) if e.is_dir() and not e.name.startswith(".") and storable(e.name)),
                            key=str.lower)
         except OSError as e:
             raise PermissionError(f"Cannot open this folder: {e.strerror or e}") from e

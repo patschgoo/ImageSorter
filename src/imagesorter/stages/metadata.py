@@ -199,6 +199,17 @@ def requeue_basic(conn: sqlite3.Connection) -> int:
         ).rowcount
 
 
+def fill_lengths(conn: sqlite3.Connection) -> int:
+    """Videos whose length was read but not understood by an older version (MKV, WebM): from the kept tags."""
+    rows = conn.execute("SELECT content_id, exif_json FROM media WHERE kind='video' AND duration_s IS NULL"
+                        " AND exif_json LIKE '%:Duration\"%'").fetchall()
+    found = [(d, cid) for cid, tags in rows if (d := pick_duration(json.loads(tags)))]
+    if found:
+        with transaction(conn):
+            conn.executemany("UPDATE media SET duration_s=? WHERE content_id=?", found)
+    return len(found)
+
+
 # --- running ExifTool -------------------------------------------------------
 
 EXIFTOOL_ARGS = [
@@ -472,14 +483,20 @@ def pick_size(tags: dict) -> tuple[int | None, int | None]:
     return w, h
 
 
+def _seconds(value) -> float | None:
+    """A length in seconds; MKV and WebM made by FFmpeg give it as "00:01:04.500000000"."""
+    m = re.fullmatch(r"(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)", value.strip()) if isinstance(value, str) else None
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else _num(value)
+
+
 def pick_duration(tags: dict) -> float | None:
     for key in ("QuickTime:Duration", "Composite:Duration", "Matroska:Duration", "RIFF:Duration", "ASF:PlayDuration"):
-        v = _num(tags.get(key))
+        v = _seconds(tags.get(key))
         if v and v > 0:
             return round(v, 3)
     for key, value in tags.items():
         if key.endswith(":Duration"):
-            v = _num(value)
+            v = _seconds(value)
             if v and v > 0:
                 return round(v, 3)
     return None

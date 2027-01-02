@@ -95,6 +95,14 @@ def _norm(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
+def storable(name: str) -> bool:
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _skip_file(name: str) -> bool:
     low = name.lower()
     return (
@@ -112,6 +120,7 @@ def _walk(mount: str, root_rel: str, opts: ScanOptions, stats: ScanStats,
     Raises DriveGone if a folder cannot be read because the drive went away."""
     found: list[_Found] = []
     failed: list[str] = []
+    bad_names: list[str] = []
     excluded = {_norm(p) for p in opts.exclude}
     stack = [root_rel]
     while stack:
@@ -141,6 +150,15 @@ def _walk(mount: str, root_rel: str, opts: ScanOptions, stats: ScanStats,
         for entry in entries:
             name = entry.name
             rel = f"{rel_dir}/{name}" if rel_dir else name
+            if not storable(name):
+                # Linux allows any bytes in a name; one that is not UTF-8 (often from an old disk) cannot be
+                # kept in the index. Leave it out and say so, instead of failing the whole folder.
+                try:
+                    if kind_of(name) is not None or entry.is_dir(follow_symlinks=False):
+                        bad_names.append(name)
+                except OSError:
+                    pass
+                continue
             try:
                 if entry.is_symlink() or getattr(entry, "is_junction", lambda: False)():
                     continue
@@ -181,6 +199,11 @@ def _walk(mount: str, root_rel: str, opts: ScanOptions, stats: ScanStats,
             except OSError as e:
                 stats.errors.append(f"cannot read {join_rel(mount, rel)}: {e.strerror or e}")
         stack.extend(reversed(sorted(subdirs, key=str.lower)))
+    if bad_names:
+        shown = os.fsencode(bad_names[0]).decode("utf-8", "replace")
+        stats.errors.append(f"Left out because of characters in the name that cannot be read: {shown}"
+                            + (f" and {len(bad_names) - 1} more" if len(bad_names) > 1 else "")
+                            + ". Rename it, and it is added at the next check.")
     return found, failed
 
 
@@ -299,7 +322,7 @@ def scan_root(
     if not found and existing and not opts.allow_empty and any(r["status"] == "present" for r in existing.values()):
         stats.errors.append(
             f"{root['added_as']}: found no photos or videos, but the index has some there. "
-            "Nothing was marked missing. If the folder really is empty now, scan again with --allow-empty."
+            "Nothing was marked missing. If the folder really is empty now, you can remove it under Folders."
         )
         return stats
 
@@ -407,6 +430,8 @@ def add_root(conn: sqlite3.Connection, resolver: VolumeResolver, path: str) -> t
     abs_path = os.path.realpath(path) if IS_WINDOWS else os.path.abspath(path)
     if not os.path.isdir(long_path(abs_path)):
         raise FileNotFoundError(f"not a folder: {path}")
+    if not storable(abs_path):
+        raise FileNotFoundError("The folder's path has characters that cannot be read. Rename the folder first.")
     info, rel = resolver.volume_of(abs_path)
     with transaction(conn):
         volume_id = register_volume(conn, info)

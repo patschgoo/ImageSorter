@@ -25,7 +25,10 @@ PHASE_LABELS = {
     "idle": "Up to date",
     "scan": "Looking for new files",
     "metadata": "Reading dates and places",
+    "origin": "Telling photos from screenshots and downloads",
     "thumbs": "Making previews",
+    "hashes": "Looking for duplicates",
+    "quality": "Finding the best shots",
     "visual": "Making pictures searchable",
     "text": "Reading text in pictures",
     "faces": "Finding faces",
@@ -389,6 +392,7 @@ def _reread_basic_metadata(conn) -> int:
     try:
         from imagesorter.stages import metadata
 
+        metadata.fill_lengths(conn)
         return metadata.requeue_basic(conn)
     except Exception:  # noqa: BLE001 - only a better reading later; never stop indexing for it
         log.debug("could not queue the files read without ExifTool", exc_info=True)
