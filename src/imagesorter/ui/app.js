@@ -486,7 +486,7 @@ function renderLibraryEmpty() {
     box.append(h("div", { class: "empty" },
       h("img", { src: "/ui/icon.svg", alt: "", class: "hero" }),
       h("h2", {}, "Welcome to ImageSorter"),
-      h("p", {}, "Pick the folders or drives where your photos and videos are. ImageSorter only reads them: it never moves, changes or uploads your files."),
+      h("p", {}, "Pick the folders or drives where your photos and videos are. ImageSorter never changes or uploads your files, and only moves them when you ask for it in Clean up."),
       h("button", { type: "button", class: "btn primary big", onclick: addFolder }, icon("plus"), "Add a folder"),
       h("p", { class: "sub" }, "USB drives work too. They stay in your library when unplugged."),
       h("ol", { class: "welcome-next" },
@@ -896,7 +896,7 @@ async function renderFolders() {
   view.innerHTML = "";
   view.append(h("div", { class: "page-head" },
     h("div", {}, h("h1", {}, "Folders"),
-      h("p", {}, "ImageSorter reads these folders and everything inside them. It never moves, changes or uploads your files.")),
+      h("p", {}, "ImageSorter reads these folders and everything inside them. It never changes or uploads your files, and only moves them when you ask for it in Clean up.")),
     h("button", { type: "button", class: "btn primary", onclick: addFolder }, icon("plus"), "Add folder")));
   if (!roots.length) {
     view.append(h("div", { class: "card" }, h("h2", {}, "No folders yet"),

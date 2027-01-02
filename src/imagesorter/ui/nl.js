@@ -487,7 +487,7 @@ window.UI_NL = {
 "ImageSorter looks for new files there every 2 minutes, so new photos show up by themselves (also on the phone page).": "ImageSorter zoekt daar elke 2 minuten naar nieuwe bestanden, dus nieuwe foto’s verschijnen vanzelf (ook op de telefoonpagina).",
 "ImageSorter on the NAS answered: {0}": "ImageSorter op de NAS antwoordde: {0}",
 "ImageSorter reads them in the background: dates, places and cameras first, then previews. You can use the library while it works; the card at the bottom left shows what it is doing, and Pause stops it until you continue.": "ImageSorter leest ze op de achtergrond: eerst datums, plaatsen en camera’s, dan voorbeelden. Je kunt de bibliotheek gebruiken terwijl het werkt; de kaart linksonder laat zien wat het doet, en Pauze stopt het tot je verdergaat.",
-"ImageSorter reads these folders and everything inside them. It never moves, changes or uploads your files.": "ImageSorter leest deze mappen en alles erin. Het verplaatst, wijzigt of uploadt je bestanden nooit.",
+"ImageSorter reads these folders and everything inside them. It never changes or uploads your files, and only moves them when you ask for it in Clean up.": "ImageSorter leest deze mappen en alles erin. Het wijzigt of uploadt je bestanden nooit, en verplaatst ze alleen als je dat bij Opruimen vraagt.",
 "ImageSorter recognises a Syncthing folder by its .stfolder and checks it every 2 minutes. Files Syncthing is still copying are left until they are complete. Over Tailscale, Syncthing also works away from home.": "ImageSorter herkent een Syncthing-map aan de .stfolder en controleert hem elke 2 minuten. Bestanden die Syncthing nog kopieert, wachten tot ze compleet zijn. Via Tailscale werkt Syncthing ook buitenshuis.",
 "ImageSorter runs on your NAS and you use it in the browser. On a phone, open ": "ImageSorter draait op je NAS en je gebruikt het in de browser. Open op een telefoon ",
 "ImageSorter starts when you sign in to Windows, without a window, as an icon in the taskbar’s notification area (the tray). ": "ImageSorter start als je je aanmeldt bij Windows, zonder venster, als pictogram in het systeemvak van de taakbalk. ",
@@ -838,7 +838,7 @@ window.UI_NL = {
 "Pick a date": "Kies een datum",
 "Pick dates": "Datums kiezen",
 "Pick photos and videos to add to an album, give a star or copy": "Kies foto’s en video’s om aan een album toe te voegen, een ster te geven of te kopiëren",
-"Pick the folders or drives where your photos and videos are. ImageSorter only reads them: it never moves, changes or uploads your files.": "Kies de mappen of schijven waar je foto’s en video’s staan. ImageSorter leest ze alleen: het verplaatst, wijzigt of uploadt je bestanden nooit.",
+"Pick the folders or drives where your photos and videos are. ImageSorter never changes or uploads your files, and only moves them when you ask for it in Clean up.": "Kies de mappen of schijven waar je foto’s en video’s staan. ImageSorter wijzigt of uploadt je bestanden nooit, en verplaatst ze alleen als je dat bij Opruimen vraagt.",
 "Picture size": "Afbeeldingsgrootte",
 "Pictures": "Afbeeldingen",
 "Pictures\\Phone": "Pictures\\Phone",
@@ -1277,7 +1277,7 @@ window.UI_NL = {
 "You have the newest version ({0}).": "Je hebt de nieuwste versie ({0}).",
 "Your current password:": "Je huidige wachtwoord:",
 "Your favourites and the albums you made. Photos stay where they are; an album only remembers which ones belong to it, also when files move.": "Je favorieten en de albums die je hebt gemaakt. Foto’s blijven waar ze zijn; een album onthoudt alleen welke erbij horen, ook als bestanden verhuizen.",
-"Your files are never moved, changed or uploaded. ImageSorter keeps its index and previews in its own folder (Settings → Your library index).": "Je bestanden worden nooit verplaatst, gewijzigd of geüpload. ImageSorter bewaart zijn index en voorbeelden in een eigen map (Instellingen → Je bibliotheekindex).",
+"Your files are never changed or uploaded, and only moved when you ask for it in Clean up. ImageSorter keeps its index and previews in its own folder (Settings → Your library index).": "Je bestanden worden nooit gewijzigd of geüpload, en alleen verplaatst als je dat bij Opruimen vraagt. ImageSorter bewaart zijn index en voorbeelden in een eigen map (Instellingen → Je bibliotheekindex).",
 "Your library index": "Je bibliotheekindex",
 "Zoom in": "Inzoomen",
 "Zoom out": "Uitzoomen",
@@ -2066,5 +2066,10 @@ window.UI_NL = {
 "Smart search, People, speech and descriptions each download an AI model once; after that everything runs on this PC. Tick what you want on the Set up everything card above your photos. The rest can be added any time in Settings → Downloads and space.": "Slim zoeken, Mensen, spraak en beschrijvingen downloaden elk één keer een AI-model; daarna draait alles op deze pc. Vink op de kaart Alles instellen boven je foto’s aan wat je wilt. De rest kun je altijd toevoegen in Instellingen → Downloads en ruimte.",
 "Models download one after another. One bar shows how much is done and the time left, and after a restart it goes on by itself. Times are estimated from your last download (50 Mbit/s before the first). After a download ImageSorter goes through the library once; that takes much longer than the download.": "Modellen worden na elkaar gedownload. Eén balk toont hoeveel er klaar is en de resterende tijd, en na een herstart gaat het vanzelf verder. Tijden zijn geschat op basis van je laatste download (50 Mbit/s vóór de eerste). Na een download loopt ImageSorter de bibliotheek één keer door; dat duurt veel langer dan de download.",
 "Set up the rest turns on every feature that is still missing; Download and turn on does it for one.": "De rest instellen zet alle functies aan die nog ontbreken; Downloaden en aanzetten doet dat voor één functie.",
-"Downloading…": "Downloaden…"
+"Downloading…": "Downloaden…",
+"This drive cannot hold links (FAT32 and exFAT drives, some NAS shares). Use Copy instead.": "Deze schijf kan geen koppelingen bewaren (FAT32- en exFAT-schijven, sommige NAS-mappen). Gebruik in plaats daarvan Kopiëren.",
+"The drive is full": "De schijf is vol",
+"The drive is full.": "De schijf is vol.",
+"There was no room for the other {0}. Free some space or choose another drive, then sort again: what is there already is not copied twice.": "Er was geen ruimte voor de andere {0}. Maak ruimte vrij of kies een andere schijf en sorteer dan opnieuw: wat er al staat, wordt niet dubbel gekopieerd.",
+"Not enough space: the copies need {0}, the drive has {1} free. Free some space or choose another drive.": "Niet genoeg ruimte: de kopieën hebben {0} nodig, op de schijf is {1} vrij. Maak ruimte vrij of kies een andere schijf."
 };
